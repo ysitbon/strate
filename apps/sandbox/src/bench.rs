@@ -20,6 +20,7 @@ use crate::edits::{show_stage, toggle_ascent};
 use crate::explorer::{Autopilot, Explorer, Intent};
 use crate::measure::Costs;
 use crate::projection::Section;
+use crate::reveal::Reveal;
 use crate::route::Route;
 use crate::schedule::Phase;
 use crate::veil::Candidates;
@@ -70,6 +71,8 @@ struct Sample {
     costs: Costs,
     draws: u32,
     opened: usize,
+    /// Parts removed or cut.
+    given_way: usize,
     surface: SurfaceId,
 }
 
@@ -189,7 +192,7 @@ fn record(
     mut bench: ResMut<Bench>,
     time: Res<Time<Real>>,
     costs: Res<Costs>,
-    (draws, opened): (Res<Draws>, Res<Candidates>),
+    (draws, opened, reveal): (Res<Draws>, Res<Candidates>, Res<Reveal>),
     diagnostics: Res<DiagnosticsStore>,
     explorer: Single<&Explorer>,
     sections: Query<&ViewVisibility, With<Section>>,
@@ -223,6 +226,7 @@ fn record(
         costs: *costs,
         draws: draws.count(),
         opened: opened.0,
+        given_way: reveal.verdicts().len(),
         surface: explorer.footing.surface,
     });
     let done = match scenario {
@@ -315,6 +319,8 @@ fn print(bench: &Bench, world: &LogicalWorld, window: &Window) {
     row("movement µs", |s| s.costs.movement.as_secs_f64() * 1e6);
     row("occlusion µs", |s| s.costs.occlusion.as_secs_f64() * 1e6);
     row("preview µs", |s| s.costs.preview.as_secs_f64() * 1e6);
+    row("verdicts µs", |s| s.costs.verdicts.as_secs_f64() * 1e6);
+    row("parts that give way", |s| s.given_way as f64);
     row("sections given to the shader", |s| s.opened as f64);
     row("draw calls", |s| f64::from(s.draws));
     row("movement candidates", |s| f64::from(s.costs.candidates));
@@ -329,10 +335,12 @@ fn print(bench: &Bench, world: &LogicalWorld, window: &Window) {
     }
 
     for scenario in [Scenario::Closure, Scenario::Stages] {
-        println!("\n{scenario:?}, one line per edit: logical ms, projection ms, parts rebuilt");
+        println!(
+            "\n{scenario:?}, one line per edit: logical ms, projection ms, assembly ms, parts rebuilt"
+        );
         for sample in of(scenario).flat_map(|p| &p.samples).filter(|s| !s.costs.edit.is_zero()) {
-            let Costs { edit, projection, rebuilt, .. } = sample.costs;
-            println!("- {:.3}, {:.3}, {rebuilt}", ms(edit), ms(projection));
+            let Costs { edit, projection, index, rebuilt, .. } = sample.costs;
+            println!("- {:.3}, {:.3}, {:.3}, {rebuilt}", ms(edit), ms(projection), ms(index));
         }
     }
 }

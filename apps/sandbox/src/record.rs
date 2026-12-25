@@ -118,6 +118,33 @@ const CLIPS: &[Clip] = &[
             Wait(0.4),
         ],
     },
+    Clip {
+        name: "toll-house",
+        actions: &[
+            Place("lower-plaza", 24.0, 20.0),
+            Follow(&[
+                "lower-plaza",
+                "house/hall",
+                "house/stair-lobby",
+                "house/upper-landing",
+                "house/courtyard",
+                "house/rear-arcade",
+            ]),
+            Wait(0.4),
+        ],
+    },
+    Clip {
+        name: "hesitating-at-a-door",
+        actions: &[
+            Place("house/hall", 36.0, 18.0),
+            Wait(0.6),
+            Walk(NORTH, 0.9),
+            Walk(SOUTH, 0.3),
+            Walk(NORTH, 0.3),
+            Walk(SOUTH, 0.9),
+            Wait(1.2),
+        ],
+    },
 ];
 
 #[derive(Resource)]

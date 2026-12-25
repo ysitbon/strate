@@ -47,6 +47,8 @@ const WEST: Vec2 = Vec2::NEG_X;
 
 const UNDER_THE_DECK: View = walk("lane/undercroft", 12.0, -20.0, NORTH);
 
+const IN_THE_HALL: View = walk("house/hall", 35.0, 18.0, NORTH);
+
 const SHOTS: &[Shot] = &[
     shot("overview", &[], View::Orbit(OVERVIEW)),
     shot("plaza", &[], walk("lower-plaza", 20.0, 20.0, Vec2::NEG_ONE)),
@@ -55,7 +57,7 @@ const SHOTS: &[Shot] = &[
     shot("three-thresholds", &[], View::Orbit(BLOCK)),
     shot("street-terrace", &[], walk("street/terrace", 22.0, 0.5, NORTH)),
     shot("gallery", &[], walk("gallery", 27.0, 0.0, EAST)),
-    shot("toll-hall", &[], walk("house/hall", 35.0, 18.0, NORTH)),
+    shot("toll-hall", &[], IN_THE_HALL),
     shot("courtyard", &[], walk("house/courtyard", 35.5, -5.5, NORTH)),
     shot("porch", &[], walk("porch", 17.5, 11.6, EAST)),
     shot("pump-room", &[], walk("lane/pump-room", 7.5, -10.0, EAST)),
@@ -75,6 +77,9 @@ const SHOTS: &[Shot] = &[
     shot("view-mask", &[KeyCode::KeyV], UNDER_THE_DECK),
     shot("view-protected", &[KeyCode::KeyV], UNDER_THE_DECK),
     shot("view-candidates", &[KeyCode::KeyV], UNDER_THE_DECK),
+    shot("view-reasons", &[KeyCode::KeyV], IN_THE_HALL),
+    shot("view-masses", &[KeyCode::KeyV], IN_THE_HALL),
+    shot("view-spaces", &[KeyCode::KeyV], IN_THE_HALL),
     shot("foundry-1", &[KeyCode::KeyV, KeyCode::Digit7], View::Orbit(FOUNDRY)),
     shot("foundry-2", &[KeyCode::Digit8], View::Orbit(FOUNDRY)),
     shot("foundry-3", &[KeyCode::Digit9], View::Orbit(FOUNDRY)),
