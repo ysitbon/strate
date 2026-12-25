@@ -34,12 +34,7 @@ pub struct Intent {
 pub fn plugin(app: &mut App) {
     app.init_resource::<Intent>()
         .add_systems(Startup, spawn)
-        .add_systems(
-            Update,
-            (read_input, jump, advance, pose)
-                .chain()
-                .in_set(Phase::Move),
-        );
+        .add_systems(Update, (read_input, jump, advance, pose).chain().in_set(Phase::Move));
 }
 
 fn spawn(
@@ -63,11 +58,7 @@ fn spawn(
         )
     };
     commands.spawn((
-        Explorer {
-            footing,
-            heading: Vec2::NEG_Y,
-            candidates: 0,
-        },
+        Explorer { footing, heading: Vec2::NEG_Y, candidates: 0 },
         Transform::from_translation(footing.position),
         Visibility::default(),
         children![
@@ -90,11 +81,8 @@ fn read_input(keys: Res<ButtonInput<KeyCode>>, mode: Res<ViewMode>, mut intent: 
     let (ahead, across) = plan_axes();
     // Inspection never moves the figure.
     let walking = *mode == ViewMode::Player;
-    intent.direction = if walking {
-        (ahead * forward + across * right).normalize_or_zero()
-    } else {
-        Vec2::ZERO
-    };
+    intent.direction =
+        if walking { (ahead * forward + across * right).normalize_or_zero() } else { Vec2::ZERO };
     intent.slow = keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
 }
 
@@ -133,13 +121,7 @@ fn advance(
     }
     let speed = if intent.slow { SLOW_SPEED } else { SPEED };
     let step = intent.direction * speed * time.delta_secs().min(LONGEST_FRAME);
-    let walked = walk(
-        &world.0.map,
-        world.0.structure.solids(),
-        &BODY,
-        explorer.footing,
-        step,
-    );
+    let walked = walk(&world.0.map, world.0.structure.solids(), &BODY, explorer.footing, step);
     explorer.footing = walked.footing;
     explorer.candidates = walked.candidates;
     explorer.heading = intent.direction;

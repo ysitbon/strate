@@ -43,6 +43,15 @@ pub struct Intervention {
     pub merger: Option<Merger>,
 }
 
+impl Intervention {
+    pub fn added(&self) -> impl Iterator<Item = &Part> + '_ {
+        self.changes.iter().filter_map(|change| match change {
+            Change::Add(part) => Some(part),
+            _ => None,
+        })
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Rejection {
     UnknownPart(PartId),
@@ -54,6 +63,20 @@ pub enum Rejection {
     /// Added parts that intrude into reserved walking space.
     Obstructs(Vec<PartId>),
     IncompleteMerger(&'static str),
+}
+
+impl Rejection {
+    /// Parts that caused the rejection.
+    #[must_use]
+    pub fn parts(&self) -> &[PartId] {
+        match self {
+            Self::UnknownPart(id) | Self::DuplicatePart(id) | Self::InvalidCut(id) => {
+                std::slice::from_ref(id)
+            }
+            Self::Unsupported(ids) | Self::Obstructs(ids) => ids,
+            Self::IncompleteMerger(_) => &[],
+        }
+    }
 }
 
 impl fmt::Display for Rejection {
@@ -104,10 +127,7 @@ pub fn apply(
                 if !part.shape.is_axis_aligned() {
                     return Err(Rejection::InvalidCut(*id));
                 }
-                let fragments = part
-                    .shape
-                    .subtract(region)
-                    .ok_or(Rejection::InvalidCut(*id))?;
+                let fragments = part.shape.subtract(region).ok_or(Rejection::InvalidCut(*id))?;
                 let part = part.clone();
                 staged.remove(*id);
                 for (side, shape) in fragments {
@@ -155,9 +175,7 @@ fn check_merger(before: &Structure, after: &Structure, merger: &Merger) -> Resul
     let part = |id: &PartId| after.part(*id).ok_or(Rejection::UnknownPart(*id));
     let [left, right] = [part(&merger.cores[0])?, part(&merger.cores[1])?];
     if left.group == right.group {
-        return Err(Rejection::IncompleteMerger(
-            "both cores have the same owner",
-        ));
+        return Err(Rejection::IncompleteMerger("both cores have the same owner"));
     }
     if merger.floors.is_empty() {
         return Err(Rejection::IncompleteMerger("no shared floor"));

@@ -126,10 +126,7 @@ pub fn contact_hold(part: &Part, support: &Part) -> Hold {
             .and_then(|(a, b)| Some((a.intersection(&b)?.area(), a.area())));
         if let Some((shared, whole)) = overlap {
             if shared >= 0.2 * whole {
-                return Hold {
-                    low: true,
-                    high: true,
-                };
+                return Hold { low: true, high: true };
             }
             bears = shared > 0.02;
         }
@@ -144,9 +141,8 @@ pub fn contact_hold(part: &Part, support: &Part) -> Hold {
 /// Halves of a box that come into contact with `other`.
 fn reached_halves(shape: &OrientedBox, other: &Bounds) -> Hold {
     let slack = Vec3::splat(CONTACT_MARGIN);
-    let touched = shape
-        .footprint_between(other.min.y - slack.y, other.max.y + slack.y)
-        .and_then(|slice| {
+    let touched =
+        shape.footprint_between(other.min.y - slack.y, other.max.y + slack.y).and_then(|slice| {
             let (min, max) = (other.min - slack, other.max + slack);
             slice.intersection(&ConvexPolygon::rect(min.xz(), max.xz()))
         });
@@ -164,10 +160,7 @@ fn reached_halves(shape: &OrientedBox, other: &Bounds) -> Hold {
     let center = shape.center.xz();
     let offsets = touched.points().iter().map(|p| along.dot(*p - center));
     let (min, max) = offsets.fold((f32::MAX, f32::MIN), |(a, b), v| (a.min(v), b.max(v)));
-    Hold {
-        low: min < -0.05 * half,
-        high: max > 0.05 * half,
-    }
+    Hold { low: min < -0.05 * half, high: max > 0.05 * half }
 }
 
 /// Broad-phase margin that always includes parts within the joint tolerance.
@@ -265,11 +258,8 @@ impl Structure {
                 }
             }
         }
-        let mut waiting: BTreeMap<PartId, (Role, Hold)> = self
-            .parts
-            .values()
-            .map(|p| (p.id, (p.role, Hold::default())))
-            .collect();
+        let mut waiting: BTreeMap<PartId, (Role, Hold)> =
+            self.parts.values().map(|p| (p.id, (p.role, Hold::default()))).collect();
         let mut sound: Vec<PartId> = waiting
             .extract_if(.., |_, (role, hold)| role.is_held_by(*hold))
             .map(|(id, _)| id)
@@ -306,11 +296,7 @@ pub fn walking_envelope(surface: &Surface, clearance: Clearance) -> Vec<(ConvexP
     let gradient = surface.gradient();
     if surface.is_flat() {
         let y = surface.center().y;
-        return vec![(
-            surface.boundary.clone(),
-            y + clearance.step,
-            y + clearance.headroom,
-        )];
+        return vec![(surface.boundary.clone(), y + clearance.step, y + clearance.headroom)];
     }
     let uphill = gradient.normalize();
     let along = |p: &Vec2| uphill.dot(*p);
@@ -323,10 +309,8 @@ pub fn walking_envelope(surface: &Surface, clearance: Clearance) -> Vec<(ConvexP
     (0..count as u32)
         .filter_map(|i| {
             let (from, to) = (length * i as f32, length * (i + 1) as f32);
-            let strip = surface
-                .boundary
-                .clip(uphill, start + from)?
-                .clip(-uphill, -(start + to))?;
+            let strip =
+                surface.boundary.clip(uphill, start + from)?.clip(-uphill, -(start + to))?;
             let rise = gradient.length();
             Some((
                 strip,
@@ -347,10 +331,8 @@ pub fn obstructions(
     let mut out = BTreeSet::new();
     for (strip, low, high) in walking_envelope(surface, clearance) {
         let (min, max) = strip.bounds();
-        let request = Bounds {
-            min: Vec3::new(min.x, low, min.y),
-            max: Vec3::new(max.x, high, max.y),
-        };
+        let request =
+            Bounds { min: Vec3::new(min.x, low, min.y), max: Vec3::new(max.x, high, max.y) };
         structure.solids.for_each_near(&request, 0.0, |solid| {
             let intrudes = solid
                 .shape
@@ -374,10 +356,6 @@ pub fn all_obstructions(
 ) -> Vec<(SurfaceId, PartId)> {
     map.surfaces()
         .iter()
-        .flat_map(|s| {
-            obstructions(structure, s, clearance)
-                .into_iter()
-                .map(|p| (s.id, p))
-        })
+        .flat_map(|s| obstructions(structure, s, clearance).into_iter().map(|p| (s.id, p)))
         .collect()
 }

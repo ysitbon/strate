@@ -7,10 +7,7 @@ use strate_core::id::PartId;
 use strate_core::structure::{Clearance, Era, Part, Role, Structure, obstructions};
 use strate_core::surface::Surface;
 
-const CLEARANCE: Clearance = Clearance {
-    step: 0.35,
-    headroom: 2.6,
-};
+const CLEARANCE: Clearance = Clearance { step: 0.35, headroom: 2.6 };
 
 fn part(name: &str, role: Role, min: [f32; 3], max: [f32; 3]) -> Part {
     let group = name.split('/').next().unwrap();
@@ -29,30 +26,10 @@ fn lane() -> Surface {
 
 fn workshops() -> Structure {
     Structure::new([
-        part(
-            "ground",
-            Role::Foundation,
-            [-20.0, -2.0, -10.0],
-            [20.0, 0.0, 10.0],
-        ),
-        part(
-            "west/hall",
-            Role::Volume,
-            [-10.0, 0.0, -5.0],
-            [-3.0, 6.0, 5.0],
-        ),
-        part(
-            "west/wall",
-            Role::Wall,
-            [-3.0, 0.0, -5.0],
-            [-2.5, 12.0, 5.0],
-        ),
-        part(
-            "east/hall",
-            Role::Volume,
-            [3.0, 0.0, -5.0],
-            [10.0, 6.0, 5.0],
-        ),
+        part("ground", Role::Foundation, [-20.0, -2.0, -10.0], [20.0, 0.0, 10.0]),
+        part("west/hall", Role::Volume, [-10.0, 0.0, -5.0], [-3.0, 6.0, 5.0]),
+        part("west/wall", Role::Wall, [-3.0, 0.0, -5.0], [-2.5, 12.0, 5.0]),
+        part("east/hall", Role::Volume, [3.0, 0.0, -5.0], [10.0, 6.0, 5.0]),
     ])
     .unwrap()
 }
@@ -69,12 +46,7 @@ fn merge() -> Intervention {
             },
             Change::Add(beam("link/north", -3.0)),
             Change::Add(beam("link/south", 3.0)),
-            Change::Add(part(
-                "link/floor",
-                Role::Slab,
-                [-3.0, 6.0, -4.0],
-                [3.0, 6.3, 4.0],
-            )),
+            Change::Add(part("link/floor", Role::Slab, [-3.0, 6.0, -4.0], [3.0, 6.3, 4.0])),
         ],
         merger: Some(Merger {
             cores: [id("west/hall"), id("east/hall")],
@@ -114,24 +86,14 @@ fn a_merger_needs_two_anchors_an_opening_and_a_floor() {
         result
     };
     let short_beam = rejected(&|m| {
-        m.changes[1] = Change::Add(part(
-            "link/north",
-            Role::Beam,
-            [-3.0, 5.0, -3.0],
-            [1.0, 6.0, -2.6],
-        ));
+        m.changes[1] =
+            Change::Add(part("link/north", Role::Beam, [-3.0, 5.0, -3.0], [1.0, 6.0, -2.6]));
     });
-    assert_eq!(
-        short_beam,
-        Rejection::IncompleteMerger("a carrier misses one anchor")
-    );
+    assert_eq!(short_beam, Rejection::IncompleteMerger("a carrier misses one anchor"));
     let no_opening = rejected(&|m| {
         m.changes.remove(0);
     });
-    assert_eq!(
-        no_opening,
-        Rejection::IncompleteMerger("a wall is still closed")
-    );
+    assert_eq!(no_opening, Rejection::IncompleteMerger("a wall is still closed"));
     let beam_only = rejected(&|m| m.merger.as_mut().unwrap().floors.clear());
     assert_eq!(beam_only, Rejection::IncompleteMerger("no shared floor"));
 }
@@ -147,30 +109,15 @@ fn demolishing_the_last_support_is_rejected_without_effect() {
         changes: parts.iter().map(|p| Change::Remove(id(p))).collect(),
         merger: None,
     };
-    let result = apply(
-        &mut site,
-        &demolish(&["west/hall", "east/hall"]),
-        &[],
-        CLEARANCE,
-    );
-    assert!(
-        matches!(result, Err(Rejection::Unsupported(_))),
-        "{result:?}"
-    );
+    let result = apply(&mut site, &demolish(&["west/hall", "east/hall"]), &[], CLEARANCE);
+    assert!(matches!(result, Err(Rejection::Unsupported(_))), "{result:?}");
     assert_eq!(snapshot(&site), before);
 
     let retained = ["link/floor", "link/north", "link/south"];
     apply(&mut site, &demolish(&retained), &[], CLEARANCE).unwrap();
-    assert!(
-        !site.solids().blocks_body(Vec2::ZERO, 0.35, 5.0, 7.0),
-        "collision must go too"
-    );
+    assert!(!site.solids().blocks_body(Vec2::ZERO, 0.35, 5.0, 7.0), "collision must go too");
     let unrelated = |parts: &[Part]| {
-        parts
-            .iter()
-            .filter(|p| p.name.starts_with("east"))
-            .cloned()
-            .collect::<Vec<_>>()
+        parts.iter().filter(|p| p.name.starts_with("east")).cloned().collect::<Vec<_>>()
     };
     assert_eq!(unrelated(&snapshot(&site)), unrelated(&before));
 }
@@ -181,12 +128,7 @@ fn additions_must_leave_the_lane_clear() {
     let pillar = Intervention {
         name: "pillar".into(),
         era: Era(1),
-        changes: vec![Change::Add(part(
-            "pillar",
-            Role::Column,
-            [-0.3, 0.0, 0.0],
-            [0.3, 5.0, 0.6],
-        ))],
+        changes: vec![Change::Add(part("pillar", Role::Column, [-0.3, 0.0, 0.0], [0.3, 5.0, 0.6]))],
         merger: None,
     };
     assert_eq!(
@@ -204,31 +146,11 @@ fn additions_must_leave_the_lane_clear() {
 fn a_bracket_shifted_off_the_wall_carries_nothing() {
     let bracket = |gap: f32| {
         Structure::new([
-            part(
-                "ground",
-                Role::Foundation,
-                [-5.0, -1.0, -5.0],
-                [5.0, 0.0, 5.0],
-            ),
+            part("ground", Role::Foundation, [-5.0, -1.0, -5.0], [5.0, 0.0, 5.0]),
             part("wall", Role::Wall, [0.0, 0.0, -2.0], [0.5, 6.0, 2.0]),
-            part(
-                "bracket/a",
-                Role::Bracket,
-                [0.5 + gap, 3.0, -1.0],
-                [1.5 + gap, 3.4, -0.7],
-            ),
-            part(
-                "bracket/b",
-                Role::Bracket,
-                [0.5 + gap, 3.0, 0.7],
-                [1.5 + gap, 3.4, 1.0],
-            ),
-            part(
-                "landing",
-                Role::Slab,
-                [0.5 + gap, 3.4, -1.2],
-                [1.6 + gap, 3.6, 1.2],
-            ),
+            part("bracket/a", Role::Bracket, [0.5 + gap, 3.0, -1.0], [1.5 + gap, 3.4, -0.7]),
+            part("bracket/b", Role::Bracket, [0.5 + gap, 3.0, 0.7], [1.5 + gap, 3.4, 1.0]),
+            part("landing", Role::Slab, [0.5 + gap, 3.4, -1.2], [1.6 + gap, 3.6, 1.2]),
         ])
         .unwrap()
         .unsupported()
@@ -262,23 +184,10 @@ fn a_ring_of_parts_without_a_foundation_is_unsupported() {
         part("ring/3", Role::Beam, [0.0, 5.0, 0.4], [0.4, 5.4, 3.6]),
     ];
     let ring = Structure::new(parts.clone()).unwrap();
-    assert!(
-        ring.parts().all(|p| p.supports.len() >= 2),
-        "each part leans on the others"
-    );
+    assert!(ring.parts().all(|p| p.supports.len() >= 2), "each part leans on the others");
     assert_eq!(ring.unsupported().len(), 4);
-    parts.push(part(
-        "post/0",
-        Role::Foundation,
-        [0.0, 0.0, 0.0],
-        [1.0, 5.0, 0.4],
-    ));
-    parts.push(part(
-        "post/2",
-        Role::Foundation,
-        [2.6, 0.0, 3.6],
-        [3.6, 5.0, 4.0],
-    ));
+    parts.push(part("post/0", Role::Foundation, [0.0, 0.0, 0.0], [1.0, 5.0, 0.4]));
+    parts.push(part("post/2", Role::Foundation, [2.6, 0.0, 3.6], [3.6, 5.0, 4.0]));
     assert!(Structure::new(parts).unwrap().unsupported().is_empty());
 }
 

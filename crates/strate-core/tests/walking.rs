@@ -8,11 +8,7 @@ use strate_core::solids::SolidIndex;
 use strate_core::surface::{Access, Footing, Surface, WalkMap, WalkPlan};
 use strate_core::walk::{Body, walk};
 
-const BODY: Body = Body {
-    radius: 0.35,
-    height: 1.8,
-    step: 0.35,
-};
+const BODY: Body = Body { radius: 0.35, height: 1.8, step: 0.35 };
 
 fn flat(name: &str, min: (f32, f32), max: (f32, f32), level: f32) -> Surface {
     Surface::flat(name, ConvexPolygon::rect(min.into(), max.into()), level)
@@ -23,31 +19,19 @@ fn layered() -> WalkMap {
     plan.add(flat("lane", (-1.5, -20.0), (1.5, 20.0), -2.0));
     plan.add(flat("deck", (-20.0, -2.0), (20.0, 2.0), 6.0));
     plan.add(flat("yard", (-1.5, 20.0), (26.0, 23.0), -2.0));
-    plan.add(Surface::ramp(
-        "stairs",
-        Vec3::new(24.5, -2.0, 20.0),
-        Vec3::new(24.5, 6.0, 2.0),
-        3.0,
-    ));
+    plan.add(Surface::ramp("stairs", Vec3::new(24.5, -2.0, 20.0), Vec3::new(24.5, 6.0, 2.0), 3.0));
     plan.add(flat("landing", (20.0, -2.0), (26.0, 2.0), 6.0));
     plan.link("lane", "yard");
     plan.link("yard", "stairs");
     plan.link("stairs", "landing");
     plan.link_through_door("landing", "deck", 1.4);
-    plan.passage(
-        "flight",
-        &[("yard", "stairs"), ("stairs", "landing")],
-        &["stairs"],
-    );
+    plan.passage("flight", &[("yard", "stairs"), ("stairs", "landing")], &["stairs"]);
     plan.build().expect("valid fixture")
 }
 
 fn stand(map: &WalkMap, name: &str, x: f32, z: f32) -> Footing {
     let surface = map.surface_named(name).unwrap();
-    Footing {
-        surface: surface.id,
-        position: surface.at(Vec2::new(x, z)),
-    }
+    Footing { surface: surface.id, position: surface.at(Vec2::new(x, z)) }
 }
 
 fn name(map: &WalkMap, footing: Footing) -> &str {
@@ -109,32 +93,17 @@ fn one_huge_step_cannot_tunnel_through_a_jamb_or_leave_the_floor() {
     let map = layered();
     let solids = SolidIndex::default();
     // The doorway onto the deck spans z = -0.7..0.7, so this line hits the jamb.
-    let jamb = walk(
-        &map,
-        &solids,
-        &BODY,
-        stand(&map, "landing", 24.0, 1.4),
-        Vec2::new(-40.0, 0.0),
-    );
+    let jamb = walk(&map, &solids, &BODY, stand(&map, "landing", 24.0, 1.4), Vec2::new(-40.0, 0.0));
     assert_eq!(name(&map, jamb.footing), "landing");
     assert!(jamb.footing.position.x >= 20.35 - 0.01);
     // The clear line crosses in one call and stops at the far end of the deck.
-    let clear = walk(
-        &map,
-        &solids,
-        &BODY,
-        stand(&map, "landing", 24.0, 0.0),
-        Vec2::new(-90.0, 0.0),
-    );
+    let clear =
+        walk(&map, &solids, &BODY, stand(&map, "landing", 24.0, 0.0), Vec2::new(-90.0, 0.0));
     assert_eq!(name(&map, clear.footing), "deck");
     assert!((clear.footing.position.x + 19.65).abs() < 0.01);
     // Degenerate input leaves the body where it is.
     let still = stand(&map, "lane", 0.0, 0.0);
-    for bad in [
-        Vec2::ZERO,
-        Vec2::splat(f32::NAN),
-        Vec2::splat(f32::INFINITY),
-    ] {
+    for bad in [Vec2::ZERO, Vec2::splat(f32::NAN), Vec2::splat(f32::INFINITY)] {
         assert_eq!(walk(&map, &solids, &BODY, still, bad).footing, still);
     }
 }
@@ -160,19 +129,9 @@ fn a_solid_blocks_only_the_floor_it_stands_on() {
     let mut solids = SolidIndex::default();
     let pier = Bounds::new(Vec3::new(-3.0, -2.0, -1.0), Vec3::new(3.0, 1.0, 1.0));
     solids.insert(PartId::from_name("pier"), OrientedBox::from_bounds(pier));
-    let low = steer(
-        &map,
-        &solids,
-        stand(&map, "lane", 0.0, -10.0),
-        Vec2::new(0.0, 10.0),
-    );
+    let low = steer(&map, &solids, stand(&map, "lane", 0.0, -10.0), Vec2::new(0.0, 10.0));
     assert!((low.position.z + 1.35).abs() < 0.01, "{}", low.position);
-    let high = steer(
-        &map,
-        &solids,
-        stand(&map, "deck", -10.0, 0.0),
-        Vec2::new(10.0, 0.0),
-    );
+    let high = steer(&map, &solids, stand(&map, "deck", -10.0, 0.0), Vec2::new(10.0, 0.0));
     assert!((high.position.x - 10.0).abs() < 0.1, "{}", high.position);
 }
 
@@ -197,11 +156,7 @@ fn random_walks_stay_clear_of_every_barrier() {
             at = walk(&map, &solids, &BODY, at, heading).footing;
             let surface = map.surface(at.surface).unwrap();
             let p = at.position.xz();
-            assert!(
-                surface.boundary.contains(p, 0.021),
-                "off {} at {p}",
-                surface.name
-            );
+            assert!(surface.boundary.contains(p, 0.021), "off {} at {p}", surface.name);
             assert_eq!(surface.height_at(p), at.position.y);
             for barrier in map.barriers(at.surface) {
                 let [a, b] = barrier.ends.map(|e| e.xz());
@@ -228,27 +183,15 @@ fn closing_the_flight_cuts_route_and_motion_at_the_same_revision() {
 
     let climbing = stand(&map, "stairs", 24.5, 10.0);
     let before = walk(&map, &solids, &BODY, start, Vec2::new(0.0, -5.0));
-    assert!(
-        map.set_access(flight, Access::Closed, &[climbing], BODY.radius)
-            .is_err()
-    );
-    assert_eq!(
-        walk(&map, &solids, &BODY, start, Vec2::new(0.0, -5.0)),
-        before
-    );
+    assert!(map.set_access(flight, Access::Closed, &[climbing], BODY.radius).is_err());
+    assert_eq!(walk(&map, &solids, &BODY, start, Vec2::new(0.0, -5.0)), before);
 
-    assert_eq!(
-        map.set_access(flight, Access::Closed, &[start], BODY.radius),
-        Ok(true)
-    );
+    assert_eq!(map.set_access(flight, Access::Closed, &[start], BODY.radius), Ok(true));
     let stopped = walk(&map, &solids, &BODY, start, Vec2::new(0.0, -5.0)).footing;
     assert_eq!(name(&map, stopped), "yard");
     assert!(shortest_route(&map, start.surface, deck, |_| true).is_none());
 
-    assert_eq!(
-        map.set_access(flight, Access::Open, &[stopped], BODY.radius),
-        Ok(true)
-    );
+    assert_eq!(map.set_access(flight, Access::Open, &[stopped], BODY.radius), Ok(true));
     let climbed = walk(&map, &solids, &BODY, stopped, Vec2::new(0.0, -5.0)).footing;
     assert_eq!(name(&map, climbed), "stairs");
 }
@@ -258,13 +201,8 @@ fn graph_queries_report_branches_and_filters() {
     let map = layered();
     let id = |n: &str| map.surface_named(n).unwrap().id;
     let route = shortest_route(&map, id("lane"), id("deck"), |_| true).unwrap();
-    assert_eq!(
-        route.surfaces,
-        ["lane", "yard", "stairs", "landing", "deck"].map(id)
-    );
-    let without = reachable(&map, id("lane"), |p| {
-        p.a != id("stairs") && p.b != id("stairs")
-    });
+    assert_eq!(route.surfaces, ["lane", "yard", "stairs", "landing", "deck"].map(id));
+    let without = reachable(&map, id("lane"), |p| p.a != id("stairs") && p.b != id("stairs"));
     assert_eq!(without.len(), 2);
 
     let all = map.surfaces().iter().map(|s| s.id).collect();

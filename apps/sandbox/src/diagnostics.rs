@@ -63,11 +63,7 @@ fn refresh(
     hidden: Query<(), With<Hidden>>,
     mut readout: Single<&mut Text, With<Readout>>,
 ) {
-    let name = world
-        .0
-        .map
-        .surface(explorer.footing.surface)
-        .map_or("nowhere", |s| s.name.as_str());
+    let name = world.0.map.surface(explorer.footing.surface).map_or("nowhere", |s| s.name.as_str());
     let camera = match *mode {
         ViewMode::Player => "player",
         ViewMode::Inspect => "inspection",
@@ -105,10 +101,6 @@ fn draw_walkways(
                 );
             }
         }
-        gizmos.line(
-            portal.ends[0] + lift,
-            portal.ends[1] + lift,
-            Color::srgb(0.4, 0.95, 0.8),
-        );
+        gizmos.line(portal.ends[0] + lift, portal.ends[1] + lift, Color::srgb(0.4, 0.95, 0.8));
     }
 }

@@ -28,13 +28,7 @@ impl Surface {
     #[must_use]
     pub fn flat(name: impl Into<String>, boundary: ConvexPolygon, level: f32) -> Self {
         let name = name.into();
-        Self {
-            id: SurfaceId::from_name(&name),
-            name,
-            boundary,
-            level,
-            gradient: Vec2::ZERO,
-        }
+        Self { id: SurfaceId::from_name(&name), name, boundary, level, gradient: Vec2::ZERO }
     }
 
     /// A strip rising linearly from `a` to `b`, the centers of its two ends.
@@ -45,11 +39,7 @@ impl Surface {
         let outline = vec![a.xz() - side, b.xz() - side, b.xz() + side, a.xz() + side];
         let boundary = ConvexPolygon::new(outline).expect("a ramp needs a positive run and width");
         let gradient = run * (b.y - a.y) / run.length_squared();
-        Self {
-            level: a.y - gradient.dot(a.xz()),
-            gradient,
-            ..Self::flat(name, boundary, 0.0)
-        }
+        Self { level: a.y - gradient.dot(a.xz()), gradient, ..Self::flat(name, boundary, 0.0) }
     }
 
     #[must_use]
@@ -132,9 +122,8 @@ pub fn shared_edge(a: &Surface, b: &Surface) -> Option<[Vec3; 2]> {
             let start = along.dot(b1 - a0).max(0.0);
             let end = along.dot(b0 - a0).min(a0.distance(a1));
             let ends = [a0 + along * start, a0 + along * end];
-            let level = ends
-                .iter()
-                .all(|&p| (a.height_at(p) - b.height_at(p)).abs() <= JOINT_TOLERANCE);
+            let level =
+                ends.iter().all(|&p| (a.height_at(p) - b.height_at(p)).abs() <= JOINT_TOLERANCE);
             if level && end - start >= best_width - 1e-4 {
                 best_width = end - start;
                 best = Some(ends.map(|p| (a.at(p) + b.at(p)) * 0.5));
@@ -190,20 +179,12 @@ impl WalkPlan {
 
     /// Links two surfaces across their whole shared edge.
     pub fn link(&mut self, a: &str, b: &str) {
-        self.links.push(Link {
-            a: a.into(),
-            b: b.into(),
-            width: None,
-        });
+        self.links.push(Link { a: a.into(), b: b.into(), width: None });
     }
 
     /// Links two surfaces through a centered doorway narrower than the shared edge.
     pub fn link_through_door(&mut self, a: &str, b: &str, width: f32) {
-        self.links.push(Link {
-            a: a.into(),
-            b: b.into(),
-            width: Some(width),
-        });
+        self.links.push(Link { a: a.into(), b: b.into(), width: Some(width) });
     }
 
     /// Declares a passage that can be closed. Each pair names an existing link.
@@ -214,6 +195,19 @@ impl WalkPlan {
             links: links.iter().map(owned).collect(),
             interior: interior.iter().map(|s| (*s).to_owned()).collect(),
         });
+    }
+
+    /// Withdraws a surface with every link and passage that depends on it.
+    /// Returns whether the surface was part of the plan.
+    pub fn remove(&mut self, name: &str) -> bool {
+        let before = self.surfaces.len();
+        self.surfaces.retain(|s| s.name != name);
+        self.links.retain(|l| l.a != name && l.b != name);
+        self.passages.retain(|p| {
+            !p.interior.iter().any(|s| s == name)
+                && !p.links.iter().any(|(a, b)| a == name || b == name)
+        });
+        self.surfaces.len() != before
     }
 
     pub fn build(self) -> Result<WalkMap, PlanError> {
@@ -241,12 +235,7 @@ impl WalkPlan {
                 }
                 ends = ends.map(|e| middle + (e - middle) * scale);
             }
-            portals.push(Portal {
-                id: portal_id(&link.a, &link.b),
-                a: a.id,
-                b: b.id,
-                ends,
-            });
+            portals.push(Portal { id: portal_id(&link.a, &link.b), a: a.id, b: b.id, ends });
         }
         portals.sort_by_key(|p| p.id);
         if portals.windows(2).any(|w| w[0].id == w[1].id) {
@@ -370,10 +359,7 @@ impl WalkMap {
                     let [s, e] = self.portals[p as usize].ends.map(|e| e.xz() - a);
                     let on_edge = |v: Vec2| perp(along).dot(v).abs() <= 2.0 * JOINT_TOLERANCE;
                     let (s, e) = (on_edge(s) && on_edge(e)).then(|| {
-                        (
-                            along.dot(s).min(along.dot(e)),
-                            along.dot(s).max(along.dot(e)),
-                        )
+                        (along.dot(s).min(along.dot(e)), along.dot(s).max(along.dot(e)))
                     })?;
                     // A portal is only a gap in the edge it lies on, not in one it merely touches.
                     (e - s > MIN_PORTAL_WIDTH * 0.5).then_some((s, e))
@@ -384,10 +370,7 @@ impl WalkMap {
             for (start, end) in gaps.into_iter().chain([(length, length)]) {
                 if start - cursor > JOINT_TOLERANCE {
                     out.push(Barrier {
-                        ends: [
-                            surface.at(a + along * cursor),
-                            surface.at(a + along * start),
-                        ],
+                        ends: [surface.at(a + along * cursor), surface.at(a + along * start)],
                     });
                 }
                 cursor = cursor.max(end);
@@ -433,36 +416,26 @@ impl WalkMap {
 
     #[must_use]
     pub fn portal(&self, id: PortalId) -> Option<&Portal> {
-        self.portals
-            .binary_search_by_key(&id, |p| p.id)
-            .ok()
-            .map(|i| &self.portals[i])
+        self.portals.binary_search_by_key(&id, |p| p.id).ok().map(|i| &self.portals[i])
     }
 
     #[must_use]
     pub fn is_open(&self, id: PortalId) -> bool {
-        self.portals
-            .binary_search_by_key(&id, |p| p.id)
-            .is_ok_and(|i| self.open[i])
+        self.portals.binary_search_by_key(&id, |p| p.id).is_ok_and(|i| self.open[i])
     }
 
     /// Open portals leading out of a surface.
     pub fn exits(&self, id: SurfaceId) -> impl Iterator<Item = &Portal> + '_ {
-        self.index_of(id)
-            .into_iter()
-            .flat_map(|i| self.exits_at(i).map(|(portal, _)| portal))
+        self.index_of(id).into_iter().flat_map(|i| self.exits_at(i).map(|(portal, _)| portal))
     }
 
     /// Open portals around a dense surface index, with the index of the far side.
     pub(crate) fn exits_at(&self, index: usize) -> impl Iterator<Item = (&Portal, usize)> + '_ {
         let from = self.surfaces[index].id;
-        self.around[index]
-            .iter()
-            .filter(|&&p| self.open[p as usize])
-            .filter_map(move |&p| {
-                let portal = &self.portals[p as usize];
-                Some((portal, self.index_of(portal.other(from))?))
-            })
+        self.around[index].iter().filter(|&&p| self.open[p as usize]).filter_map(move |&p| {
+            let portal = &self.portals[p as usize];
+            Some((portal, self.index_of(portal.other(from))?))
+        })
     }
 
     pub(crate) fn barriers_at(&self, index: usize) -> &[Barrier] {
@@ -491,11 +464,8 @@ impl WalkMap {
         occupants: &[Footing],
         radius: f32,
     ) -> Result<bool, AccessRejection> {
-        let passage = self
-            .passages
-            .iter()
-            .find(|p| p.id == id)
-            .ok_or(AccessRejection::UnknownPassage)?;
+        let passage =
+            self.passages.iter().find(|p| p.id == id).ok_or(AccessRejection::UnknownPassage)?;
         if self.passage_access(id) == Some(access) {
             return Ok(false);
         }
@@ -522,9 +492,7 @@ impl WalkMap {
         }
         for p in portals {
             for side in [self.portals[p].a, self.portals[p].b] {
-                let index = self
-                    .index_of(side)
-                    .expect("portals reference known surfaces");
+                let index = self.index_of(side).expect("portals reference known surfaces");
                 self.refresh_barriers(index);
             }
         }
@@ -564,10 +532,7 @@ mod tests {
 
     fn standing(map: &WalkMap, name: &str, x: f32, z: f32) -> Footing {
         let surface = map.surface_named(name).unwrap();
-        Footing {
-            surface: surface.id,
-            position: surface.at(Vec2::new(x, z)),
-        }
+        Footing { surface: surface.id, position: surface.at(Vec2::new(x, z)) }
     }
 
     #[test]
@@ -575,11 +540,7 @@ mod tests {
         let map = two_rooms().build().unwrap();
         assert_eq!(map.portals()[0].width(), 3.0);
         let west = map.surface_named("west").unwrap().id;
-        let solid: f32 = map
-            .barriers(west)
-            .iter()
-            .map(|b| b.ends[0].distance(b.ends[1]))
-            .sum();
+        let solid: f32 = map.barriers(west).iter().map(|b| b.ends[0].distance(b.ends[1])).sum();
         assert_eq!(solid, 13.0);
     }
 
@@ -593,12 +554,7 @@ mod tests {
 
     #[test]
     fn a_ramp_joins_both_levels() {
-        let ramp = Surface::ramp(
-            "ramp",
-            Vec3::new(4.0, 0.0, 2.0),
-            Vec3::new(10.0, 3.0, 2.0),
-            2.0,
-        );
+        let ramp = Surface::ramp("ramp", Vec3::new(4.0, 0.0, 2.0), Vec3::new(10.0, 3.0, 2.0), 2.0);
         let low = floor("low", (0.0, 4.0), (0.0, 4.0), 0.0);
         let high = floor("high", (10.0, 14.0), (0.0, 4.0), 3.0);
         for side in [&low, &high] {
@@ -613,22 +569,15 @@ mod tests {
         let mut map = two_rooms().build().unwrap();
         let door = map.passages()[0].id;
         let before = map.clone();
-        let blocked = map.set_access(
-            door,
-            Access::Closed,
-            &[standing(&map, "west", 3.8, 2.0)],
-            0.35,
-        );
+        let blocked =
+            map.set_access(door, Access::Closed, &[standing(&map, "west", 3.8, 2.0)], 0.35);
         assert_eq!(blocked, Err(AccessRejection::Occupied));
         assert_eq!(map.revision(), before.revision());
         assert_eq!(map.barriers, before.barriers);
 
         let clear = [standing(&map, "west", 1.0, 2.0)];
         assert_eq!(map.set_access(door, Access::Closed, &clear, 0.35), Ok(true));
-        assert_eq!(
-            map.set_access(door, Access::Closed, &clear, 0.35),
-            Ok(false)
-        );
+        assert_eq!(map.set_access(door, Access::Closed, &clear, 0.35), Ok(false));
         assert_eq!(map.revision(), before.revision() + 1);
         assert!(!map.is_open(map.portals()[0].id));
 
@@ -641,24 +590,26 @@ mod tests {
         let forward = two_rooms().build().unwrap();
         let mut plan = two_rooms();
         plan.surfaces.reverse();
-        plan.links[0] = Link {
-            a: "east".into(),
-            b: "west".into(),
-            width: None,
-        };
+        plan.links[0] = Link { a: "east".into(), b: "west".into(), width: None };
         let reversed = plan.build().unwrap();
         assert_eq!(forward.surfaces(), reversed.surfaces());
         assert_eq!(forward.portals()[0].id, reversed.portals()[0].id);
     }
 
     #[test]
+    fn removing_a_surface_withdraws_its_links_and_passages() {
+        let mut plan = two_rooms();
+        assert!(plan.remove("east"));
+        assert!(!plan.remove("east"));
+        let map = plan.build().unwrap();
+        assert_eq!((map.portals().len(), map.passages().len()), (0, 0));
+    }
+
+    #[test]
     fn invalid_plans_name_the_offending_surface() {
         let mut plan = two_rooms();
         plan.link("west", "attic");
-        assert_eq!(
-            plan.build().unwrap_err(),
-            PlanError::UnknownSurface("attic".into())
-        );
+        assert_eq!(plan.build().unwrap_err(), PlanError::UnknownSurface("attic".into()));
         let mut plan = two_rooms();
         plan.add(floor("island", (20.0, 24.0), (0.0, 4.0), 0.0));
         plan.link("west", "island");

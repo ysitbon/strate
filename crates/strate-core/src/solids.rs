@@ -33,11 +33,7 @@ impl SolidIndex {
     pub fn insert(&mut self, part: PartId, shape: OrientedBox) {
         let bounds = shape.bounds();
         for key in cells(&bounds, 0.0) {
-            self.cells.entry(key).or_default().push(Solid {
-                part,
-                shape,
-                bounds,
-            });
+            self.cells.entry(key).or_default().push(Solid { part, shape, bounds });
         }
     }
 

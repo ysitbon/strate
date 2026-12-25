@@ -57,11 +57,7 @@ impl Facets {
     ) {
         let lift = |p: Vec2, y: f32| Vec3::new(p.x, y, p.y);
         let upper: Vec<_> = outline.points().iter().map(|&p| lift(p, top(p))).collect();
-        let lower: Vec<_> = outline
-            .points()
-            .iter()
-            .map(|&p| lift(p, bottom(p)))
-            .collect();
+        let lower: Vec<_> = outline.points().iter().map(|&p| lift(p, bottom(p))).collect();
         self.face(&upper, Vec3::Y);
         self.face(&lower, Vec3::NEG_Y);
         let center = outline.center();
@@ -77,14 +73,11 @@ impl Facets {
     }
 
     fn build(self) -> Mesh {
-        Mesh::new(
-            PrimitiveTopology::TriangleList,
-            RenderAssetUsages::RENDER_WORLD,
-        )
-        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.positions)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, self.normals)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, self.colors)
-        .with_inserted_indices(Indices::U32(self.indices))
+        Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.positions)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, self.normals)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, self.colors)
+            .with_inserted_indices(Indices::U32(self.indices))
     }
 }
 
@@ -132,10 +125,7 @@ pub fn floor_sections(surface: &Surface, thickness: f32, longest: f32) -> Vec<Fl
             };
             let (from, to) = (cut(piece), cut(piece + 1));
             let outline = slice(from, to)?;
-            let mut facets = Facets {
-                shade: 1.0,
-                ..default()
-            };
+            let mut facets = Facets { shade: 1.0, ..default() };
             if stepped {
                 for step in (from * steps as f32).round() as u32..(to * steps as f32).round() as u32
                 {
@@ -164,10 +154,7 @@ fn enclose(surface: &Surface, outline: &ConvexPolygon, axis: Vec2, thickness: f3
     };
     let ((start, end), (left, right)) = (extent(axis), extent(side));
     let middle = side * (left + right) * 0.5;
-    let (a, b) = (
-        surface.at(axis * start + middle),
-        surface.at(axis * end + middle),
-    );
+    let (a, b) = (surface.at(axis * start + middle), surface.at(axis * end + middle));
     let mut shape = OrientedBox::beam(a, b, right - left, thickness);
     shape.center -= shape.axes()[1] * thickness * 0.5;
     shape
@@ -231,12 +218,7 @@ mod tests {
         let volume = |b: &OrientedBox| 8.0 * b.half.element_product();
         let total: f32 = pieces.iter().map(volume).sum();
         assert!((total - volume(&shape)).abs() < 0.1);
-        assert!(
-            pieces
-                .iter()
-                .filter(|p| p.center.y > -4.0)
-                .all(|p| p.half.max_element() <= 2.5)
-        );
+        assert!(pieces.iter().filter(|p| p.center.y > -4.0).all(|p| p.half.max_element() <= 2.5));
     }
 
     #[test]

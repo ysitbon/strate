@@ -47,32 +47,21 @@ pub struct Orbit {
     pub distance: f32,
 }
 
-pub const OVERVIEW: Orbit = Orbit {
-    focus: Vec3::new(1.0, 6.0, 0.0),
-    yaw: 31.0,
-    pitch: 30.0,
-    distance: 190.0,
-};
+pub const OVERVIEW: Orbit =
+    Orbit { focus: Vec3::new(1.0, 6.0, 0.0), yaw: 31.0, pitch: 30.0, distance: 190.0 };
 
 pub fn plugin(app: &mut App) {
     app.init_resource::<ViewMode>()
         .init_resource::<Tracking>()
         .insert_resource(OVERVIEW)
         .add_systems(Startup, spawn)
-        .add_systems(
-            Update,
-            (choose_mode, orbit, frame).chain().in_set(Phase::Camera),
-        );
+        .add_systems(Update, (choose_mode, orbit, frame).chain().in_set(Phase::Camera));
 }
 
 /// Unit vector from the target toward the camera.
 fn direction(yaw: f32, pitch: f32) -> Vec3 {
     let (yaw, pitch) = (yaw.to_radians(), pitch.to_radians());
-    Vec3::new(
-        yaw.sin() * pitch.cos(),
-        pitch.sin(),
-        yaw.cos() * pitch.cos(),
-    )
+    Vec3::new(yaw.sin() * pitch.cos(), pitch.sin(), yaw.cos() * pitch.cos())
 }
 
 /// Screen-up and screen-right directions of the player camera, projected onto the ground.
@@ -99,19 +88,11 @@ fn spawn(mut commands: Commands) {
         }),
         Tonemapping::AcesFitted,
         Msaa::Off,
-        Smaa {
-            preset: SmaaPreset::High,
-        },
-        ScreenSpaceAmbientOcclusion {
-            radius: 1.6,
-            ..default()
-        },
+        Smaa { preset: SmaaPreset::High },
+        ScreenSpaceAmbientOcclusion { radius: 1.6, ..default() },
         DistanceFog {
             color: HAZE,
-            falloff: FogFalloff::Linear {
-                start: 40.0,
-                end: 160.0,
-            },
+            falloff: FogFalloff::Linear { start: 40.0, end: 160.0 },
             ..default()
         },
     ));
@@ -192,10 +173,7 @@ fn frame(
     };
     transform.set_if_neq(view);
     // Haze starts behind the subject, whatever the distance of the camera.
-    fog.falloff = FogFalloff::Linear {
-        start: distance + 8.0,
-        end: distance + 135.0,
-    };
+    fog.falloff = FogFalloff::Linear { start: distance + 8.0, end: distance + 135.0 };
 }
 
 #[cfg(test)]

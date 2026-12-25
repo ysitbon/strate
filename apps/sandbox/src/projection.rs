@@ -37,9 +37,7 @@ pub struct Projection {
 pub fn plugin(app: &mut App) {
     app.init_resource::<Projection>().add_systems(
         Update,
-        reconcile
-            .run_if(resource_changed::<LogicalWorld>)
-            .in_set(Phase::Project),
+        reconcile.run_if(resource_changed::<LogicalWorld>).in_set(Phase::Project),
     );
 }
 
@@ -55,9 +53,8 @@ pub fn reconcile(
         projection.cube = meshes.add(Cuboid::default());
     }
     projection.shown.retain(|id, (shown, entities)| {
-        let current = structure
-            .part(*id)
-            .is_some_and(|p| p.shape == shown.shape && p.era == shown.era);
+        let current =
+            structure.part(*id).is_some_and(|p| p.shape == shown.shape && p.era == shown.era);
         if !current {
             for entity in entities.drain(..) {
                 commands.entity(entity).despawn();
@@ -72,11 +69,7 @@ pub fn reconcile(
         let mut spawn = |mesh: Handle<Mesh>, transform: Transform, bounds: OrientedBox| {
             commands
                 .spawn((
-                    Section {
-                        part: part.id,
-                        surface: part.surface,
-                        bounds,
-                    },
+                    Section { part: part.id, surface: part.surface, bounds },
                     Mesh3d(mesh),
                     MeshMaterial3d::<StandardMaterial>::default(),
                     transform,

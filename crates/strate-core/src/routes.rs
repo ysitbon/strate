@@ -63,11 +63,7 @@ pub fn shortest_route(
     surfaces.reverse();
     waypoints.reverse();
     let length = waypoints.windows(2).map(|w| w[0].distance(w[1])).sum();
-    Some(Route {
-        surfaces,
-        waypoints,
-        length,
-    })
+    Some(Route { surfaces, waypoints, length })
 }
 
 /// Surfaces reachable through open portals accepted by `allowed`.
@@ -109,26 +105,19 @@ pub fn reduce(
     let mut links: BTreeMap<SurfaceId, BTreeSet<SurfaceId>> = within
         .iter()
         .map(|&s| {
-            let near = map
-                .exits(s)
-                .map(|p| p.other(s))
-                .filter(|n| within.contains(n));
+            let near = map.exits(s).map(|p| p.other(s)).filter(|n| within.contains(n));
             (s, near.collect())
         })
         .collect();
-    while let Some(leaf) = links
-        .iter()
-        .find(|(s, near)| near.len() <= 1 && !keep.contains(s))
-        .map(|(s, _)| *s)
+    while let Some(leaf) =
+        links.iter().find(|(s, near)| near.len() <= 1 && !keep.contains(s)).map(|(s, _)| *s)
     {
         links.remove(&leaf);
         for near in links.values_mut() {
             near.remove(&leaf);
         }
     }
-    if let Some((junction, _)) = links
-        .iter()
-        .find(|(s, near)| near.len() > 2 && !keep.contains(s))
+    if let Some((junction, _)) = links.iter().find(|(s, near)| near.len() > 2 && !keep.contains(s))
     {
         return Err(*junction);
     }
@@ -146,10 +135,7 @@ pub fn reduce(
             if start > current {
                 interior.reverse();
             }
-            chains.insert(Chain {
-                ends: [start.min(current), start.max(current)],
-                interior,
-            });
+            chains.insert(Chain { ends: [start.min(current), start.max(current)], interior });
         }
     }
     Ok(chains.into_iter().collect())
@@ -158,8 +144,5 @@ pub fn reduce(
 /// Plan distance covered by a polyline.
 #[must_use]
 pub fn plan_length(points: &[Vec3]) -> f32 {
-    points
-        .windows(2)
-        .map(|w| w[0].xz().distance(w[1].xz()))
-        .sum()
+    points.windows(2).map(|w| w[0].xz().distance(w[1].xz())).sum()
 }

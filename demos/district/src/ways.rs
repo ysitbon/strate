@@ -30,11 +30,7 @@ pub struct Ways {
 
 impl Ways {
     pub fn surface(&mut self, surface: Surface, edging: Edging, thickness: f32) {
-        self.ways.push(Way {
-            name: surface.name.clone(),
-            edging,
-            thickness,
-        });
+        self.ways.push(Way { name: surface.name.clone(), edging, thickness });
         self.plan.add(surface);
     }
 
@@ -73,14 +69,8 @@ pub fn rect(x: f32, z: f32, width: f32, depth: f32) -> ConvexPolygon {
 /// The new edge has the given width and faces `direction`.
 pub fn chamfer(outline: &ConvexPolygon, direction: Vec2, width: f32) -> ConvexPolygon {
     let outward = direction.normalize();
-    let corner = outline
-        .points()
-        .iter()
-        .map(|p| outward.dot(*p))
-        .fold(f32::MIN, f32::max);
-    outline
-        .clip(-outward, -(corner - width * 0.5))
-        .expect("the chamfer is smaller than the plaza")
+    let corner = outline.points().iter().map(|p| outward.dot(*p)).fold(f32::MIN, f32::max);
+    outline.clip(-outward, -(corner - width * 0.5)).expect("the chamfer is smaller than the plaza")
 }
 
 /// Steps in a flight, from the rise alone. Shared by the mesh and the tests.

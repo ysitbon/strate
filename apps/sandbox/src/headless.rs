@@ -15,9 +15,7 @@ use crate::{LogicalWorld, camera, display, explorer, occlusion, projection, sche
 fn app() -> App {
     let mut app = App::new();
     app.add_plugins(MinimalPlugins)
-        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
-            16,
-        )))
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(16)))
         .init_resource::<ButtonInput<KeyCode>>()
         .init_resource::<ButtonInput<MouseButton>>()
         .init_resource::<bevy::input::mouse::AccumulatedMouseMotion>()
@@ -39,19 +37,13 @@ fn app() -> App {
 }
 
 fn hold(app: &mut App, key: KeyCode, frames: u32) {
-    app.world_mut()
-        .resource_mut::<ButtonInput<KeyCode>>()
-        .press(key);
+    app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(key);
     for _ in 0..frames {
         app.update();
         // The input plugin is absent, so expire the edge-triggered state by hand.
-        app.world_mut()
-            .resource_mut::<ButtonInput<KeyCode>>()
-            .clear();
+        app.world_mut().resource_mut::<ButtonInput<KeyCode>>().clear();
     }
-    app.world_mut()
-        .resource_mut::<ButtonInput<KeyCode>>()
-        .release(key);
+    app.world_mut().resource_mut::<ButtonInput<KeyCode>>().release(key);
     app.update();
 }
 
@@ -64,10 +56,7 @@ fn place(app: &mut App, surface: &str, x: f32, z: f32) {
     let footing = {
         let map = &app.world().resource::<LogicalWorld>().0.map;
         let surface = map.surface_named(surface).unwrap();
-        strate_core::surface::Footing {
-            surface: surface.id,
-            position: surface.at(Vec2::new(x, z)),
-        }
+        strate_core::surface::Footing { surface: surface.id, position: surface.at(Vec2::new(x, z)) }
     };
     let mut query = app.world_mut().query::<&mut Explorer>();
     query.single_mut(app.world_mut()).unwrap().footing = footing;
@@ -80,15 +69,11 @@ fn hidden_parts(app: &mut App) -> Vec<String> {
     let mut query = app.world_mut().query_filtered::<&Section, With<Hidden>>();
     let ids: Vec<_> = query.iter(app.world()).map(|s| s.part).collect();
     let structure = &app.world().resource::<LogicalWorld>().0.structure;
-    ids.iter()
-        .map(|id| structure.part(*id).unwrap().name.clone())
-        .collect()
+    ids.iter().map(|id| structure.part(*id).unwrap().name.clone()).collect()
 }
 
 fn camera_view(app: &mut App) -> Transform {
-    let mut query = app
-        .world_mut()
-        .query_filtered::<&Transform, With<Camera3d>>();
+    let mut query = app.world_mut().query_filtered::<&Transform, With<Camera3d>>();
     *query.single(app.world()).unwrap()
 }
 
@@ -98,10 +83,7 @@ fn walking_up_the_screen_moves_away_from_the_camera() {
     let before = footing(&mut app).position;
     hold(&mut app, KeyCode::KeyW, 30);
     let moved = footing(&mut app).position - before;
-    assert!(
-        moved.x < -1.0 && (moved.x - moved.z).abs() < 1e-3,
-        "{moved}"
-    );
+    assert!(moved.x < -1.0 && (moved.x - moved.z).abs() < 1e-3, "{moved}");
     assert!((moved.length() - 4.3 * 0.016 * 31.0).abs() < 0.2, "{moved}");
 }
 
@@ -126,22 +108,15 @@ fn hiding_or_rebuilding_entities_changes_nothing_logical() {
     let mut app = app();
     place(&mut app, "lane/bend", 3.0, -10.5);
     assert!(
-        hidden_parts(&mut app)
-            .iter()
-            .any(|p| p.starts_with("great-bridge/")),
+        hidden_parts(&mut app).iter().any(|p| p.starts_with("great-bridge/")),
         "the bridge crosses the line of sight here"
     );
-    let bridge = {
+    let logical = |app: &App| {
         let world = &app.world().resource::<LogicalWorld>().0;
-        assert_eq!(world.map.revision(), 0);
-        world.landmark(Landmark::WestDock)
+        (world.map.revision(), world.map.portals().to_vec(), world.landmark(Landmark::WestDock))
     };
-    let count = |app: &mut App| {
-        app.world_mut()
-            .query::<&Section>()
-            .iter(app.world())
-            .count()
-    };
+    let state = logical(&app);
+    let count = |app: &mut App| app.world_mut().query::<&Section>().iter(app.world()).count();
     let before = count(&mut app);
     // Drop every visual entity, then let the projection rebuild from logical state.
     let sections: Vec<Entity> = {
@@ -156,13 +131,7 @@ fn hiding_or_rebuilding_entities_changes_nothing_logical() {
     app.world_mut().resource_mut::<LogicalWorld>().set_changed();
     app.update();
     assert_eq!(count(&mut app), before);
-    assert_eq!(
-        app.world()
-            .resource::<LogicalWorld>()
-            .0
-            .landmark(Landmark::WestDock),
-        bridge
-    );
+    assert_eq!(logical(&app), state);
 }
 
 #[test]
@@ -176,9 +145,6 @@ fn the_floor_under_the_figure_is_never_hidden() {
     ] {
         place(&mut app, surface, x, z);
         let hidden = hidden_parts(&mut app);
-        assert!(
-            !hidden.contains(&format!("plate/{surface}")),
-            "{surface}: {hidden:?}"
-        );
+        assert!(!hidden.contains(&format!("plate/{surface}")), "{surface}: {hidden:?}");
     }
 }

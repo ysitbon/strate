@@ -50,10 +50,7 @@ impl Palette {
         color: Rgb,
         assets: &mut Assets<StandardMaterial>,
     ) -> Handle<StandardMaterial> {
-        self.materials
-            .entry(color)
-            .or_insert_with(|| assets.add(matte(color)))
-            .clone()
+        self.materials.entry(color).or_insert_with(|| assets.add(matte(color))).clone()
     }
 }
 
@@ -117,23 +114,13 @@ fn gray(part: &Part) -> Rgb {
     match part.role {
         Role::Deck => [186, 184, 177],
         Role::Foundation => [84, 88, 92],
-        Role::Volume => vary([
-            [138, 142, 145],
-            [149, 149, 146],
-            [128, 133, 137],
-            [157, 154, 148],
-        ]),
-        Role::Wall => vary([
-            [156, 157, 155],
-            [165, 163, 157],
-            [148, 151, 152],
-            [171, 167, 160],
-        ]),
+        Role::Volume => vary([[138, 142, 145], [149, 149, 146], [128, 133, 137], [157, 154, 148]]),
+        Role::Wall => vary([[156, 157, 155], [165, 163, 157], [148, 151, 152], [171, 167, 160]]),
         Role::Column => [112, 117, 121],
         Role::Slab => [168, 167, 162],
         Role::Beam => [98, 104, 109],
         Role::Bracket => [90, 96, 101],
-        Role::Trim => [118, 122, 125],
+        Role::Trim => [128, 132, 134],
     }
 }
 

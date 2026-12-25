@@ -1,0 +1,2 @@
+# Layout code is mostly tables of coordinates. One line per part keeps them readable.
+use_small_heuristics = "Max"

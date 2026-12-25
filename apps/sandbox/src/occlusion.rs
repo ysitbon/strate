@@ -13,7 +13,7 @@ use crate::schedule::Phase;
 /// Seen by the sun but not by the camera, so hidden masses still cast their shadow.
 pub const SHADOW_ONLY: RenderLayers = RenderLayers::layer(1);
 /// Sections thinner than this in two directions never hide the figure.
-const SLENDER: f32 = 0.2;
+const SLENDER: f32 = 0.1;
 /// Seconds without obstruction before a section is shown again.
 const LINGER: f32 = 0.25;
 
@@ -50,10 +50,7 @@ fn obstructs(section: &Section, eye: Vec3, targets: &[Vec3]) -> bool {
     let slender = half.to_array().into_iter().filter(|h| *h < SLENDER).count() >= 2;
     // Open a generous view through walls and roofs, but keep floors right up to the figure.
     let margin = if section.surface.is_some() { 0.05 } else { 0.6 };
-    !slender
-        && targets
-            .iter()
-            .any(|t| section.bounds.meets_segment(*t, eye, margin))
+    !slender && targets.iter().any(|t| section.bounds.meets_segment(*t, eye, margin))
 }
 
 fn hide_occluders(
@@ -82,9 +79,7 @@ fn hide_occluders(
             && obstructs(section, eye, &targets);
         match (obstructing, hidden) {
             (true, None) => {
-                commands
-                    .entity(entity)
-                    .insert((Hidden::default(), SHADOW_ONLY));
+                commands.entity(entity).insert((Hidden::default(), SHADOW_ONLY));
             }
             (true, Some(mut hidden)) => hidden.clear_for = 0.0,
             (false, Some(mut hidden)) => {

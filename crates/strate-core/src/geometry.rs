@@ -51,9 +51,7 @@ impl ConvexPolygon {
     #[must_use]
     pub fn rect(min: Vec2, max: Vec2) -> Self {
         let (min, max) = (min.min(max), min.max(max));
-        Self {
-            points: vec![min, Vec2::new(max.x, min.y), max, Vec2::new(min.x, max.y)],
-        }
+        Self { points: vec![min, Vec2::new(max.x, min.y), max, Vec2::new(min.x, max.y)] }
     }
 
     /// Convex hull of a point cloud. Returns `None` when the points are collinear.
@@ -103,19 +101,13 @@ impl ConvexPolygon {
 
     #[must_use]
     pub fn bounds(&self) -> (Vec2, Vec2) {
-        self.points
-            .iter()
-            .fold((Vec2::MAX, Vec2::MIN), |(lo, hi), &p| {
-                (lo.min(p), hi.max(p))
-            })
+        self.points.iter().fold((Vec2::MAX, Vec2::MIN), |(lo, hi), &p| (lo.min(p), hi.max(p)))
     }
 
     /// Signed distance to the closest edge line. Positive inside.
     #[must_use]
     pub fn inside_distance(&self, p: Vec2) -> f32 {
-        self.edges()
-            .map(|(a, b)| perp((b - a).normalize()).dot(p - a))
-            .fold(f32::MAX, f32::min)
+        self.edges().map(|(a, b)| perp((b - a).normalize()).dot(p - a)).fold(f32::MAX, f32::min)
     }
 
     #[must_use]
@@ -175,10 +167,7 @@ impl ConvexPolygon {
 
 fn signed_area(points: &[Vec2]) -> f32 {
     let n = points.len();
-    (0..n)
-        .map(|i| points[i].perp_dot(points[(i + 1) % n]))
-        .sum::<f32>()
-        * 0.5
+    (0..n).map(|i| points[i].perp_dot(points[(i + 1) % n])).sum::<f32>() * 0.5
 }
 
 /// Axis-aligned bounds.
@@ -191,10 +180,7 @@ pub struct Bounds {
 impl Bounds {
     #[must_use]
     pub fn new(a: Vec3, b: Vec3) -> Self {
-        Self {
-            min: a.min(b),
-            max: a.max(b),
-        }
+        Self { min: a.min(b), max: a.max(b) }
     }
 
     /// True when both bounds overlap by more than `margin` on every axis.
@@ -229,11 +215,7 @@ impl OrientedBox {
         Self {
             center: Vec3::new(center.x, (base + top) * 0.5, center.y),
             half: Vec3::new(size.x, top - base, size.y) * 0.5,
-            rotation: if yaw == 0.0 {
-                Quat::IDENTITY
-            } else {
-                Quat::from_rotation_y(yaw)
-            },
+            rotation: if yaw == 0.0 { Quat::IDENTITY } else { Quat::from_rotation_y(yaw) },
         }
     }
 
@@ -242,11 +224,8 @@ impl OrientedBox {
     pub fn beam(a: Vec3, b: Vec3, width: f32, depth: f32) -> Self {
         let axis = b - a;
         let x = axis.normalize();
-        let side = if x.xz().length_squared() < 1e-6 {
-            Vec3::Z
-        } else {
-            x.cross(Vec3::Y).normalize()
-        };
+        let side =
+            if x.xz().length_squared() < 1e-6 { Vec3::Z } else { x.cross(Vec3::Y).normalize() };
         let up = side.cross(x);
         Self {
             center: (a + b) * 0.5,
@@ -257,11 +236,7 @@ impl OrientedBox {
 
     #[must_use]
     pub fn axes(&self) -> [Vec3; 3] {
-        [
-            self.rotation * Vec3::X,
-            self.rotation * Vec3::Y,
-            self.rotation * Vec3::Z,
-        ]
+        [self.rotation * Vec3::X, self.rotation * Vec3::Y, self.rotation * Vec3::Z]
     }
 
     #[must_use]
@@ -278,10 +253,7 @@ impl OrientedBox {
     pub fn bounds(&self) -> Bounds {
         let [x, y, z] = self.axes();
         let extent = x.abs() * self.half.x + y.abs() * self.half.y + z.abs() * self.half.z;
-        Bounds {
-            min: self.center - extent,
-            max: self.center + extent,
-        }
+        Bounds { min: self.center - extent, max: self.center + extent }
     }
 
     /// Corner `i` uses bits 0, 1, and 2 to select the positive X, Y, and Z sides.
@@ -359,12 +331,7 @@ impl OrientedBox {
             return ConvexPolygon::new(vec![a, b, c, d]);
         }
         let mut points = Vec::with_capacity(32);
-        points.extend(
-            corners
-                .iter()
-                .filter(|c| c.y >= low && c.y <= high)
-                .map(|c| c.xz()),
-        );
+        points.extend(corners.iter().filter(|c| c.y >= low && c.y <= high).map(|c| c.xz()));
         for i in 0..8_usize {
             for bit in 0..3 {
                 let j = i | 1 << bit;
@@ -399,11 +366,9 @@ impl OrientedBox {
         let mut rest = whole;
         let mut out = Vec::with_capacity(6);
         // Horizontal cuts first, so the piece above an opening still spans both jambs.
-        for (axis, below, above) in [
-            (1, "below", "above"),
-            (0, "west", "east"),
-            (2, "north", "south"),
-        ] {
+        for (axis, below, above) in
+            [(1, "below", "above"), (0, "west", "east"), (2, "north", "south")]
+        {
             if region.min[axis] > rest.min[axis] + 1e-3 {
                 let mut piece = rest;
                 piece.max[axis] = region.min[axis];
@@ -426,11 +391,7 @@ mod tests {
     use super::*;
 
     fn cube(center: Vec3) -> OrientedBox {
-        OrientedBox {
-            center,
-            half: Vec3::splat(0.5),
-            rotation: Quat::IDENTITY,
-        }
+        OrientedBox { center, half: Vec3::splat(0.5), rotation: Quat::IDENTITY }
     }
 
     #[test]
@@ -440,10 +401,7 @@ mod tests {
             rotation: Quat::from_rotation_y(std::f32::consts::FRAC_PI_4),
             ..cube(Vec3::ZERO)
         };
-        let b = OrientedBox {
-            center: Vec3::new(1.5, 0.0, 1.5),
-            ..a
-        };
+        let b = OrientedBox { center: Vec3::new(1.5, 0.0, 1.5), ..a };
         assert!(a.bounds().overlaps(&b.bounds(), 0.0));
         assert!(a.separation(&b) > 1.0);
         assert!(a.separation(&cube(Vec3::ZERO)) < 0.0);
@@ -456,36 +414,23 @@ mod tests {
         let pieces = wall.subtract(&door).unwrap();
         let labels: Vec<_> = pieces.iter().map(|(label, _)| *label).collect();
         assert_eq!(labels, ["above", "west", "east"]);
-        let volume: f32 = pieces
-            .iter()
-            .map(|(_, b)| 8.0 * b.half.element_product())
-            .sum();
+        let volume: f32 = pieces.iter().map(|(_, b)| 8.0 * b.half.element_product()).sum();
         assert!((volume - (24.0 - 6.0)).abs() < 1e-4);
-        assert!(
-            wall.subtract(&Bounds::new(Vec3::splat(9.0), Vec3::splat(10.0)))
-                .is_none()
-        );
+        assert!(wall.subtract(&Bounds::new(Vec3::splat(9.0), Vec3::splat(10.0))).is_none());
     }
 
     #[test]
     fn a_tilted_beam_only_blocks_the_height_it_occupies() {
         let beam = OrientedBox::beam(Vec3::ZERO, Vec3::new(10.0, 10.0, 0.0), 0.4, 0.4);
         let low = beam.footprint_between(0.0, 2.0).unwrap().bounds();
-        assert!(
-            low.1.x < 2.5,
-            "the slice must not cover the whole beam: {low:?}"
-        );
+        assert!(low.1.x < 2.5, "the slice must not cover the whole beam: {low:?}");
         assert!(beam.footprint_between(12.0, 14.0).is_none());
     }
 
     #[test]
     fn push_out_leaves_a_disk_tangent() {
         let square = ConvexPolygon::rect(Vec2::ZERO, Vec2::ONE);
-        for start in [
-            Vec2::new(-0.1, 0.5),
-            Vec2::new(0.1, 0.5),
-            Vec2::new(1.1, 1.1),
-        ] {
+        for start in [Vec2::new(-0.1, 0.5), Vec2::new(0.1, 0.5), Vec2::new(1.1, 1.1)] {
             let p = start + square.push_out(start, 0.35).unwrap();
             assert!(square.push_out(p, 0.349).is_none(), "{start} -> {p}");
         }

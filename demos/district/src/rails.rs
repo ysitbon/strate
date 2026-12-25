@@ -15,9 +15,7 @@ const HEIGHT: f32 = 1.0;
 /// Edging parts for one surface. Skips edges already closed by a wall or shared with
 /// another floor that carries the edging itself.
 pub fn along(map: &WalkMap, structure: &Structure, id: SurfaceId, edging: Edging) -> Vec<Part> {
-    let surface = map
-        .surface(id)
-        .expect("edging belongs to a declared surface");
+    let surface = map.surface(id).expect("edging belongs to a declared surface");
     let center = surface.boundary.center();
     let mut out = Vec::new();
     for (i, barrier) in map.barriers(id).iter().enumerate() {
@@ -73,11 +71,7 @@ pub fn along(map: &WalkMap, structure: &Structure, id: SurfaceId, edging: Edging
                     let shift = Vec3::new(outward.x, 0.0, outward.y) * 0.15;
                     let middle = Vec3::Y * (HEIGHT - 0.5) * 0.5;
                     let (from, to) = (from + shift + middle, to + shift + middle);
-                    push(
-                        "wall",
-                        Role::Trim,
-                        OrientedBox::beam(from, to, 0.3, HEIGHT + 0.5),
-                    );
+                    push("wall", Role::Trim, OrientedBox::beam(from, to, 0.3, HEIGHT + 0.5));
                 }
                 Edging::None => {}
             }
@@ -94,9 +88,7 @@ fn closed_already(
     outward: Vec2,
 ) -> bool {
     let outside = middle.xz() + outward * 0.3;
-    let walled = structure
-        .solids()
-        .blocks_body(outside, 0.1, middle.y + 0.45, middle.y + 1.0);
+    let walled = structure.solids().blocks_body(outside, 0.1, middle.y + 0.45, middle.y + 1.0);
     let shared = map.surfaces().iter().any(|other| {
         other.id < id
             && other.boundary.contains(outside, 0.0)

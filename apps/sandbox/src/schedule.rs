@@ -14,12 +14,6 @@ pub enum Phase {
 }
 
 pub fn plugin(app: &mut App) {
-    app.configure_sets(
-        Update,
-        (Phase::Edit, Phase::Move, Phase::Camera, Phase::Occlude).chain(),
-    )
-    .configure_sets(
-        Update,
-        Phase::Project.after(Phase::Edit).before(Phase::Occlude),
-    );
+    app.configure_sets(Update, (Phase::Edit, Phase::Move, Phase::Camera, Phase::Occlude).chain())
+        .configure_sets(Update, Phase::Project.after(Phase::Edit).before(Phase::Occlude));
 }

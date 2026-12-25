@@ -43,10 +43,7 @@ pub fn walk(
     from: Footing,
     displacement: Vec2,
 ) -> Walked {
-    let mut walked = Walked {
-        footing: from,
-        candidates: 0,
-    };
+    let mut walked = Walked { footing: from, candidates: 0 };
     let Some(mut surface) = map.index_of(from.surface) else {
         return walked;
     };
@@ -76,10 +73,7 @@ pub fn walk(
         (p, surface) = (next, landed);
     }
     let floor = &map.surfaces()[surface];
-    walked.footing = Footing {
-        surface: floor.id,
-        position: floor.at(p),
-    };
+    walked.footing = Footing { surface: floor.id, position: floor.at(p) };
     walked
 }
 
@@ -129,10 +123,8 @@ fn settle(
         };
         solids.for_each_near(&request, 0.0, |solid| {
             *candidates += 1;
-            let push = solid
-                .shape
-                .footprint_between(low, high)
-                .and_then(|f| f.push_out(p, body.radius));
+            let push =
+                solid.shape.footprint_between(low, high).and_then(|f| f.push_out(p, body.radius));
             if let Some(push) = push {
                 worst = worst.max(push.length());
                 p += push;
@@ -188,15 +180,10 @@ fn follow(map: &WalkMap, start: usize, from: Vec2, to: Vec2) -> Option<usize> {
                 current = far;
             }
             None => {
-                let near = map.surfaces()[current]
-                    .boundary
-                    .contains(to, JOINT_TOLERANCE);
+                let near = map.surfaces()[current].boundary.contains(to, JOINT_TOLERANCE);
                 return near.then_some(current);
             }
         }
     }
-    map.surfaces()[current]
-        .boundary
-        .contains(to, JOINT_TOLERANCE)
-        .then_some(current)
+    map.surfaces()[current].boundary.contains(to, JOINT_TOLERANCE).then_some(current)
 }
