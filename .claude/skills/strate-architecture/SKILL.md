@@ -1,16 +1,37 @@
 ---
 name: strate-architecture
 description: >-
-  Use when designing, implementing, or reviewing STRATE changes in Rust or Bevy ECS
+  Use when designing or reviewing STRATE architecture changes in Rust or Bevy ECS
   that affect engine and world boundaries, walkable surfaces, navigation, building
-  transformations, determinism, or rendering performance.
+  transformations, determinism, scheduling, plugins, storage, replay, incremental
+  updates, invariants, or rendering performance.
 ---
 
 # STRATE architecture
 
 Use English for all repository content, including comments, diagnostics, UI labels, commits, and pull requests. Keep names, coordinates, and rules specific to a demo in that demo. Never import a demo into an engine package or use its identifiers as engine defaults.
 
+For implementation, debugging, and test recipes, use [the coding guide](../strate-coding/SKILL.md).
+
 Read [ADR-0001](../../../docs/adr/ADR-0001-STRATE.md) before making structural decisions. For the district demo, consult the relevant sections of the [Docks plan](../../../docs/demo/plan-v4.md). Section 5.1 defines connections, section 5.2 covers building transformations, and section 8 lists acceptance tests. The standalone HTML model illustrates scale and massing. Keep its rendering code independent of the Rust application.
+
+## Apply the eleven architecture principles
+
+Use the [architecture principles](../../../docs/adr/ADR-0001-STRATE.md#architecture-principles) as a review checklist. Select the items relevant to the change. Cite the principle ID and a concrete failure case for any finding. The candidate packages and plugins describe future options.
+
+| ID | Review question |
+|---|---|
+| A01 | Does each abstraction serve an actual decision, query, or external boundary? |
+| A02 | Can the projection be unloaded and rebuilt without losing logical state or identity? |
+| A03 | Can a headless test exercise acceptance and rejection without I/O or premature effects? |
+| A04 | Does a data layout change improve the measured workload while preserving the reference result? |
+| A05 | Do component boundaries and system access allow independent work to proceed concurrently? |
+| A06 | Where is the authoritative commit? Can stale work or two individually valid edits break a joint invariant? |
+| A07 | Can a feature register its own systems without hiding critical ordering in observers? |
+| A08 | Does a proposed crate have a concrete consumer or build constraint? Do dependencies point inward? |
+| A09 | Which accepted facts need replay? Which derived data must change, and what stays untouched? |
+| A10 | Which invariant can fail? Pick a unit, property, differential, or replay test that would catch it. |
+| A11 | Does the change introduce global writes, per-object overhead, an ECS replacement, or unnecessary synchronization? |
 
 ## Identify who owns the data
 
@@ -42,4 +63,4 @@ Select tests that match the change. Use synthetic fixtures in the core and real 
 - **Generation** — Replay with identical parameters, permute the processing order, and compare canonical connections. A roof variation must preserve the route.
 - **Performance** — Measure optimized builds before and after the change on the same route, seed, and configuration. Separate CPU, GPU, and generation costs. Report available percentiles and measurement limits.
 
-For reviews, report concrete regressions with locations, reproduction steps, and missing tests. For implementation, run relevant checks from section 3 once the workspace exists. Distinguish headless tests from visual checks. Documentation-only changes do not require creating a Rust workspace.
+For reviews, report concrete regressions with locations, reproduction steps, and missing tests. For implementation, run relevant checks from section 3 of the district plan once the workspace exists. Distinguish headless tests from visual checks. Documentation-only changes do not require creating a Rust workspace.
