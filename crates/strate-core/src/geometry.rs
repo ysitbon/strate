@@ -115,6 +115,27 @@ impl ConvexPolygon {
         self.inside_distance(p) >= -tolerance
     }
 
+    /// Points of a square grid anchored to the origin that lie inside the polygon.
+    #[must_use]
+    pub fn grid(&self, spacing: f32) -> Vec<Vec2> {
+        let (min, max) = self.bounds();
+        let (from, to) = ((min / spacing).ceil().as_ivec2(), (max / spacing).floor().as_ivec2());
+        let rows = (from.y..=to.y).flat_map(|z| (from.x..=to.x).map(move |x| (x, z)));
+        rows.map(|(x, z)| Vec2::new(x as f32, z as f32) * spacing)
+            .filter(|p| self.contains(*p, 0.0))
+            .collect()
+    }
+
+    /// Distance from a point to the polygon. Zero inside.
+    #[must_use]
+    pub fn distance(&self, p: Vec2) -> f32 {
+        if self.contains(p, 0.0) {
+            return 0.0;
+        }
+        let edges = self.edges().map(|(a, b)| closest_on_segment(p, a, b).0.distance(p));
+        edges.fold(f32::MAX, f32::min)
+    }
+
     /// Keeps the side where `normal · p >= offset`.
     #[must_use]
     pub fn clip(&self, normal: Vec2, offset: f32) -> Option<Self> {

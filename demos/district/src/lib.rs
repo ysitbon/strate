@@ -8,6 +8,7 @@ mod foundry;
 mod massing;
 mod rails;
 mod site;
+mod spaces;
 mod three_thresholds;
 mod ways;
 
