@@ -1,0 +1,156 @@
+//! Chooses the sections that the shader may open, and how firmly.
+//!
+//! The choice is conservative: a section becomes a candidate before the opening reaches it,
+//! so it has finished easing in by the time anything shows. Which pixels disappear is decided
+//! by the shader alone.
+
+use std::time::Instant;
+
+use bevy::mesh::MeshTag;
+use bevy::prelude::*;
+
+use crate::LogicalWorld;
+use crate::camera::ViewMode;
+use crate::dissolve::DissolveSettings;
+use crate::explorer::Explorer;
+use crate::ground::Ground;
+use crate::measure::Costs;
+use crate::occlusion::{Bulk, Masking, OcclusionSettings, Sight, bulk, sight_targets};
+use crate::projection::Section;
+use crate::region::{Ease, Region, RegionSettings};
+use crate::schedule::Phase;
+
+/// Distance walked while a section eases in, with some room to spare.
+const EARLY: f32 = 1.2;
+const PROTECTED: u32 = 1 << 16;
+
+/// How far a section has been handed over to the shader.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
+pub struct Veil {
+    strength: Ease,
+    /// Openings narrow on slender parts and on floors about to be walked.
+    tight: Ease,
+}
+
+impl Veil {
+    #[cfg(test)]
+    pub const OPEN: Self = Self { strength: Ease::OPEN, tight: Ease::OPEN };
+
+    #[cfg(test)]
+    pub fn strength(self) -> f32 {
+        self.strength.weight()
+    }
+
+    #[cfg(test)]
+    pub fn tightness(self) -> f32 {
+        self.tight.weight()
+    }
+
+    /// Layout shared with the shader: strength, tightness, then flags.
+    fn tag(self, protected: bool) -> u32 {
+        let byte = |ease: Ease| (ease.weight() * 255.0).round() as u32;
+        byte(self.strength) | byte(self.tight) << 8 | if protected { PROTECTED } else { 0 }
+    }
+}
+
+/// Sections the shader currently evaluates.
+#[derive(Resource, Default)]
+pub struct Candidates(pub usize);
+
+pub fn plugin(app: &mut App) {
+    app.init_resource::<Candidates>().add_systems(
+        Update,
+        veil.run_if(|settings: Res<OcclusionSettings>| {
+            settings.masking() == Masking::Dissolve || settings.is_changed()
+        })
+        .in_set(Phase::Occlude),
+    );
+}
+
+fn veil(
+    time: Res<Time>,
+    world: Res<LogicalWorld>,
+    mode: Res<ViewMode>,
+    masking: Res<OcclusionSettings>,
+    easing: Res<RegionSettings>,
+    shape: Res<DissolveSettings>,
+    region: Res<Region>,
+    explorer: Single<&Explorer>,
+    camera: Single<&Transform, With<Camera3d>>,
+    mut sight: ResMut<Sight>,
+    mut candidates: ResMut<Candidates>,
+    mut costs: ResMut<Costs>,
+    mut sections: Query<(&Section, &mut Veil, &mut MeshTag)>,
+) {
+    let start = Instant::now();
+    let active = *mode == ViewMode::Player && masking.masking() == Masking::Dissolve;
+    if !active {
+        if !mode.is_changed() && !masking.is_changed() {
+            return;
+        }
+        for (_, mut veil, mut tag) in &mut sections {
+            veil.set_if_neq(Veil::default());
+            tag.set_if_neq(MeshTag::default());
+        }
+        candidates.0 = 0;
+        if sight.lost {
+            sight.lost = false;
+        }
+        return;
+    }
+    let eye = camera.translation;
+    let [_, outer] = shape.radii();
+    let scope = region.scope(eye, outer + EARLY);
+    let ground = Ground::under(&world.0.map, explorer.footing);
+    let targets = sight_targets(&explorer);
+    let seconds = time.delta_secs();
+    // Nothing on screen to blend from.
+    let cut = region.is_cut() || mode.is_changed();
+    let mut covered = [false; 3];
+    let mut count = 0;
+    for (section, mut veil, mut tag) in &mut sections {
+        let protected = ground.holds(section);
+        let near = scope.may_meet(section.bounds.center, section.bounds.half.length());
+        if !near && !protected && *veil == Veil::default() && tag.value == 0 {
+            continue;
+        }
+        let bulk = bulk(section);
+        let open = near && !protected && bulk != Bulk::Thin && scope.reaches(&section.bounds);
+        if near && !open {
+            for (covered, target) in covered.iter_mut().zip(targets) {
+                *covered |= section.bounds.meets_segment(target, eye, 0.0);
+            }
+        }
+        let mut next = *veil;
+        let nearby = section.surface.is_some_and(|surface| region.connects(surface));
+        if protected {
+            next = Veil::default();
+        } else if cut {
+            let settled = |on| if on { Ease::OPEN } else { Ease::default() };
+            next.strength = settled(open);
+            next.tight = settled(bulk == Bulk::Slender || nearby);
+        } else {
+            if next.strength == Ease::default() {
+                // Nothing shows yet, so there is nothing to ease from.
+                next.tight = Ease::default();
+                if bulk == Bulk::Slender || nearby {
+                    next.tight = Ease::OPEN;
+                }
+            }
+            next.strength.advance(open, &easing, seconds);
+            next.tight.advance(bulk == Bulk::Slender || nearby, &easing, seconds);
+            if next.strength.is_closed() {
+                next = Veil::default();
+            }
+        }
+        count += usize::from(!next.strength.is_closed());
+        veil.set_if_neq(next);
+        tag.set_if_neq(MeshTag::new(next.tag(protected)));
+    }
+    let lost = covered == [true; 3];
+    if sight.lost != lost {
+        sight.lost = lost;
+    }
+    candidates.0 = count;
+    costs.occlusion = start.elapsed();
+}

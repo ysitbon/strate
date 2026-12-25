@@ -1,6 +1,8 @@
-//! Hides the sections that stand between the player camera and the figure.
+//! Keeps the figure in sight, by one of two techniques.
 //!
-//! Only visibility changes. Floors, collisions, and routes are untouched.
+//! The first one, from P1, hides whole sections that meet a line of sight. It stays available
+//! for comparison. The second one opens them locally, see `veil` and `dissolve`. Only the view
+//! changes. Floors, collisions, and routes are untouched.
 
 use std::time::Instant;
 
@@ -46,9 +48,35 @@ impl Hidden {
     }
 }
 
+/// How obstructions give way.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Masking {
+    Off,
+    /// Whole sections fade, as in P1.
+    Legacy,
+    /// The shader opens a region around the body and the way ahead.
+    Dissolve,
+}
+
 #[derive(Resource)]
 pub struct OcclusionSettings {
     pub enabled: bool,
+    /// Used while enabled.
+    pub technique: Masking,
+}
+
+impl OcclusionSettings {
+    /// `Off` keeps the new technique ready for the first toggle.
+    pub fn starting_with(masking: Masking) -> Self {
+        match masking {
+            Masking::Off => Self { enabled: false, technique: Masking::Dissolve },
+            technique => Self { enabled: true, technique },
+        }
+    }
+
+    pub fn masking(&self) -> Masking {
+        if self.enabled { self.technique } else { Masking::Off }
+    }
 }
 
 /// What the player camera sees of the figure.
@@ -65,24 +93,37 @@ pub struct Sight {
 struct Marker;
 
 pub fn plugin(app: &mut App) {
-    app.insert_resource(OcclusionSettings { enabled: true })
+    app.insert_resource(OcclusionSettings::starting_with(Masking::Dissolve))
         .init_resource::<Sight>()
         .add_systems(Startup, spawn_marker)
         .add_systems(Update, toggle)
         .add_systems(
             Update,
-            (hide_occluders, (record_defect, place_marker)).chain().in_set(Phase::Occlude),
-        );
+            hide_occluders
+                .run_if(|settings: Res<OcclusionSettings>| {
+                    // One last pass after a switch restores what is still hidden.
+                    settings.masking() != Masking::Dissolve || settings.is_changed()
+                })
+                .before(record_defect)
+                .in_set(Phase::Occlude),
+        )
+        .add_systems(Update, (record_defect, place_marker).after(Phase::Occlude));
 }
 
 fn toggle(keys: Res<ButtonInput<KeyCode>>, mut settings: ResMut<OcclusionSettings>) {
     if keys.just_pressed(KeyCode::F4) {
         settings.enabled = !settings.enabled;
     }
+    if keys.just_pressed(KeyCode::F9) {
+        settings.technique = match settings.technique {
+            Masking::Dissolve => Masking::Legacy,
+            _ => Masking::Dissolve,
+        };
+    }
 }
 
 /// Feet, torso, and head, then the ground just ahead.
-fn sight_targets(explorer: &Explorer) -> [Vec3; 4] {
+pub fn sight_targets(explorer: &Explorer) -> [Vec3; 4] {
     let feet = explorer.footing.position;
     let ahead = Vec3::new(explorer.heading.x, 0.0, explorer.heading.y) * 1.5;
     [
@@ -93,16 +134,33 @@ fn sight_targets(explorer: &Explorer) -> [Vec3; 4] {
     ]
 }
 
-/// Room to open around the figure, or `None` for sections that are never hidden.
-fn margin(section: &Section) -> Option<f32> {
+/// How much a section can get in the way.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Bulk {
+    /// Rails and wires. The figure shows through them.
+    Thin,
+    /// Beams and posts. They only matter right in front of the figure.
+    Slender,
+    Massive,
+}
+
+pub fn bulk(section: &Section) -> Bulk {
     let half = section.bounds.half.to_array();
     let thinner = |limit: f32| half.into_iter().filter(|h| *h < limit).count() >= 2;
-    match section.surface {
-        _ if thinner(THIN) => None,
+    match () {
+        () if thinner(THIN) => Bulk::Thin,
+        () if thinner(SLENDER) => Bulk::Slender,
+        () => Bulk::Massive,
+    }
+}
+
+/// Room to open around the figure, or `None` for sections that are never hidden.
+fn margin(section: &Section) -> Option<f32> {
+    match (bulk(section), section.surface) {
+        (Bulk::Thin, _) => None,
         // Keep floors right up to the figure.
-        Some(_) => Some(STRICT),
-        None if thinner(SLENDER) => Some(STRICT),
-        None => Some(GENEROUS),
+        (_, Some(_)) | (Bulk::Slender, _) => Some(STRICT),
+        (Bulk::Massive, None) => Some(GENEROUS),
     }
 }
 
@@ -123,7 +181,7 @@ fn hide_occluders(
 ) {
     let start = Instant::now();
     let playing = *mode == ViewMode::Player;
-    let active = settings.enabled && playing;
+    let active = settings.masking() == Masking::Legacy && playing;
     let eye = camera.translation;
     let targets = sight_targets(&explorer);
     let middle = targets[1];

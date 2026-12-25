@@ -6,6 +6,7 @@
 use std::collections::HashMap;
 use std::time::Instant;
 
+use bevy::mesh::MeshTag;
 use bevy::prelude::*;
 use strate_core::geometry::OrientedBox;
 use strate_core::id::{PartId, SurfaceId};
@@ -13,9 +14,11 @@ use strate_core::structure::Part;
 
 use crate::LogicalWorld;
 use crate::display::Opacity;
+use crate::dissolve::SectionMaterial;
 use crate::measure::Costs;
 use crate::meshes::{floor_sections, solid_sections};
 use crate::schedule::Phase;
+use crate::veil::Veil;
 
 /// Longest side of a hideable section, in meters.
 const SECTION: f32 = 5.0;
@@ -77,7 +80,9 @@ pub fn reconcile(
                     Mesh3d(mesh),
                     Opacity::FULL,
                     Visibility::Inherited,
-                    MeshMaterial3d::<StandardMaterial>::default(),
+                    Veil::default(),
+                    MeshTag::default(),
+                    MeshMaterial3d::<SectionMaterial>::default(),
                     transform,
                 ))
                 .id()

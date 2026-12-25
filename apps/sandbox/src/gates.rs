@@ -4,7 +4,7 @@ use bevy::prelude::*;
 use strate_core::surface::Portal;
 
 use crate::LogicalWorld;
-use crate::display::{Opacity, Palette, Rgb};
+use crate::display::{Rgb, matte};
 use crate::schedule::Phase;
 
 const BOARDS: Rgb = [206, 146, 56];
@@ -16,12 +16,12 @@ pub fn plugin(app: &mut App) {
     app.add_systems(Update, redraw.run_if(resource_changed::<LogicalWorld>).in_set(Phase::Project));
 }
 
-/// There are a handful of gates at most, so they are all redrawn.
+/// There are a handful of gates at most, so they are all redrawn. They use a plain material:
+/// nothing opens a closed gate, not even for the view.
 fn redraw(
     mut commands: Commands,
     world: Res<LogicalWorld>,
     old: Query<Entity, With<Gate>>,
-    mut palette: ResMut<Palette>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
@@ -34,7 +34,7 @@ fn redraw(
         return;
     }
     let cube = meshes.add(Cuboid::default());
-    let material = palette.matte(BOARDS, Opacity::FULL, &mut materials);
+    let material = materials.add(matte(BOARDS));
     for portal in closed {
         for board in boards(portal) {
             commands.spawn((Gate, Mesh3d(cube.clone()), MeshMaterial3d(material.clone()), board));

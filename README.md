@@ -29,9 +29,10 @@ cargo run
 | F1 / F2 | Player view / inspection orbit |
 | Mouse drag, wheel, WASD, Q and E in inspection | Rotate, zoom, pan, lower and raise |
 | F3 | Cycle through gray, structure, surfaces, and portals |
-| F4 | Toggle occluder hiding |
+| F4 | Turn occlusion handling on or off |
+| F9 | Switch between the local dissolve and the P1 section hiding |
 | F5 | Toggle routes and surface IDs |
-| V | Outline the space kept in view: body, way ahead, nearby thresholds |
+| V | Cycle through diagnostic views: region to keep in view, mask, protected floor, candidate sections |
 | F6 | Close or reopen the upper street stairs |
 | F7 / F8 | Construction eras / foundry cutaway |
 | 1, 2, 3, 4 | Jump to the Lower Plaza, West Dock, Upper Nave, or East Dock |

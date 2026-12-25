@@ -6,10 +6,12 @@ use crate::LogicalWorld;
 use crate::camera::ViewMode;
 use crate::cutaway::Cutaway;
 use crate::display::DisplayMode;
+use crate::dissolve::Paint;
 use crate::edits::Notice;
 use crate::explorer::Explorer;
-use crate::occlusion::{Hidden, OcclusionSettings, Sight};
+use crate::occlusion::{Hidden, Masking, OcclusionSettings, Sight};
 use crate::schedule::Phase;
+use crate::veil::Candidates;
 
 #[derive(Component)]
 struct Readout;
@@ -41,9 +43,11 @@ fn refresh(
     display: Res<DisplayMode>,
     cutaway: Res<Cutaway>,
     occlusion: Res<OcclusionSettings>,
+    paint: Res<Paint>,
     sight: Res<Sight>,
     notice: Res<Notice>,
     explorer: Single<&Explorer>,
+    candidates: Res<Candidates>,
     hidden: Query<(), With<Hidden>>,
     mut readout: Single<&mut Text, With<Readout>>,
 ) {
@@ -52,14 +56,20 @@ fn refresh(
         ViewMode::Player => "player",
         ViewMode::Inspect => "inspection",
     };
-    let hiding = if occlusion.enabled { "on" } else { "off" };
+    let hiding = match occlusion.masking() {
+        Masking::Off => "off".into(),
+        Masking::Legacy => format!("legacy ({} hidden)", hidden.iter().count()),
+        Masking::Dissolve => format!("dissolve ({} candidates)", candidates.0),
+    };
     let mut next = format!(
-        "{:+.1} m   {name}\nview: {camera}   occlusion: {hiding} ({} hidden)   colors: {:?}\nfoundry: {:?}",
+        "{:+.1} m   {name}\nview: {camera}   occlusion: {hiding}   colors: {:?}\nfoundry: {:?}",
         explorer.footing.position.y,
-        hidden.iter().count(),
         *display,
         world.0.stage(),
     );
+    if *paint != Paint::Nothing {
+        next.push_str(&format!("   showing: {:?}", *paint));
+    }
     if cutaway.on {
         next.push_str("   cutaway");
     }

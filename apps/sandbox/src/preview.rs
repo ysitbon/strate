@@ -35,6 +35,8 @@ pub struct Preview {
     /// Thresholds beside the path, open or closed, nearest first. They show that a choice
     /// exists. What lies behind them stays covered.
     pub thresholds: Vec<(PortalId, Vec3)>,
+    /// Floors connected to the feet within a few steps or crossed by the path, sorted.
+    pub floors: Vec<SurfaceId>,
 }
 
 /// Follows `heading` for up to `reach` meters of walking.
@@ -87,7 +89,18 @@ pub fn look_ahead(
         }
     }
     let thresholds = thresholds(map, from, &visited, &crossed, reach);
-    Preview { path: resample(&trail, reach), thresholds }
+    Preview { path: resample(&trail, reach), thresholds, floors: connected(map, from, visited) }
+}
+
+/// Adds the floors within two open portals of the feet.
+fn connected(map: &WalkMap, from: Footing, mut floors: Vec<SurfaceId>) -> Vec<SurfaceId> {
+    for near in map.exits(from.surface).map(|p| p.other(from.surface)) {
+        floors.push(near);
+        floors.extend(map.exits(near).map(|p| p.other(near)));
+    }
+    floors.sort_unstable();
+    floors.dedup();
+    floors
 }
 
 /// The middle of the next portal and the direction through it.

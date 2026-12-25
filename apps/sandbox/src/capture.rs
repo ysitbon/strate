@@ -45,6 +45,8 @@ const NORTH: Vec2 = Vec2::NEG_Y;
 const EAST: Vec2 = Vec2::X;
 const WEST: Vec2 = Vec2::NEG_X;
 
+const UNDER_THE_DECK: View = walk("lane/undercroft", 12.0, -20.0, NORTH);
+
 const SHOTS: &[Shot] = &[
     shot("overview", &[], View::Orbit(OVERVIEW)),
     shot("plaza", &[], walk("lower-plaza", 20.0, 20.0, Vec2::NEG_ONE)),
@@ -57,14 +59,18 @@ const SHOTS: &[Shot] = &[
     shot("courtyard", &[], walk("house/courtyard", 35.5, -5.5, NORTH)),
     shot("porch", &[], walk("porch", 17.5, 11.6, EAST)),
     shot("pump-room", &[], walk("lane/pump-room", 7.5, -10.0, EAST)),
-    shot("second-crossing", &[], walk("lane/undercroft", 12.0, -20.0, NORTH)),
+    shot("second-crossing", &[], UNDER_THE_DECK),
     shot("back-stairs", &[], walk("lane/back-stairs", 13.0, -33.0, EAST)),
     shot("east-dock", &[], walk("east-dock", 21.0, -21.0, WEST)),
     shot("quay", &[], walk("quay/overlook", 1.0, 21.5, WEST)),
     shot("west-dock", &[], walk("west-dock", -22.0, 21.0, NORTH)),
     shot("under-the-foundry", &[], walk("foundry-street/upper-flight", -22.0, -9.0, NORTH)),
     shot("nave", &[], walk("upper-nave", -21.0, -21.0, EAST)),
-    shot("foundry-1", &[KeyCode::Digit7], View::Orbit(FOUNDRY)),
+    shot("view-region", &[KeyCode::KeyV], UNDER_THE_DECK),
+    shot("view-mask", &[KeyCode::KeyV], UNDER_THE_DECK),
+    shot("view-protected", &[KeyCode::KeyV], UNDER_THE_DECK),
+    shot("view-candidates", &[KeyCode::KeyV], UNDER_THE_DECK),
+    shot("foundry-1", &[KeyCode::KeyV, KeyCode::Digit7], View::Orbit(FOUNDRY)),
     shot("foundry-2", &[KeyCode::Digit8], View::Orbit(FOUNDRY)),
     shot("foundry-3", &[KeyCode::Digit9], View::Orbit(FOUNDRY)),
     shot("foundry-4", &[KeyCode::Digit0], View::Orbit(FOUNDRY)),

@@ -8,6 +8,7 @@ use bevy::prelude::*;
 use strate_core::structure::{Era, Part, Role, Structure};
 
 use crate::LogicalWorld;
+use crate::dissolve::{SectionMaterial, Shared};
 use crate::projection::Section;
 use crate::schedule::Phase;
 
@@ -57,7 +58,7 @@ impl Opacity {
 /// One material for each color and opacity, so that sections keep sharing draw batches.
 #[derive(Resource, Default)]
 pub struct Palette {
-    materials: HashMap<(Rgb, Opacity), Handle<StandardMaterial>>,
+    materials: HashMap<(Rgb, Opacity), Handle<SectionMaterial>>,
 }
 
 impl Palette {
@@ -65,15 +66,16 @@ impl Palette {
         &mut self,
         color: Rgb,
         opacity: Opacity,
-        assets: &mut Assets<StandardMaterial>,
-    ) -> Handle<StandardMaterial> {
+        shared: &Shared,
+        assets: &mut Assets<SectionMaterial>,
+    ) -> Handle<SectionMaterial> {
         let create = || {
             let mut material = matte(color);
             if opacity != Opacity::FULL {
                 material.base_color.set_alpha(f32::from(opacity.0) / 5.0);
                 material.alpha_mode = AlphaMode::Blend;
             }
-            assets.add(material)
+            assets.add(SectionMaterial { base: material, extension: shared.0.clone() })
         };
         self.materials.entry((color, opacity)).or_insert_with(create).clone()
     }
@@ -103,21 +105,22 @@ fn cycle(keys: Res<ButtonInput<KeyCode>>, mut mode: ResMut<DisplayMode>) {
     }
 }
 
-type Painted<'a> = (Ref<'a, Section>, Ref<'a, Opacity>, &'a mut MeshMaterial3d<StandardMaterial>);
+type Painted<'a> = (Ref<'a, Section>, Ref<'a, Opacity>, &'a mut MeshMaterial3d<SectionMaterial>);
 
 /// Colors new and fading sections, or all of them when the mode changes.
 fn paint(
     mode: Res<DisplayMode>,
     world: Res<LogicalWorld>,
+    shared: Res<Shared>,
     mut palette: ResMut<Palette>,
-    mut assets: ResMut<Assets<StandardMaterial>>,
+    mut assets: ResMut<Assets<SectionMaterial>>,
     mut sections: Query<Painted>,
 ) {
     for (section, opacity, mut material) in &mut sections {
         if (mode.is_changed() || opacity.is_changed())
             && let Some(color) = color_of(&world.0.structure, &section, *mode)
         {
-            material.0 = palette.matte(color, *opacity, &mut assets);
+            material.0 = palette.matte(color, *opacity, &shared, &mut assets);
         }
     }
 }

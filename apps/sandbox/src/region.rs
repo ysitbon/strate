@@ -7,9 +7,11 @@ use std::time::Instant;
 
 use bevy::prelude::*;
 use district_demo::BODY;
-use strate_core::id::PortalId;
+use strate_core::geometry::OrientedBox;
+use strate_core::id::{PortalId, SurfaceId};
 
 use crate::LogicalWorld;
+use crate::dissolve::Paint;
 use crate::explorer::{Explorer, Intent};
 use crate::measure::Costs;
 use crate::preview::{NODES, Path, Preview, look_ahead};
@@ -19,9 +21,8 @@ use crate::schedule::Phase;
 const TRAILS: usize = 3;
 /// Thresholds shown at once.
 const CHOICES: usize = 4;
-/// Upper bound on the number of lobes.
-#[cfg(test)]
-const LOBES: usize = 1 + TRAILS * (NODES - 1) + CHOICES;
+/// Upper bound on the number of lobes, shared with the shader.
+pub const LOBES: usize = 1 + TRAILS * (NODES - 1) + CHOICES;
 /// Two paths this far apart at the same walking distance are different routes.
 const SAME_ROUTE: f32 = 1.2;
 /// Time constant that absorbs small changes of the same route, in seconds.
@@ -29,7 +30,7 @@ const SETTLE: f32 = 0.08;
 /// A longer move within one frame is a cut, not a walk.
 const CUT: f32 = 2.0;
 /// Share of the reach kept at rest.
-const AT_REST: f32 = 0.4;
+const AT_REST: f32 = 0.7;
 /// Height above ground at which the way ahead is aimed.
 const PATH_LIFT: f32 = 0.5;
 /// Openings narrow to this share of their size at the far end of a path.
@@ -70,13 +71,15 @@ pub struct Lobe {
 
 /// An openness that rises at once, waits, then falls.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-struct Ease {
+pub struct Ease {
     value: f32,
     idle: f32,
 }
 
 impl Ease {
-    fn advance(&mut self, wanted: bool, settings: &RegionSettings, seconds: f32) {
+    pub const OPEN: Self = Self { value: 1.0, idle: 0.0 };
+
+    pub fn advance(&mut self, wanted: bool, settings: &RegionSettings, seconds: f32) {
         if wanted {
             self.idle = 0.0;
             self.value = (self.value + seconds / settings.fade_out.max(1e-3)).min(1.0);
@@ -89,7 +92,11 @@ impl Ease {
         }
     }
 
-    fn weight(self) -> f32 {
+    pub fn is_closed(self) -> bool {
+        self.value <= 0.0
+    }
+
+    pub fn weight(self) -> f32 {
         self.value * self.value * (3.0 - 2.0 * self.value)
     }
 }
@@ -109,6 +116,8 @@ pub struct Region {
     choices: Vec<(PortalId, Vec3, Ease)>,
     /// Share of the reach in use. It shrinks at rest.
     stretch: Ease,
+    floors: Vec<SurfaceId>,
+    cut: bool,
 }
 
 impl Region {
@@ -124,9 +133,11 @@ impl Region {
         let cut = self.feet.is_none_or(|before| before.distance(feet) > CUT);
         let moved = self.feet.map_or(Vec3::ZERO, |before| feet - before);
         self.feet = Some(feet);
+        self.cut = cut;
+        self.floors.clone_from(&preview.floors);
         if cut {
             // The camera cuts too. Nothing on screen to blend from.
-            let open = Ease { value: 1.0, idle: 0.0 };
+            let open = Ease::OPEN;
             self.trails = vec![Trail { path: preview.path, ease: open }];
             self.current = 0;
             self.choices =
@@ -204,6 +215,26 @@ impl Region {
         }
     }
 
+    /// Whether the figure was moved elsewhere this frame, camera included.
+    pub fn is_cut(&self) -> bool {
+        self.cut
+    }
+
+    /// Whether a floor is one the figure is about to walk, rather than a roof over it.
+    pub fn connects(&self, floor: SurfaceId) -> bool {
+        self.floors.binary_search(&floor).is_ok()
+    }
+
+    /// Prepares the search for geometry between the eye and the region.
+    pub fn scope(&self, eye: Vec3, radius: f32) -> Scope {
+        let lobes: Vec<Lobe> = self.lobes().collect();
+        let points = || lobes.iter().flat_map(|l| l.ends);
+        let center = points().sum::<Vec3>() / (2 * lobes.len()).max(1) as f32;
+        let spread = points().map(|p| p.distance(center)).fold(0.0, f32::max) + radius;
+        let away = center - eye;
+        Scope { axis: away.normalize_or_zero(), range: away.length(), eye, radius, spread, lobes }
+    }
+
     /// Everything to keep in view, the body first.
     pub fn lobes(&self) -> impl Iterator<Item = Lobe> + '_ {
         let body = self.feet.map(|feet| Lobe {
@@ -239,20 +270,95 @@ impl Region {
     }
 }
 
-/// Draws the region over the scene.
-#[derive(Resource, Default)]
-pub struct ShowRegion(pub bool);
+/// Everything between the eye and the region, widened by a radius in meters at its depth.
+pub struct Scope {
+    eye: Vec3,
+    axis: Vec3,
+    range: f32,
+    radius: f32,
+    spread: f32,
+    lobes: Vec<Lobe>,
+}
+
+impl Scope {
+    /// Fast rejection of a sphere far from the line of sight.
+    pub fn may_meet(&self, center: Vec3, radius: f32) -> bool {
+        let offset = center - self.eye;
+        let along = offset.dot(self.axis).clamp(0.0, self.range);
+        let limit = radius + self.spread;
+        offset.distance_squared(self.axis * along) < limit * limit
+    }
+
+    /// Whether any point of a box could be opened. It may say yes for nothing, never no.
+    pub fn reaches(&self, shape: &OrientedBox) -> bool {
+        let extent = shape.half.length();
+        let away = shape.center - self.eye;
+        let distance = away.length();
+        let ray = away / distance.max(1e-3);
+        let plan = Vec3::new(ray.x, 0.0, ray.z).normalize_or_zero();
+        self.lobes.iter().any(|lobe| {
+            let (target, along, miss, _) = lobe.approach(self.eye, ray);
+            // The box covers more of the target the closer it stands to the eye.
+            let shadow = extent * (along / (distance - extent).max(0.5)).max(1.0);
+            let widest = lobe.scale[0].max(lobe.scale[1]);
+            let slack = extent + lobe.ends[0].distance(lobe.ends[1]);
+            miss <= self.radius * widest + shadow
+                && (target - shape.center).dot(plan) > -slack
+                && shape.center.y + extent > lobe.ground()
+        })
+    }
+}
+
+impl Lobe {
+    /// Closest approach of a view ray: the point on the axis, the distance along the ray, the
+    /// gap between them, and the position on the axis from 0 to 1.
+    fn approach(&self, eye: Vec3, ray: Vec3) -> (Vec3, f32, f32, f32) {
+        let axis = self.ends[1] - self.ends[0];
+        let offset = eye - self.ends[0];
+        let slope = ray.dot(axis);
+        let spread = (axis.length_squared() - slope * slope).max(1e-5);
+        let s = ((axis.dot(offset) - slope * ray.dot(offset)) / spread).clamp(0.0, 1.0);
+        let target = self.ends[0] + axis * s;
+        let along = ray.dot(target - eye);
+        (target, along, (eye + ray * along).distance(target), s)
+    }
+
+    /// Lowest ground this lobe serves.
+    fn ground(&self) -> f32 {
+        (self.ends[0].y - self.lift[0]).min(self.ends[1].y - self.lift[1])
+    }
+
+    /// How much of the geometry at `point` gives way, from 0 to 1. The shader evaluates the
+    /// same expression for each pixel.
+    #[cfg(test)]
+    pub fn opening(&self, eye: Vec3, point: Vec3, [inner, outer]: [f32; 2]) -> f32 {
+        let ray = (point - eye).normalize();
+        let (target, along, miss, s) = self.approach(eye, ray);
+        if along <= 0.0 {
+            return 0.0;
+        }
+        let smooth = |low: f32, high: f32, x: f32| {
+            let t = ((x - low) / (high - low)).clamp(0.0, 1.0);
+            t * t * (3.0 - 2.0 * t)
+        };
+        let mix = |[a, b]: [f32; 2]| a + (b - a) * s;
+        let scale = mix(self.scale);
+        let cover = 1.0 - smooth(inner * scale, outer * scale, miss);
+        let nearer = (target - point).dot(Vec3::new(ray.x, 0.0, ray.z).normalize());
+        let rise = point.y - (target.y - mix(self.lift));
+        self.weight * cover * smooth(0.15, 0.45, nearer) * smooth(0.5, 0.9, rise)
+    }
+}
 
 pub fn plugin(app: &mut App) {
     app.init_resource::<Region>()
         .init_resource::<RegionSettings>()
-        .init_resource::<ShowRegion>()
         .add_systems(Update, update.after(Phase::Move).before(Phase::Occlude));
 }
 
 /// Outlines the region with lines that ignore depth.
 pub fn overlay_plugin(app: &mut App) {
-    app.add_systems(Update, (toggle, draw).chain().after(update));
+    app.add_systems(Update, draw.after(update));
 }
 
 fn update(
@@ -274,14 +380,8 @@ fn update(
     costs.preview = start.elapsed();
 }
 
-fn toggle(keys: Res<ButtonInput<KeyCode>>, mut show: ResMut<ShowRegion>) {
-    if keys.just_pressed(KeyCode::KeyV) {
-        show.0 = !show.0;
-    }
-}
-
-fn draw(show: Res<ShowRegion>, region: Res<Region>, mut gizmos: Gizmos) {
-    if !show.0 {
+fn draw(paint: Res<Paint>, region: Res<Region>, mut gizmos: Gizmos) {
+    if *paint != Paint::Region {
         return;
     }
     for lobe in region.lobes() {
@@ -299,7 +399,7 @@ mod tests {
 
     fn straight(feet: Vec3, direction: Vec3) -> Preview {
         let nodes = std::array::from_fn(|i| feet + direction * i as f32);
-        Preview { path: Path { nodes, spacing: 1.0 }, thresholds: Vec::new() }
+        Preview { path: Path { nodes, spacing: 1.0 }, thresholds: Vec::new(), floors: Vec::new() }
     }
 
     /// Walks one second along +X, turns back for `after` seconds, then reports the openness
@@ -388,5 +488,23 @@ mod tests {
         let far = Vec3::new(40.0, 6.0, 0.0);
         region.follow(far, &straight(far, Vec3::Z), true, &settings, 0.016);
         assert!(region.lobes().all(|l| l.weight == 1.0 && l.ends[0].distance(far) < 8.0));
+    }
+
+    #[test]
+    fn only_what_stands_in_front_and_above_the_ground_opens() {
+        let body = Lobe {
+            ends: [Vec3::Y * 0.2, Vec3::Y * 1.7],
+            scale: [1.0; 2],
+            lift: [0.2, 1.7],
+            weight: 1.0,
+        };
+        let eye = Vec3::new(0.0, 20.0, 20.0);
+        let open = |point: Vec3| body.opening(eye, point, [1.5, 3.5]);
+        assert_eq!(open(Vec3::new(0.0, 6.0, 5.0)), 1.0, "a roof on the sight line");
+        assert_eq!(open(Vec3::new(0.0, 0.0, 1.0)), 0.0, "the floor in front of the feet");
+        assert_eq!(open(Vec3::new(0.0, 2.0, -1.0)), 0.0, "the wall behind the head");
+        assert_eq!(open(Vec3::new(9.0, 6.0, 5.0)), 0.0, "a roof to the side");
+        let edge = open(Vec3::new(1.8, 6.0, 5.0));
+        assert!((0.2..0.8).contains(&edge), "a gradual rim: {edge}");
     }
 }

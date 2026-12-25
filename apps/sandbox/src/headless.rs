@@ -3,24 +3,41 @@
 use std::time::Duration;
 
 use bevy::camera::visibility::RenderLayers;
+use bevy::mesh::MeshTag;
 use bevy::prelude::*;
+use bevy::render::storage::ShaderBuffer;
 use bevy::time::TimeUpdateStrategy;
 use district_demo::{District, FOUNDRY_GROUPS, Landmark, Stage};
 use strate_core::id::GroupId;
 
 use crate::camera::{OVERVIEW, Orbit, Tracking, ViewMode, player_view};
+use crate::display::Opacity;
+use crate::dissolve::{DissolveSettings, SectionMaterial, TIGHT};
 use crate::explorer::{Autopilot, Explorer, Intent};
 use crate::gates::Gate;
-use crate::occlusion::{Hidden, SHADOW_ONLY, Sight};
+use crate::ground::Ground;
+use crate::occlusion::{
+    Bulk, Hidden, Masking, OcclusionSettings, SHADOW_ONLY, Sight, bulk, sight_targets,
+};
 use crate::preview::look_ahead;
 use crate::projection::{Projection as Shown, Section};
 use crate::region::Region;
+use crate::veil::Veil;
 use crate::{
-    LogicalWorld, camera, cutaway, display, edits, explorer, gates, measure, occlusion, projection,
-    region, schedule,
+    LogicalWorld, camera, cutaway, display, dissolve, edits, explorer, gates, measure, occlusion,
+    projection, region, schedule, veil,
 };
 
 fn app() -> App {
+    app_with(Masking::Dissolve)
+}
+
+/// The technique from P1, kept for comparison.
+fn legacy_app() -> App {
+    app_with(Masking::Legacy)
+}
+
+fn app_with(masking: Masking) -> App {
     let mut app = App::new();
     app.add_plugins(MinimalPlugins)
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(16)))
@@ -30,6 +47,8 @@ fn app() -> App {
         .init_resource::<bevy::input::mouse::AccumulatedMouseScroll>()
         .init_resource::<Assets<Mesh>>()
         .init_resource::<Assets<StandardMaterial>>()
+        .init_resource::<Assets<SectionMaterial>>()
+        .init_resource::<Assets<ShaderBuffer>>()
         .insert_resource(LogicalWorld(District::reference()))
         .add_plugins((
             schedule::plugin,
@@ -43,7 +62,10 @@ fn app() -> App {
             camera::plugin,
             region::plugin,
             occlusion::plugin,
-        ));
+            dissolve::plugin,
+            veil::plugin,
+        ))
+        .insert_resource(OcclusionSettings::starting_with(masking));
     app.update();
     app.update();
     app
@@ -124,7 +146,7 @@ fn inspection_leaves_the_figure_alone_and_f1_restores_the_framing() {
 
 #[test]
 fn hiding_or_rebuilding_entities_changes_nothing_logical() {
-    let mut app = app();
+    let mut app = legacy_app();
     place(&mut app, "lane/bend", 3.0, -10.5);
     assert!(
         hidden_parts(&mut app).iter().any(|p| p.starts_with("great-bridge/")),
@@ -155,7 +177,7 @@ fn hiding_or_rebuilding_entities_changes_nothing_logical() {
 
 #[test]
 fn the_floor_under_the_figure_is_never_hidden() {
-    let mut app = app();
+    let mut app = legacy_app();
     for (surface, x, z) in [
         ("lane/underpass", 3.0, -3.0),
         ("lane/descent", 8.0, 5.0),
@@ -244,7 +266,7 @@ fn the_cutaway_is_reversible() {
 
 #[test]
 fn a_hidden_section_returns_gradually_once_the_view_is_clear() {
-    let mut app = app();
+    let mut app = legacy_app();
     place(&mut app, "lane/bend", 3.0, -10.5);
     for _ in 0..12 {
         app.update();
@@ -266,7 +288,7 @@ fn a_hidden_section_returns_gradually_once_the_view_is_clear() {
 
 #[test]
 fn an_angled_beam_in_front_of_the_figure_is_hidden() {
-    let mut app = app();
+    let mut app = legacy_app();
     place(&mut app, "lane/undercroft", 12.0, -20.0);
     let hidden = hidden_parts(&mut app);
     assert!(hidden.iter().any(|p| p.starts_with("great-bridge/near/brace/")), "{hidden:?}");
@@ -275,7 +297,7 @@ fn an_angled_beam_in_front_of_the_figure_is_hidden() {
 /// Every walkway, at its center and near each corner.
 #[test]
 fn the_figure_is_visible_all_over_the_district() {
-    let mut app = app();
+    let mut app = legacy_app();
     let spots: Vec<(String, Vec2)> = {
         let map = &app.world().resource::<LogicalWorld>().0.map;
         let spots = map.surfaces().iter().flat_map(|s| {
@@ -310,22 +332,26 @@ fn flaw_of_active_floor(app: &mut App) -> Option<String> {
     let surface = footing(app).surface;
     let mut query = app.world_mut().query::<(
         &Section,
-        &MeshMaterial3d<StandardMaterial>,
+        &MeshMaterial3d<SectionMaterial>,
+        &MeshTag,
         Option<&RenderLayers>,
         &Visibility,
         Has<Hidden>,
     )>();
-    let materials = app.world().resource::<Assets<StandardMaterial>>();
+    let materials = app.world().resource::<Assets<SectionMaterial>>();
     let mut seen = 0;
-    for (section, material, layers, visibility, stale) in query.iter(app.world()) {
+    for (section, material, tag, layers, visibility, stale) in query.iter(app.world()) {
         if section.surface != Some(surface) {
             continue;
         }
         seen += 1;
-        let material = materials.get(&material.0).expect("sections are painted");
+        let material = &materials.get(&material.0).expect("sections are painted").base;
         let alpha = material.base_color.alpha();
         if material.alpha_mode != AlphaMode::Opaque || alpha < 1.0 {
             return Some(format!("drawn at {alpha}"));
+        }
+        if tag.value & 0xff != 0 {
+            return Some("open to the shader".into());
         }
         if !layers.cloned().unwrap_or_default().intersects(&RenderLayers::default()) {
             return Some("out of the camera layer".into());
@@ -352,7 +378,13 @@ fn conceal(app: &mut App, surface: strate_core::id::SurfaceId) {
         .map(|(entity, _)| entity)
         .collect();
     for entity in floor {
-        app.world_mut().entity_mut(entity).insert((Hidden::gone(), SHADOW_ONLY));
+        let masking = app.world().resource::<OcclusionSettings>().masking();
+        let mut entity = app.world_mut().entity_mut(entity);
+        if masking == Masking::Dissolve {
+            entity.insert((Veil::OPEN, MeshTag::new(0xffff)));
+        } else {
+            entity.insert((Hidden::gone(), SHADOW_ONLY));
+        }
     }
 }
 
@@ -368,7 +400,7 @@ fn assert_floor_stays_drawn(app: &mut App, case: &str) {
 fn a_hidden_deck_is_whole_on_the_first_frame_it_is_stood_on() {
     // From a deck that only casts its shadow, then from every step of its fade.
     for frames in [40, 1, 2, 3, 4, 5, 6] {
-        let mut app = app();
+        let mut app = legacy_app();
         stand(&mut app, "lane/bend", 3.0, -10.5);
         app.world_mut().resource_mut::<Tracking>().snap();
         for _ in 0..frames {
@@ -382,7 +414,7 @@ fn a_hidden_deck_is_whole_on_the_first_frame_it_is_stood_on() {
 
 #[test]
 fn a_returning_deck_is_whole_on_the_first_frame_it_is_stood_on() {
-    let mut app = app();
+    let mut app = legacy_app();
     place(&mut app, "lane/bend", 3.0, -10.5);
     hold(&mut app, KeyCode::KeyW, 1);
     stand(&mut app, "lower-plaza", 20.0, 20.0);
@@ -397,87 +429,95 @@ fn a_returning_deck_is_whole_on_the_first_frame_it_is_stood_on() {
 
 #[test]
 fn a_jump_onto_a_hidden_floor_shows_it_at_once() {
-    let mut app = app();
-    // The East Dock covers the end of the lane that passes behind it.
-    place(&mut app, "lane/back-stairs", 21.0, -33.0);
-    let dock = strate_core::id::SurfaceId::from_name("east-dock");
-    conceal(&mut app, dock);
-    app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::Digit4);
-    app.update();
-    assert_eq!(footing(&mut app).surface, dock);
-    assert_eq!(flaw_of_active_floor(&mut app), None);
+    for masking in [Masking::Legacy, Masking::Dissolve] {
+        let mut app = app_with(masking);
+        // The East Dock covers the end of the lane that passes behind it.
+        place(&mut app, "lane/back-stairs", 21.0, -33.0);
+        let dock = strate_core::id::SurfaceId::from_name("east-dock");
+        conceal(&mut app, dock);
+        app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::Digit4);
+        app.update();
+        assert_eq!(footing(&mut app).surface, dock);
+        assert_eq!(flaw_of_active_floor(&mut app), None);
+    }
 }
 
 #[test]
 fn a_stage_change_that_moves_the_figure_shows_its_new_floor_at_once() {
-    let mut app = app();
-    hold(&mut app, KeyCode::Digit8, 1);
-    place(&mut app, "foundry/loading-bay", -31.0, -2.0);
-    let dock = strate_core::id::SurfaceId::from_name("west-dock");
-    conceal(&mut app, dock);
-    app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::Digit9);
-    app.update();
-    assert_eq!(footing(&mut app).surface, dock, "the loading bay is gone");
-    assert_eq!(flaw_of_active_floor(&mut app), None);
+    for masking in [Masking::Legacy, Masking::Dissolve] {
+        let mut app = app_with(masking);
+        hold(&mut app, KeyCode::Digit8, 1);
+        place(&mut app, "foundry/loading-bay", -31.0, -2.0);
+        let dock = strate_core::id::SurfaceId::from_name("west-dock");
+        conceal(&mut app, dock);
+        app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::Digit9);
+        app.update();
+        assert_eq!(footing(&mut app).surface, dock, "the loading bay is gone");
+        assert_eq!(flaw_of_active_floor(&mut app), None);
+    }
 }
 
 #[test]
 fn a_rebuilt_projection_draws_the_active_floor_on_its_first_frame() {
-    let mut app = app();
-    place(&mut app, "great-bridge", 3.0, -3.0);
-    let sections: Vec<Entity> = {
-        let mut query = app.world_mut().query_filtered::<Entity, With<Section>>();
-        query.iter(app.world()).collect()
-    };
-    for entity in sections {
-        app.world_mut().despawn(entity);
+    for masking in [Masking::Legacy, Masking::Dissolve] {
+        let mut app = app_with(masking);
+        place(&mut app, "great-bridge", 3.0, -3.0);
+        let sections: Vec<Entity> = {
+            let mut query = app.world_mut().query_filtered::<Entity, With<Section>>();
+            query.iter(app.world()).collect()
+        };
+        for entity in sections {
+            app.world_mut().despawn(entity);
+        }
+        *app.world_mut().resource_mut::<Shown>() = Shown::default();
+        app.world_mut().resource_mut::<LogicalWorld>().set_changed();
+        assert_floor_stays_drawn(&mut app, "rebuilt projection");
     }
-    *app.world_mut().resource_mut::<Shown>() = Shown::default();
-    app.world_mut().resource_mut::<LogicalWorld>().set_changed();
-    assert_floor_stays_drawn(&mut app, "rebuilt projection");
 }
 
 /// Every portal of the district, both ways, with the far side hidden beforehand.
 #[test]
 fn walking_through_any_portal_shows_the_next_floor_at_once() {
-    let mut app = app();
-    let crossings: Vec<_> = {
-        let map = &app.world().resource::<LogicalWorld>().0.map;
-        let both =
-            map.portals().iter().flat_map(|p| [(p.clone(), p.a, p.b), (p.clone(), p.b, p.a)]);
-        both.map(|(portal, from, to)| {
-            let [a, b] = [from, to].map(|id| map.surface(id).unwrap());
-            let toward = (b.boundary.center() - a.boundary.center()).normalize();
-            let middle = Vec2::new(portal.middle().x, portal.middle().z);
-            (a.name.clone(), middle - toward * 0.2, toward, to)
-        })
-        .collect()
-    };
-    let mut crossed = 0;
-    for (name, start, toward, to) in crossings {
-        stand(&mut app, &name, start.x, start.y);
-        app.update();
-        conceal(&mut app, to);
-        app.world_mut().insert_resource(Autopilot);
-        app.world_mut().resource_mut::<Intent>().direction = toward;
-        for _ in 0..8 {
+    for masking in [Masking::Legacy, Masking::Dissolve] {
+        let mut app = app_with(masking);
+        let crossings: Vec<_> = {
+            let map = &app.world().resource::<LogicalWorld>().0.map;
+            let both =
+                map.portals().iter().flat_map(|p| [(p.clone(), p.a, p.b), (p.clone(), p.b, p.a)]);
+            both.map(|(portal, from, to)| {
+                let [a, b] = [from, to].map(|id| map.surface(id).unwrap());
+                let toward = (b.boundary.center() - a.boundary.center()).normalize();
+                let middle = Vec2::new(portal.middle().x, portal.middle().z);
+                (a.name.clone(), middle - toward * 0.2, toward, to)
+            })
+            .collect()
+        };
+        let mut crossed = 0;
+        for (name, start, toward, to) in crossings {
+            stand(&mut app, &name, start.x, start.y);
             app.update();
-            assert_eq!(flaw_of_active_floor(&mut app), None, "from {name}");
-            if footing(&mut app).surface == to {
-                crossed += 1;
-                break;
+            conceal(&mut app, to);
+            app.world_mut().insert_resource(Autopilot);
+            app.world_mut().resource_mut::<Intent>().direction = toward;
+            for _ in 0..8 {
+                app.update();
+                assert_eq!(flaw_of_active_floor(&mut app), None, "from {name}");
+                if footing(&mut app).surface == to {
+                    crossed += 1;
+                    break;
+                }
             }
+            app.world_mut().resource_mut::<Intent>().direction = Vec2::ZERO;
         }
-        app.world_mut().resource_mut::<Intent>().direction = Vec2::ZERO;
+        let portals = app.world().resource::<LogicalWorld>().0.map.portals().len();
+        assert!(crossed > portals * 3 / 2, "{crossed} crossings of {portals} portals");
     }
-    let portals = app.world().resource::<LogicalWorld>().0.map.portals().len();
-    assert!(crossed > portals * 3 / 2, "{crossed} crossings of {portals} portals");
 }
 
 /// Straddling a joint, the next floor is drawn under the feet but not over its whole length.
 #[test]
 fn a_joint_keeps_the_floor_on_both_sides() {
-    let mut app = app();
+    let mut app = legacy_app();
     let bridge = strate_core::id::SurfaceId::from_name("great-bridge");
     let world = &app.world().resource::<LogicalWorld>().0;
     let (portal, dock) = world
@@ -501,7 +541,7 @@ fn a_joint_keeps_the_floor_on_both_sides() {
 /// The lane passes below the bridge without touching it.
 #[test]
 fn a_deck_overhead_is_not_ground() {
-    let mut app = app();
+    let mut app = legacy_app();
     place(&mut app, "lane/underpass", 3.0, -3.0);
     conceal(&mut app, strate_core::id::SurfaceId::from_name("great-bridge"));
     let before = hidden_sections_of(&mut app, "great-bridge");
@@ -511,7 +551,7 @@ fn a_deck_overhead_is_not_ground() {
 
 #[test]
 fn layers_set_by_other_features_survive_the_restoration() {
-    let mut app = app();
+    let mut app = legacy_app();
     let dock = strate_core::id::SurfaceId::from_name("east-dock");
     conceal(&mut app, dock);
     let own = RenderLayers::layer(0).with(5);
@@ -601,4 +641,206 @@ fn the_way_ahead_never_leaves_reachable_ground() {
             }
         }
     }
+}
+
+/// Points spread over the faces of a section.
+fn skin(section: &Section) -> Vec<Vec3> {
+    let b = &section.bounds;
+    let step = |i: usize| i as f32 * 0.5 - 1.0;
+    let cube = (0..125).map(|i| Vec3::new(step(i % 5), step(i / 5 % 5), step(i / 25)));
+    cube.filter(|p| p.abs().max_element() == 1.0)
+        .map(|p| b.center + b.rotation * (p * b.half))
+        .collect()
+}
+
+/// The largest share the shader would remove from a section, before its own strength.
+fn opening(app: &App, eye: Vec3, section: &Section, veil: &Veil) -> f32 {
+    let radii = app.world().resource::<DissolveSettings>().radii();
+    let radii = radii.map(|r| r * (1.0 + (TIGHT - 1.0) * veil.tightness()));
+    let lobes: Vec<_> = app.world().resource::<Region>().lobes().collect();
+    let points = skin(section);
+    let all = points.iter().flat_map(|p| lobes.iter().map(move |l| l.opening(eye, *p, radii)));
+    all.fold(0.0, f32::max)
+}
+
+/// Sections that the opening reaches although they are not ready, which would show their
+/// outline.
+fn unready_sections(app: &mut App) -> Vec<String> {
+    let eye = camera_view(app).translation;
+    let feet = footing(app);
+    let mut query = app.world_mut().query::<(&Section, &Veil)>();
+    let world = &app.world().resource::<LogicalWorld>().0;
+    let ground = Ground::under(&world.map, feet);
+    // Nothing further than this from the sight line can matter, by a wide margin.
+    let sight = eye - feet.position;
+    let close = |section: &Section| {
+        let offset = section.bounds.center - feet.position;
+        let along = (offset.dot(sight) / sight.length_squared()).clamp(0.0, 1.0);
+        offset.distance(sight * along) < section.bounds.half.length() + 10.0
+    };
+    let idle = query.iter(app.world()).filter(|(section, veil)| {
+        close(section)
+            && veil.strength() < 1.0
+            && bulk(section) != Bulk::Thin
+            && !ground.holds(section)
+    });
+    let reached = idle.filter(|(section, veil)| opening(app, eye, section, veil) > 0.02);
+    let name = |s: &Section| world.structure.part(s.part).unwrap().name.clone();
+    reached.map(|(section, veil)| format!("{} at {}", name(section), veil.strength())).collect()
+}
+
+fn centers(app: &App) -> Vec<(String, Vec2)> {
+    let map = &app.world().resource::<LogicalWorld>().0.map;
+    map.surfaces().iter().map(|s| (s.name.clone(), s.boundary.center())).collect()
+}
+
+#[test]
+fn every_section_the_opening_reaches_is_a_candidate() {
+    let mut app = app();
+    for (surface, at) in centers(&app) {
+        place(&mut app, &surface, at.x, at.y);
+        assert_eq!(unready_sections(&mut app), Vec::<String>::new(), "on {surface}");
+    }
+}
+
+/// Otherwise the outline of a section would show while it eases in.
+fn assert_sections_are_ready_before_a_walk_reaches_them(rate: f32) {
+    let mut app = app();
+    app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(1.0 / rate)));
+    place(&mut app, "lane/bend", 3.0, -10.5);
+    app.world_mut().insert_resource(Autopilot);
+    app.world_mut().resource_mut::<Intent>().direction = Vec2::Y;
+    for frame in 0..(2.5 * rate) as u32 {
+        app.update();
+        // The first moments also stretch the reach, which eases by itself.
+        if frame as f32 > 0.5 * rate {
+            assert_eq!(unready_sections(&mut app), Vec::<String>::new(), "{rate} Hz, {frame}");
+        }
+    }
+}
+
+#[test]
+fn sections_are_ready_before_a_walk_reaches_them_at_30_hz() {
+    assert_sections_are_ready_before_a_walk_reaches_them(30.0);
+}
+
+#[test]
+fn sections_are_ready_before_a_walk_reaches_them_at_60_hz() {
+    assert_sections_are_ready_before_a_walk_reaches_them(60.0);
+}
+
+#[test]
+fn sections_are_ready_before_a_walk_reaches_them_at_120_hz() {
+    assert_sections_are_ready_before_a_walk_reaches_them(120.0);
+}
+
+/// The body stays in sight everywhere: whatever crosses the sight line is fully open there.
+#[test]
+fn the_shader_opens_everything_in_front_of_the_body() {
+    let mut app = app();
+    let mut blocked = Vec::new();
+    for (surface, at) in centers(&app) {
+        place(&mut app, &surface, at.x, at.y);
+        let eye = camera_view(&mut app).translation;
+        let explorer = app.world_mut().query::<&Explorer>().single(app.world()).unwrap();
+        let target = sight_targets(explorer)[1];
+        let radii = app.world().resource::<DissolveSettings>().radii();
+        let lobes: Vec<_> = app.world().resource::<Region>().lobes().collect();
+        let mut query = app.world_mut().query::<(&Section, &Veil)>();
+        for (section, veil) in query.iter(app.world()) {
+            if bulk(section) == Bulk::Thin || !section.bounds.meets_segment(target, eye, 0.0) {
+                continue;
+            }
+            let radii = radii.map(|r| r * (1.0 + (TIGHT - 1.0) * veil.tightness()));
+            // The point where the sight line enters the section, seen from the body.
+            let enters =
+                (1..600).map(|i| target + (eye - target).normalize() * i as f32 * 0.05).find(|p| {
+                    let local = section.bounds.rotation.inverse() * (*p - section.bounds.center);
+                    local.abs().cmple(section.bounds.half + 0.03).all()
+                });
+            let Some(point) = enters else { continue };
+            let open = lobes.iter().map(|l| l.opening(eye, point, radii)).fold(0.0, f32::max);
+            if open * veil.strength() < 0.99 {
+                blocked.push(format!(
+                    "{surface}: {:?} open {open} strength {}",
+                    section.bounds,
+                    veil.strength()
+                ));
+            }
+        }
+    }
+    assert!(blocked.is_empty(), "{blocked:#?}");
+}
+
+/// Shadow maps and other views keep every section: only the tag of a section changes.
+#[test]
+fn opening_adds_no_material_and_hides_no_entity() {
+    let mut app = app();
+    let materials = |app: &App| app.world().resource::<Assets<SectionMaterial>>().len();
+    let before = materials(&app);
+    place(&mut app, "lane/undercroft", 12.0, -20.0);
+    walk_toward(&mut app, Vec2::NEG_Y, 60);
+    assert_eq!(materials(&app), before);
+    let mut query =
+        app.world_mut().query::<(&Opacity, &Veil, Option<&RenderLayers>, Has<Hidden>)>();
+    let mut open = 0;
+    for (opacity, veil, layers, hidden) in query.iter(app.world()) {
+        assert!(*opacity == Opacity::FULL && layers.is_none() && !hidden);
+        open += usize::from(veil.strength() > 0.0);
+    }
+    assert!(open > 0);
+}
+
+/// The same walk, with the view masked in every way.
+#[test]
+fn masking_never_changes_the_walk() {
+    let walk = |masking| {
+        let mut app = app_with(masking);
+        place(&mut app, "lane/bend", 3.0, -10.5);
+        let mut trace = Vec::new();
+        for (direction, frames) in
+            [(Vec2::Y, 90), (Vec2::NEG_Y, 40), (Vec2::ONE.normalize(), 40), (Vec2::ZERO, 10)]
+        {
+            for _ in 0..frames {
+                walk_toward(&mut app, direction, 1);
+                trace.push(footing(&mut app));
+            }
+        }
+        let world = &app.world().resource::<LogicalWorld>().0;
+        let parts: Vec<_> = world.structure.parts().map(|p| p.id).collect();
+        (trace, world.map.revision(), world.map.portals().to_vec(), parts)
+    };
+    let reference = walk(Masking::Off);
+    assert_eq!(walk(Masking::Legacy), reference);
+    assert_eq!(walk(Masking::Dissolve), reference);
+}
+
+#[test]
+fn switching_techniques_leaves_nothing_behind() {
+    let mut app = app();
+    place(&mut app, "lane/bend", 3.0, -10.5);
+    let marks = |app: &mut App| {
+        let mut query = app.world_mut().query::<(&MeshTag, Has<Hidden>)>();
+        let tagged = query.iter(app.world()).filter(|(tag, _)| tag.value != 0).count();
+        (tagged > 0, query.iter(app.world()).any(|(_, hidden)| hidden))
+    };
+    let settle = |app: &mut App| (0..60).for_each(|_| app.update());
+    settle(&mut app);
+    assert_eq!(marks(&mut app), (true, false));
+    hold(&mut app, KeyCode::F9, 1);
+    settle(&mut app);
+    assert_eq!(marks(&mut app), (false, true), "legacy");
+    hold(&mut app, KeyCode::F4, 1);
+    settle(&mut app);
+    assert_eq!(marks(&mut app), (false, false), "off");
+    hold(&mut app, KeyCode::F4, 1);
+    hold(&mut app, KeyCode::F9, 1);
+    settle(&mut app);
+    assert_eq!(marks(&mut app), (true, false), "back to the shader");
+    // The inspection view shows whole buildings, then the figure is in sight again at once.
+    hold(&mut app, KeyCode::F2, 1);
+    assert_eq!(marks(&mut app), (false, false), "inspection");
+    app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::F1);
+    app.update();
+    assert_eq!(unready_sections(&mut app), Vec::<String>::new());
 }

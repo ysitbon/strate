@@ -15,6 +15,7 @@ use strate_core::routes::shortest_route;
 
 use crate::LogicalWorld;
 use crate::camera::{OVERVIEW, Orbit, Tracking, ViewMode};
+use crate::dissolve::SectionMaterial;
 use crate::edits::{show_stage, toggle_ascent};
 use crate::explorer::{Autopilot, Explorer, Intent};
 use crate::measure::Costs;
@@ -196,6 +197,7 @@ fn record(
     sections: Query<&ViewVisibility, With<Section>>,
     meshes: Res<Assets<Mesh>>,
     materials: Res<Assets<StandardMaterial>>,
+    painted: Res<Assets<SectionMaterial>>,
 ) {
     if bench.first_frame.is_none() {
         bench.first_frame = Some(bench.launched.elapsed());
@@ -229,7 +231,7 @@ fn record(
             visible: sections.iter().filter(|v| v.get()).count(),
             sections: sections.iter().count(),
             meshes: meshes.len(),
-            materials: materials.len(),
+            materials: materials.len() + painted.len(),
             memory: diagnostics
                 .get(&SystemInformationDiagnosticsPlugin::PROCESS_MEM_USAGE)
                 .and_then(|d| d.value()),

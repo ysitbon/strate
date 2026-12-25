@@ -6,6 +6,7 @@ mod capture;
 mod cutaway;
 mod diagnostics;
 mod display;
+mod dissolve;
 mod edits;
 mod explorer;
 mod gates;
@@ -15,6 +16,7 @@ mod headless;
 mod lighting;
 mod measure;
 mod meshes;
+mod noise;
 mod occlusion;
 mod options;
 mod overlays;
@@ -22,6 +24,7 @@ mod preview;
 mod projection;
 mod region;
 mod schedule;
+mod veil;
 
 use std::time::Instant;
 
@@ -29,7 +32,8 @@ use bevy::prelude::*;
 use bevy::window::{PresentMode, WindowResolution};
 use district_demo::District;
 
-use crate::options::Options;
+use crate::occlusion::OcclusionSettings;
+use crate::options::{Options, Run};
 
 /// The authoritative logical state. Presentation systems only read it.
 #[derive(Resource)]
@@ -44,9 +48,9 @@ fn main() -> AppExit {
             return AppExit::from_code(2);
         }
     };
-    let present_mode = match options {
-        Options::Play => PresentMode::AutoVsync,
-        Options::Capture(_) | Options::Bench => PresentMode::AutoNoVsync,
+    let present_mode = match options.run {
+        Run::Play => PresentMode::AutoVsync,
+        Run::Capture(_) | Run::Bench => PresentMode::AutoNoVsync,
     };
     let district = District::reference();
     let district_ready = launched.elapsed();
@@ -62,15 +66,17 @@ fn main() -> AppExit {
     }))
     .insert_resource(LogicalWorld(district))
     .add_plugins((schedule::plugin, measure::plugin, lighting::plugin, display::plugin))
+    .add_plugins((dissolve::render_plugin, dissolve::plugin, veil::plugin))
     .add_plugins((edits::plugin, explorer::plugin, camera::plugin, occlusion::plugin))
     .add_plugins((projection::plugin, gates::plugin, cutaway::plugin, region::plugin))
     .add_plugins((diagnostics::plugin, overlays::plugin, region::overlay_plugin));
-    match options {
-        Options::Play => {}
-        Options::Capture(directory) => {
+    app.insert_resource(OcclusionSettings::starting_with(options.masking));
+    match options.run {
+        Run::Play => {}
+        Run::Capture(directory) => {
             app.add_plugins(capture::plugin(directory));
         }
-        Options::Bench => {
+        Run::Bench => {
             app.add_plugins(bench::plugin(launched, district_ready));
         }
     }
