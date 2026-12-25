@@ -3,12 +3,14 @@ name: strate-coding
 description: >-
   Use when writing, refactoring, debugging, or testing Rust and Bevy ECS code in
   STRATE. Covers world transitions, movement, data layout, systems, feature plugins,
-  generation jobs, projection, incremental updates, and regression tests.
+  generation jobs, visibility, building geometry, incremental updates, and regression tests.
 ---
 
 # Implement a STRATE change
 
 Use English for code, comments, diagnostics, UI, tests, and commit messages. Read the relevant [A01–A11 principles](../../../docs/adr/ADR-0001-STRATE.md#architecture-principles). They define the contracts. Use [the architecture guide](../strate-architecture/SKILL.md) when changing ownership, package dependencies, or a contract.
+
+Use [plan V5](../../../docs/demo/plan-v5.md) for post-P1 work. Preserve the existing fixtures and controls. Implement the requested slice and report which checks need a real player or GPU.
 
 ## Choose the smallest working change
 
@@ -51,7 +53,7 @@ Read occupancy from the current authoritative state. Only `Close` can lead to a 
 
 For a hot loop, identify the fields actually read. Start with simple records. Compare packed arrays, SoA, parallel batches, or GPU work against the same reference input when a profile warrants it. Include conversion and synchronization costs. Avoid using store indices as durable IDs.
 
-## Module roots � A08
+## Module roots · A08
 
 Keep every `lib.rs` and `mod.rs` pure. They contain module documentation, `mod` declarations, and `pub use` re-exports. Put types, functions, constants, macros, and tests in named modules. This also applies to shared test helpers such as `tests/common/mod.rs`. A reader should see the public surface of a crate at a glance, and moving code between modules should never touch its callers.
 
@@ -78,6 +80,12 @@ Order these dependencies explicitly. Keep unrelated systems free to run. When us
 
 Use a feature plugin when systems need independent registration. Keep rule functions testable without an app. Track projection by stable logical ID and revision. On recreation, discard obsolete entity bindings. Test that hiding or despawning a visual span leaves the underlying path walkable.
 
+## Visibility and spatial regression recipes
+
+Use [ADR-0003](../../../docs/adr/ADR-0003-player-visibility.md) for camera work. In the headless sandbox, first hide a deck until it casts shadows only. Change the footing, run exactly one update and inspect every section for that floor. Check the effective material, render layers and stale fade state. A helper that advances multiple frames can conceal ordering errors. Repeat at partial opacity. For shader work, compare real motion with the same input trace and camera before changing framing.
+
+Use [ADR-0002](../../../docs/adr/ADR-0002-spatial-contracts.md) for building work. Add negative fixtures for a slab disconnected from the shared wing, a wall replaced without a clear doorway and a column added then cut in a single intervention. Check final fragments against reserved paths and compare accepted results with a complete rebuild. Verify unchanged state on rejection.
+
 ## Generation and commits · A06, A09
 
 For concurrent edits, trace `Collect → Plan → Generate → Validate → Commit → Project` for the affected data. A synchronous edit can inline these steps.
@@ -98,4 +106,4 @@ Choose checks that expose the risk.
 - **Generation** — Permute adjacent region order, compare shared connections, and keep failing seeds or minimized property-test cases.
 - **Performance** — For a claimed improvement, compare optimized builds on identical inputs. Report workload, timings, and what was unavailable.
 
-When a Cargo workspace exists, start with `cargo test -p <package> <test_filter>` using the actual package and test names. Then run the applicable checks from [the prototype plan](../../../docs/demo/plan-v4.md). Keep headless coverage separate from a real graphical walkthrough. Report changed behavior, tests run, and any unverified assumptions. Documentation-only changes do not require scaffolding a workspace.
+Start with `cargo test -p <package> <test_filter>` using the actual package and test names. Then run the applicable [workspace checks](../../../README.md#test) and the V5 slice tests. Keep headless coverage separate from a real graphical walkthrough. Report changed behavior, tests run, and any unverified assumptions. Documentation-only changes do not require scaffolding a workspace.

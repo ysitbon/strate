@@ -1,10 +1,15 @@
 # ADR-0001 — STRATE procedural world engine architecture
 
-**Status** — Proposed for P0–P1. Revisit after the first playable walkthrough and baseline measurements.
+**Status** — Proposed for P0–P1. The [P1 report](../demo/p1-results.md) records the first measurements. The eleven principles remain in force for the [V5 study](../demo/plan-v5.md).
 
 **Scope** — STRATE, a sample district, and the Bevy sandbox. The demo supplies the world data. Engine packages must never reference its name, locations, identifiers, or layout, even in defaults or tests.
 
 **Decision** — Keep the engine’s observable behavior stable while allowing algorithms, storage, scheduling, and rendering to evolve.
+
+## Follow-up decisions
+
+- [ADR-0002](ADR-0002-spatial-contracts.md) applies A02, A03, A06, A09 and A10 to floor capacity, reserved space and structural edits. A building keeps the same entrances and scale when its interior loads.
+- [ADR-0003](ADR-0003-player-visibility.md) applies A02, A04, A05 and A10 to player visibility. Framing and masking are view decisions. Changing a camera must never rewrite a building or its routes.
 
 ## 1. Problem
 
