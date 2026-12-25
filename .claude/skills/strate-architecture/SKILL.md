@@ -1,0 +1,45 @@
+---
+name: strate-architecture
+description: >-
+  Use when designing, implementing, or reviewing STRATE changes in Rust or Bevy ECS
+  that affect engine and world boundaries, walkable surfaces, navigation, building
+  transformations, determinism, or rendering performance.
+---
+
+# STRATE architecture
+
+Use English for all repository content, including comments, diagnostics, UI labels, commits, and pull requests. Keep names, coordinates, and rules specific to a demo in that demo. Never import a demo into an engine package or use its identifiers as engine defaults.
+
+Read [ADR-0001](../../../docs/adr/ADR-0001-STRATE.md) before making structural decisions. For the district demo, consult the relevant sections of the [Docks plan](../../../docs/demo/plan-v4.md). Section 5.1 defines connections, section 5.2 covers building transformations, and section 8 lists acceptance tests. The standalone HTML model illustrates scale and massing. Keep its rendering code independent of the Rust application.
+
+## Identify who owns the data
+
+Before editing, identify the observable behavior, the package responsible for it, and the systems that read it. Preserve existing dependencies where they already enforce these boundaries.
+
+| Question | Default owner | Examples |
+|---|---|---|
+| Would the calculation work in another world? | `strate-core` | Cross an opening, validate a support, connect surfaces |
+| Does the decision depend on a particular place or its history? | `district-demo` | Position a gallery, remove floors, define a closure scenario |
+| Does it depend on the camera, input, or GPU? | `strate-sandbox` | Hide a bridge deck, interpolate a pose, batch meshes |
+
+Keep the first two packages testable without Bevy. The sandbox can own the active player pose and mutate components directly. Keep logical IDs independent of ECS entities. A hidden surface must remain walkable. A sealed opening must stay closed after its visual entities are recreated.
+
+## Choose an implementation that fits the change
+
+1. Trace the hot path and the data it reads or writes. For movement, query neighboring surfaces and update the local pose. Avoid copying the district or recording a durable event on every step.
+2. For an edit, validate before publishing or stage a reversible local change. Keep access rules and collisions consistent before the next affected movement step. Check that rejection leaves both unchanged.
+3. Order systems with observable dependencies. Preserve parallel execution elsewhere. Before publishing deferred work, check the revisions of all inputs read, including shared boundaries. Test a stale result that arrives late.
+4. Break ties with stable keys. Keep decisions independent of ECS query order, unordered collections, and task completion order. Separate topology decisions from rendering variations.
+5. Allow local mutation, batching, reused buffers, and storage optimizations that preserve these contracts. Justify new abstractions with a current need. If a constraint blocks a measured improvement, document the trade-off and the test that will protect the revised behavior.
+
+## Verify the behavior
+
+Select tests that match the change. Use synthetic fixtures in the core and real routes in the demo.
+
+- **Navigation** — Cross two stacked surfaces at the same horizontal coordinates. Verify that each retains its elevation without a connecting portal.
+- **Editing** — Close a stairway, take a detour, then reopen the route. Reject a demolition that would leave a slab unsupported.
+- **Projection** — Hide or recreate a visual element. Verify that logical IDs and connections remain unchanged.
+- **Generation** — Replay with identical parameters, permute the processing order, and compare canonical connections. A roof variation must preserve the route.
+- **Performance** — Measure optimized builds before and after the change on the same route, seed, and configuration. Separate CPU, GPU, and generation costs. Report available percentiles and measurement limits.
+
+For reviews, report concrete regressions with locations, reproduction steps, and missing tests. For implementation, run relevant checks from section 3 once the workspace exists. Distinguish headless tests from visual checks. Documentation-only changes do not require creating a Rust workspace.
