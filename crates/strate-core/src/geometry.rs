@@ -1,0 +1,494 @@
+//! Convex plan polygons and oriented boxes.
+
+use glam::{Quat, Vec2, Vec3, Vec3Swizzles};
+
+/// Rotates a plan vector by +90° (from +X toward +Z).
+#[must_use]
+pub fn perp(v: Vec2) -> Vec2 {
+    Vec2::new(-v.y, v.x)
+}
+
+/// Closest point to `p` on the segment, with its parameter in `0..=1`.
+#[must_use]
+pub fn closest_on_segment(p: Vec2, a: Vec2, b: Vec2) -> (Vec2, f32) {
+    let ab = b - a;
+    let length_squared = ab.length_squared();
+    if length_squared <= f32::EPSILON {
+        return (a, 0.0);
+    }
+    let t = ((p - a).dot(ab) / length_squared).clamp(0.0, 1.0);
+    (a + ab * t, t)
+}
+
+/// A convex polygon in plan, wound so that the interior lies on the `perp` side of each edge.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ConvexPolygon {
+    points: Vec<Vec2>,
+}
+
+impl ConvexPolygon {
+    /// Accepts either winding. Returns `None` for degenerate or non-convex outlines.
+    #[must_use]
+    pub fn new(mut points: Vec<Vec2>) -> Option<Self> {
+        if points.len() < 3 || points.iter().any(|p| !p.is_finite()) {
+            return None;
+        }
+        let area = signed_area(&points);
+        if area.abs() < 1e-4 {
+            return None;
+        }
+        if area < 0.0 {
+            points.reverse();
+        }
+        let n = points.len();
+        let convex = (0..n).all(|i| {
+            let (a, b, c) = (points[i], points[(i + 1) % n], points[(i + 2) % n]);
+            (b - a).perp_dot(c - b) >= -1e-4
+        });
+        convex.then_some(Self { points })
+    }
+
+    #[must_use]
+    pub fn rect(min: Vec2, max: Vec2) -> Self {
+        let (min, max) = (min.min(max), min.max(max));
+        Self {
+            points: vec![min, Vec2::new(max.x, min.y), max, Vec2::new(min.x, max.y)],
+        }
+    }
+
+    /// Convex hull of a point cloud. Returns `None` when the points are collinear.
+    #[must_use]
+    pub fn hull(mut points: Vec<Vec2>) -> Option<Self> {
+        points.sort_by(|a, b| a.x.total_cmp(&b.x).then(a.y.total_cmp(&b.y)));
+        let mut hull: Vec<Vec2> = Vec::with_capacity(points.len() + 1);
+        for pass in 0..2 {
+            let floor = hull.len();
+            for &p in &points {
+                while hull.len() >= floor + 2 {
+                    let (a, b) = (hull[hull.len() - 2], hull[hull.len() - 1]);
+                    if (b - a).perp_dot(p - b) > 1e-6 {
+                        break;
+                    }
+                    hull.pop();
+                }
+                hull.push(p);
+            }
+            hull.pop();
+            if pass == 0 {
+                points.reverse();
+            }
+        }
+        (hull.len() >= 3 && signed_area(&hull) > 1e-6).then_some(Self { points: hull })
+    }
+
+    #[must_use]
+    pub fn points(&self) -> &[Vec2] {
+        &self.points
+    }
+
+    pub fn edges(&self) -> impl Iterator<Item = (Vec2, Vec2)> + '_ {
+        let n = self.points.len();
+        (0..n).map(move |i| (self.points[i], self.points[(i + 1) % n]))
+    }
+
+    #[must_use]
+    pub fn area(&self) -> f32 {
+        signed_area(&self.points)
+    }
+
+    #[must_use]
+    pub fn center(&self) -> Vec2 {
+        self.points.iter().sum::<Vec2>() / self.points.len() as f32
+    }
+
+    #[must_use]
+    pub fn bounds(&self) -> (Vec2, Vec2) {
+        self.points
+            .iter()
+            .fold((Vec2::MAX, Vec2::MIN), |(lo, hi), &p| {
+                (lo.min(p), hi.max(p))
+            })
+    }
+
+    /// Signed distance to the closest edge line. Positive inside.
+    #[must_use]
+    pub fn inside_distance(&self, p: Vec2) -> f32 {
+        self.edges()
+            .map(|(a, b)| perp((b - a).normalize()).dot(p - a))
+            .fold(f32::MAX, f32::min)
+    }
+
+    #[must_use]
+    pub fn contains(&self, p: Vec2, tolerance: f32) -> bool {
+        self.inside_distance(p) >= -tolerance
+    }
+
+    /// Keeps the side where `normal · p >= offset`.
+    #[must_use]
+    pub fn clip(&self, normal: Vec2, offset: f32) -> Option<Self> {
+        let mut out = Vec::with_capacity(self.points.len() + 1);
+        for (a, b) in self.edges() {
+            let (da, db) = (normal.dot(a) - offset, normal.dot(b) - offset);
+            if da >= 0.0 {
+                out.push(a);
+            }
+            if (da > 0.0 && db < 0.0) || (da < 0.0 && db > 0.0) {
+                out.push(a + (b - a) * (da / (da - db)));
+            }
+        }
+        (out.len() >= 3 && signed_area(&out) > 1e-5).then_some(Self { points: out })
+    }
+
+    #[must_use]
+    pub fn intersection(&self, other: &Self) -> Option<Self> {
+        let mut out = self.clone();
+        for (a, b) in other.edges() {
+            let n = perp((b - a).normalize());
+            out = out.clip(n, n.dot(a))?;
+        }
+        Some(out)
+    }
+
+    /// Displacement that moves a disk clear of the polygon, or `None` if it already is.
+    #[must_use]
+    pub fn push_out(&self, p: Vec2, radius: f32) -> Option<Vec2> {
+        let mut nearest = (f32::MAX, Vec2::ZERO);
+        let mut exit = (f32::MAX, Vec2::ZERO);
+        for (a, b) in self.edges() {
+            let normal = perp((b - a).normalize());
+            let depth = normal.dot(p - a);
+            if depth < exit.0 {
+                exit = (depth, normal);
+            }
+            let (q, _) = closest_on_segment(p, a, b);
+            let distance = p.distance(q);
+            if distance < nearest.0 {
+                nearest = (distance, p - q);
+            }
+        }
+        if exit.0 >= 0.0 {
+            return Some(-exit.1 * (exit.0 + radius));
+        }
+        (nearest.0 < radius).then(|| nearest.1 / nearest.0 * (radius - nearest.0))
+    }
+}
+
+fn signed_area(points: &[Vec2]) -> f32 {
+    let n = points.len();
+    (0..n)
+        .map(|i| points[i].perp_dot(points[(i + 1) % n]))
+        .sum::<f32>()
+        * 0.5
+}
+
+/// Axis-aligned bounds.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Bounds {
+    pub min: Vec3,
+    pub max: Vec3,
+}
+
+impl Bounds {
+    #[must_use]
+    pub fn new(a: Vec3, b: Vec3) -> Self {
+        Self {
+            min: a.min(b),
+            max: a.max(b),
+        }
+    }
+
+    /// True when both bounds overlap by more than `margin` on every axis.
+    /// A negative margin also accepts bounds separated by up to that distance.
+    #[must_use]
+    pub fn overlaps(&self, other: &Self, margin: f32) -> bool {
+        (self.max.min(other.max) - self.min.max(other.min)).min_element() > margin
+    }
+}
+
+/// A solid box in any orientation.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct OrientedBox {
+    pub center: Vec3,
+    pub half: Vec3,
+    pub rotation: Quat,
+}
+
+impl OrientedBox {
+    #[must_use]
+    pub fn from_bounds(bounds: Bounds) -> Self {
+        Self {
+            center: (bounds.min + bounds.max) * 0.5,
+            half: (bounds.max - bounds.min) * 0.5,
+            rotation: Quat::IDENTITY,
+        }
+    }
+
+    /// A vertical box between two elevations, turned by `yaw` radians around its center.
+    #[must_use]
+    pub fn upright(center: Vec2, size: Vec2, base: f32, top: f32, yaw: f32) -> Self {
+        Self {
+            center: Vec3::new(center.x, (base + top) * 0.5, center.y),
+            half: Vec3::new(size.x, top - base, size.y) * 0.5,
+            rotation: if yaw == 0.0 {
+                Quat::IDENTITY
+            } else {
+                Quat::from_rotation_y(yaw)
+            },
+        }
+    }
+
+    /// A bar whose axis runs from `a` to `b`. `width` is horizontal, `depth` is the other side.
+    #[must_use]
+    pub fn beam(a: Vec3, b: Vec3, width: f32, depth: f32) -> Self {
+        let axis = b - a;
+        let x = axis.normalize();
+        let side = if x.xz().length_squared() < 1e-6 {
+            Vec3::Z
+        } else {
+            x.cross(Vec3::Y).normalize()
+        };
+        let up = side.cross(x);
+        Self {
+            center: (a + b) * 0.5,
+            half: Vec3::new(axis.length(), depth, width) * 0.5,
+            rotation: Quat::from_mat3(&glam::Mat3::from_cols(x, up, side)),
+        }
+    }
+
+    #[must_use]
+    pub fn axes(&self) -> [Vec3; 3] {
+        [
+            self.rotation * Vec3::X,
+            self.rotation * Vec3::Y,
+            self.rotation * Vec3::Z,
+        ]
+    }
+
+    #[must_use]
+    pub fn is_upright(&self) -> bool {
+        (self.rotation * Vec3::Y).y > 0.999_999
+    }
+
+    #[must_use]
+    pub fn is_axis_aligned(&self) -> bool {
+        self.rotation == Quat::IDENTITY
+    }
+
+    #[must_use]
+    pub fn bounds(&self) -> Bounds {
+        let [x, y, z] = self.axes();
+        let extent = x.abs() * self.half.x + y.abs() * self.half.y + z.abs() * self.half.z;
+        Bounds {
+            min: self.center - extent,
+            max: self.center + extent,
+        }
+    }
+
+    /// Corner `i` uses bits 0, 1, and 2 to select the positive X, Y, and Z sides.
+    #[must_use]
+    pub fn corners(&self) -> [Vec3; 8] {
+        std::array::from_fn(|i| {
+            let side = |bit: usize| if i >> bit & 1 == 1 { 1.0 } else { -1.0 };
+            self.center + self.rotation * (self.half * Vec3::new(side(0), side(1), side(2)))
+        })
+    }
+
+    /// Gap between two boxes along their best separating axis. Zero or negative when they touch.
+    #[must_use]
+    pub fn separation(&self, other: &Self) -> f32 {
+        let (a, b) = (self.axes(), other.axes());
+        let offset = other.center - self.center;
+        let reach = |axes: &[Vec3; 3], half: Vec3, l: Vec3| {
+            axes[0].dot(l).abs() * half.x
+                + axes[1].dot(l).abs() * half.y
+                + axes[2].dot(l).abs() * half.z
+        };
+        let gap =
+            |l: Vec3| offset.dot(l).abs() - reach(&a, self.half, l) - reach(&b, other.half, l);
+        let mut widest = f32::MIN;
+        for axis in a.iter().chain(&b) {
+            widest = widest.max(gap(*axis));
+        }
+        for u in &a {
+            for v in &b {
+                let cross = u.cross(*v);
+                if cross.length_squared() > 1e-6 {
+                    widest = widest.max(gap(cross.normalize()));
+                }
+            }
+        }
+        widest
+    }
+
+    /// Whether the segment meets the box after growing it by `inflate` on every side.
+    #[must_use]
+    pub fn meets_segment(&self, from: Vec3, to: Vec3, inflate: f32) -> bool {
+        let inverse = self.rotation.inverse();
+        let start = inverse * (from - self.center);
+        let delta = inverse * (to - from);
+        let half = self.half + Vec3::splat(inflate);
+        let (mut enter, mut exit) = (0.0_f32, 1.0_f32);
+        for i in 0..3 {
+            if delta[i].abs() < 1e-7 {
+                if start[i].abs() > half[i] {
+                    return false;
+                }
+                continue;
+            }
+            let t0 = (-half[i] - start[i]) / delta[i];
+            let t1 = (half[i] - start[i]) / delta[i];
+            enter = enter.max(t0.min(t1));
+            exit = exit.min(t0.max(t1));
+            if enter > exit {
+                return false;
+            }
+        }
+        true
+    }
+
+    /// Plan outline of the part of the box lying between two elevations.
+    #[must_use]
+    pub fn footprint_between(&self, low: f32, high: f32) -> Option<ConvexPolygon> {
+        let bounds = self.bounds();
+        if bounds.max.y <= low || bounds.min.y >= high {
+            return None;
+        }
+        let corners = self.corners();
+        if self.is_upright() {
+            let [a, b, c, d] = [0, 1, 5, 4].map(|i: usize| corners[i].xz());
+            return ConvexPolygon::new(vec![a, b, c, d]);
+        }
+        let mut points = Vec::with_capacity(32);
+        points.extend(
+            corners
+                .iter()
+                .filter(|c| c.y >= low && c.y <= high)
+                .map(|c| c.xz()),
+        );
+        for i in 0..8_usize {
+            for bit in 0..3 {
+                let j = i | 1 << bit;
+                if j == i {
+                    continue;
+                }
+                let (a, b) = (corners[i], corners[j]);
+                for level in [low, high] {
+                    if (a.y - level) * (b.y - level) < 0.0 {
+                        points.push(a.lerp(b, (level - a.y) / (b.y - a.y)).xz());
+                    }
+                }
+            }
+        }
+        ConvexPolygon::hull(points)
+    }
+
+    #[must_use]
+    pub fn footprint(&self) -> Option<ConvexPolygon> {
+        self.footprint_between(f32::MIN, f32::MAX)
+    }
+
+    /// Splits an axis-aligned box at the faces of `region` and drops what lies inside.
+    /// Each remaining fragment keeps a stable label. Returns `None` when nothing is removed.
+    #[must_use]
+    pub fn subtract(&self, region: &Bounds) -> Option<Vec<(&'static str, Self)>> {
+        debug_assert!(self.is_axis_aligned(), "cuts are expressed in box axes");
+        let whole = self.bounds();
+        if !whole.overlaps(region, 1e-3) {
+            return None;
+        }
+        let mut rest = whole;
+        let mut out = Vec::with_capacity(6);
+        // Horizontal cuts first, so the piece above an opening still spans both jambs.
+        for (axis, below, above) in [
+            (1, "below", "above"),
+            (0, "west", "east"),
+            (2, "north", "south"),
+        ] {
+            if region.min[axis] > rest.min[axis] + 1e-3 {
+                let mut piece = rest;
+                piece.max[axis] = region.min[axis];
+                rest.min[axis] = region.min[axis];
+                out.push((below, Self::from_bounds(piece)));
+            }
+            if region.max[axis] < rest.max[axis] - 1e-3 {
+                let mut piece = rest;
+                piece.min[axis] = region.max[axis];
+                rest.max[axis] = region.max[axis];
+                out.push((above, Self::from_bounds(piece)));
+            }
+        }
+        Some(out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cube(center: Vec3) -> OrientedBox {
+        OrientedBox {
+            center,
+            half: Vec3::splat(0.5),
+            rotation: Quat::IDENTITY,
+        }
+    }
+
+    #[test]
+    fn rotated_boxes_can_share_bounds_without_touching() {
+        let a = OrientedBox {
+            half: Vec3::new(3.0, 0.2, 0.2),
+            rotation: Quat::from_rotation_y(std::f32::consts::FRAC_PI_4),
+            ..cube(Vec3::ZERO)
+        };
+        let b = OrientedBox {
+            center: Vec3::new(1.5, 0.0, 1.5),
+            ..a
+        };
+        assert!(a.bounds().overlaps(&b.bounds(), 0.0));
+        assert!(a.separation(&b) > 1.0);
+        assert!(a.separation(&cube(Vec3::ZERO)) < 0.0);
+    }
+
+    #[test]
+    fn subtraction_preserves_volume_around_an_opening() {
+        let wall = OrientedBox::from_bounds(Bounds::new(Vec3::ZERO, Vec3::new(6.0, 4.0, 1.0)));
+        let door = Bounds::new(Vec3::new(2.0, 0.0, -1.0), Vec3::new(4.0, 3.0, 2.0));
+        let pieces = wall.subtract(&door).unwrap();
+        let labels: Vec<_> = pieces.iter().map(|(label, _)| *label).collect();
+        assert_eq!(labels, ["above", "west", "east"]);
+        let volume: f32 = pieces
+            .iter()
+            .map(|(_, b)| 8.0 * b.half.element_product())
+            .sum();
+        assert!((volume - (24.0 - 6.0)).abs() < 1e-4);
+        assert!(
+            wall.subtract(&Bounds::new(Vec3::splat(9.0), Vec3::splat(10.0)))
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn a_tilted_beam_only_blocks_the_height_it_occupies() {
+        let beam = OrientedBox::beam(Vec3::ZERO, Vec3::new(10.0, 10.0, 0.0), 0.4, 0.4);
+        let low = beam.footprint_between(0.0, 2.0).unwrap().bounds();
+        assert!(
+            low.1.x < 2.5,
+            "the slice must not cover the whole beam: {low:?}"
+        );
+        assert!(beam.footprint_between(12.0, 14.0).is_none());
+    }
+
+    #[test]
+    fn push_out_leaves_a_disk_tangent() {
+        let square = ConvexPolygon::rect(Vec2::ZERO, Vec2::ONE);
+        for start in [
+            Vec2::new(-0.1, 0.5),
+            Vec2::new(0.1, 0.5),
+            Vec2::new(1.1, 1.1),
+        ] {
+            let p = start + square.push_out(start, 0.35).unwrap();
+            assert!(square.push_out(p, 0.349).is_none(), "{start} -> {p}");
+        }
+        assert!(square.push_out(Vec2::new(-1.0, 0.5), 0.35).is_none());
+    }
+}
