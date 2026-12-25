@@ -2,6 +2,10 @@
 
 STRATE is a Rust engine project for generating and transforming 3D worlds. The first demo explores a vertical district using Bevy for rendering and interaction. The core has no dependency on the demo, its setting, or Bevy.
 
+## Current work
+
+P1 is the playable reference. [Plan V5](docs/demo/plan-v5.md) defines the next experiments. Start with **P1.5** on the existing district. Restore the active floor immediately, then evaluate local fading and route visibility in motion. Keep the P1 baseline for comparison. The following scale, building history and navigation studies precede P2.
+
 ## Explore the Docks
 
 Open [the 3D model](docs/demo/district.html) in a browser from a local checkout. The guided tour runs without a server.
@@ -55,7 +59,10 @@ cargo clippy --workspace --all-targets -- -D warnings
 ## Design and verification
 
 - [ADR-0001 — STRATE architecture](docs/adr/ADR-0001-STRATE.md) defines [eleven architecture principles](docs/adr/ADR-0001-STRATE.md#architecture-principles), the initial package boundaries, and how to measure performance.
-- [V4 prototype plan — Docks of the Absent](docs/demo/plan-v4.md) covers routes, camera behavior, building transformations, and acceptance tests.
+- [ADR-0002 — Building envelopes and usable space](docs/adr/ADR-0002-spatial-contracts.md) defines interior, connection and transformation checks.
+- [ADR-0003 — Player visibility](docs/adr/ADR-0003-player-visibility.md) defines floor protection, depth-aware fading and visual tests.
+- [V5 district study](docs/demo/plan-v5.md) sequences P1.5–P1.8 and sets the review criteria for P2.
+- [V4 prototype plan — Docks of the Absent](docs/demo/plan-v4.md) records the original P0–P1 specification and regression fixtures.
 - [P0 and P1 results](docs/demo/p1-results.md) record captures, measurements, and differences from the plan.
 - [Architecture skill](.claude/skills/strate-architecture/SKILL.md) covers design and review. Invoke `/strate-architecture` in Claude Code.
 - [Coding skill](.claude/skills/strate-coding/SKILL.md) applies those principles to Rust and Bevy changes. Invoke `/strate-coding` for implementation, debugging, and tests.
