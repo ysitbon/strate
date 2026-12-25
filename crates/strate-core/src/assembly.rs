@@ -175,17 +175,24 @@ enum State {
     Doubtful,
 }
 
-/// The support a detail shares the most contact with. One from the same owner comes first.
+/// Rails, pilasters, and brackets. They belong to a mass.
+fn is_detail(part: &Part) -> bool {
+    matches!(part.role, Role::Trim | Role::Bracket)
+}
+
+/// The support a detail shares the most contact with. A mass comes before another detail, then
+/// one from the same owner comes first.
 fn chosen_host(structure: &Structure, detail: &Part) -> Option<PartId> {
-    if !matches!(detail.role, Role::Trim | Role::Bracket) {
+    if !is_detail(detail) {
         return None;
     }
     let candidates = detail.supports.iter().filter_map(|s| structure.part(*s));
     let best = candidates.max_by(|a, b| {
         let own = |p: &Part| p.group == detail.group;
         let contact = |p: &Part| shared_volume(&detail.shape, &p.shape);
-        own(a)
-            .cmp(&own(b))
+        is_detail(b)
+            .cmp(&is_detail(a))
+            .then(own(a).cmp(&own(b)))
             .then(contact(a).total_cmp(&contact(b)))
             // Equal contacts are common in a grid. The smallest identity wins.
             .then(b.id.cmp(&a.id))
@@ -247,6 +254,22 @@ mod tests {
         assert_eq!(host("hut"), at(&assembly, "hut"), "a volume is a mass of its own");
         let details: Vec<_> = assembly.details(at(&assembly, "link")).collect();
         assert_eq!(details, [at(&assembly, "rail")]);
+    }
+
+    /// Following the pilaster would leave the lintel behind when the tower next door goes.
+    #[test]
+    fn a_detail_prefers_a_mass_over_another_detail() {
+        let structure = Structure::new([
+            part("bed", "ground", Role::Foundation, [-9.0, -1.0, -9.0], [9.0, 0.0, 9.0]),
+            part("tower", "tower", Role::Volume, [0.0, 0.0, 0.0], [4.0, 9.0, 4.0]),
+            part("pilaster", "porch", Role::Trim, [3.9, 0.0, 1.0], [4.5, 5.0, 2.0]),
+            part("lintel", "porch", Role::Trim, [3.95, 4.0, 1.0], [4.5, 5.0, 3.0]),
+        ])
+        .unwrap();
+        let assembly = Assembly::of(&structure);
+        let lintel = at(&assembly, "lintel");
+        assert!(assembly.supports(lintel).any(|s| s == at(&assembly, "pilaster")));
+        assert_eq!(assembly.host(lintel), at(&assembly, "tower"));
     }
 
     #[test]
