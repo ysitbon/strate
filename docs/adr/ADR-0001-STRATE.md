@@ -12,6 +12,18 @@ In the sample district, an alley passes eight meters below a bridge. The same ho
 
 This example separates three responsibilities. STRATE defines surfaces and connections. The demo defines places and their transformations. The application handles exploration and presentation. The first goal is to walk through the layered district by running `cargo run`.
 
+Each arrow below means **depends on** at build time. The sandbox selects both the example world and the renderer. The same core also runs in headless tests.
+
+```mermaid
+flowchart TD
+    Host["strate-sandbox"] --> Demo["district-demo"]
+    Host --> Core["strate-core"]
+    Host --> Bevy["Bevy"]
+    Demo --> Core
+```
+
+**Reuse check.** Replace the district with a synthetic fixture containing two floors and a doorway. Only the host needs to select the new fixture. The engine can still test traversal with no renderer or district data.
+
 ## Architecture principles
 
 A01–A11 guide design and review. The contracts in section 3 apply from the first playable build. The examples below describe ways to meet them. Start with the three packages in section 2. Add machinery only when its use case exists.
@@ -61,7 +73,23 @@ Use the following phases to reason about an edit. They may run in a single funct
 | Commit | Recheck revisions, resolve conflicts by stable logical priority, validate the combined result, and publish consistent changes. |
 | Project | Update affected render and runtime representations from the committed revision. |
 
-Only commit can change the authoritative result. Two jobs might each remove a different support while assuming the other survives. Check the combined edit or revalidate the second against the first committed revision. Reverse completion order in a test and require the same accepted supports. If a decision depends on both jobs, wait for that set or define a deterministic fallback. Unrelated work can progress independently. Avoid a frame-wide barrier across all six phases.
+**Worked example — two workers target the last supports.** At revision 12 a slab has two independent anchors, L and R. Each worker sees both anchors. Each removal passes validation in isolation. For this example the conflict policy gives request 17 priority over request 23.
+
+```mermaid
+flowchart TD
+    Base["Revision 12 · L and R"] --> Left["17 · Remove L"]
+    Base --> Right["23 · Remove R"]
+    Left --> Check{"Safe together?"}
+    Right --> Check
+    Check -->|Yes| Both["Commit both edits"]
+    Check -->|No| First["Stage 17 locally"]
+    First --> Retry["Reject 23 · last anchor"]
+    Retry --> Publish["Commit 17 only · R remains"]
+```
+
+Here the **No** branch applies. Only the commit publishes revision 13. Run the workers in both completion orders. Expect R to remain, one accepted removal, and no projection update for the rejected request. A third independent anchor would make the **Yes** branch possible.
+
+If a decision depends on both jobs, wait for that set or define a deterministic fallback. Unrelated work can progress independently. Avoid a frame-wide barrier across all six phases.
 
 ### A07. Compose Bevy plugins by feature
 
@@ -97,7 +125,15 @@ Dependencies point inward. The host chooses the demo and adapters. A reusable pa
 
 For P1, derive the four building stages from authored operations. If durable reconstruction becomes a requirement, record accepted facts such as `BuildingConstructed`, `BuildingsMerged`, `SectionDemolished`, and `ConnectionCreated`. Use stable IDs, logical order, a known baseline, and versioned event semantics. Store resolved choices when a seed alone cannot reproduce a decision. Rebuild a selected revision headlessly and compare it with the original. Exclude camera motion, animation frames, and LOD changes.
 
-For a removed bay, follow dependencies from supports and geometry to affected navigation, collision, visibility, and projection. Recheck shared boundaries. Publish gameplay-critical changes consistently before movement uses them. Visual updates may follow later. A material edit should touch only presentation. Keep a full local rebuild as the correctness reference and use it directly while it is cheap.
+**Example — three edits to the same bay.** Assuming history is enabled, compare what survives a reload with what must change immediately.
+
+| Edit | Durable world change | Work triggered |
+|---|---|---|
+| Hide the bay for the camera | None | Update visibility for this view. The floor stays walkable. |
+| Reject demolition of its last support | None | Report the failed support check. Keep the revision and all derived data. |
+| Remove the bay after validating an alternate route | Record `SectionDemolished` with the bay ID and affected parts | Update affected supports, surfaces, links, and collision together. Refresh meshes and occlusion bounds from the new revision. |
+
+Recheck shared boundaries when the edit reaches a neighboring region. Publish gameplay-critical changes before movement uses them. Visual updates may follow later. Compare the resulting routes and contacts with a full local rebuild. Use that rebuild directly while it is cheap.
 
 ### A10. Turn invariants into executable checks
 
@@ -169,14 +205,46 @@ These contracts specify the expected outcomes. Rust function signatures, collect
 2. Query nearby surfaces and resolve movement through permitted portals. Write the new pose and surface ID to the player component.
 3. Compute framing and occlusion in Bevy. Preserve deck collisions even when the deck is invisible.
 
+The arrows below represent two-way walkable links. The alley and deck overlap in plan view. The stairs provide the only connection between them in this fixture.
+
+```mermaid
+flowchart TD
+    Entry["Alley entrance"] <--> Alley["Alley · −2 m"]
+    West["West ramp"] <--> Deck["Deck · +6 m"]
+    Alley <--> Yard["Lower yard"]
+    Deck <--> East["East landing"]
+    Yard <--> Stairs["Stairs"]
+    East <--> Stairs
+```
+
+**Check the active surface.** Stop in the alley directly below the deck, then hide the deck. The player stays at −2 m. Walk through the yard, climb the stairs, and return to the same horizontal coordinates on the deck. The player now stands at +6 m. Selecting the highest surface at each position would skip the entire detour.
+
 Rendering may interpolate at a different rate. A frame with no city edits should trigger neither district regeneration nor topology serialization.
 
 ### Closing the upper stairs
 
-1. The application targets a stable passage ID. Check whether it can close, including whether the player is standing in the doorway.
-2. Update the passage and its collision data as one logical decision. The next movement step must observe a consistent state. Retain the previous version on failure.
-3. Notify the projection through a revision, a changed ID, or a direct update. Avoid blocking the world on a visual rebuild.
-4. Verify the side entrance detour and the restored route after reopening. Recomputing a small block is acceptable when cheap. Measure before building an invalidation system.
+This second fixture adds a side entrance. Passage P7 starts open at revision 8. The first request to close it arrives while the player stands in the doorway. The second arrives after the player steps clear.
+
+```mermaid
+sequenceDiagram
+    participant App as Sandbox
+    participant World as Logical world
+    participant Move as Movement
+    participant View as Bevy projection
+    App->>World: Close P7
+    World-->>App: Reject · doorway occupied
+    Move->>World: Query P7
+    World-->>Move: Open at revision 8
+    Move->>App: Player steps clear
+    App->>World: Retry closure of P7
+    World->>World: Recheck and commit
+    World-->>App: P7 changed at revision 9
+    Move->>World: Query P7
+    World-->>Move: Closed at revision 9
+    App-->>View: Refresh P7 from revision 9
+```
+
+At revision 9 the controller must already see both a closed route and a blocking collider, even while the gate mesh is stale. Run both attempts again without a renderer. After a successful closure, repeat the close request and verify that the revision stays at 9. Walk through the side entrance, reopen P7, and verify that the stairs work again.
 
 Changing a gate material must leave every route intact. The route change must also work without a renderer.
 
