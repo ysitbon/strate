@@ -12,7 +12,7 @@ Open [the 3D model](docs/demo/district.html) in a browser from a local checkout.
 
 ## Design and verification
 
-- [ADR-0001 — STRATE architecture](docs/adr/ADR-0001-STRATE.md) defines what the engine, world, and sandbox own and how to measure performance.
+- [ADR-0001 — STRATE architecture](docs/adr/ADR-0001-STRATE.md) defines [eleven architecture principles](docs/adr/ADR-0001-STRATE.md#architecture-principles), the initial package boundaries, and how to measure performance.
 - [V4 prototype plan — Docks of the Absent](docs/demo/plan-v4.md) covers routes, camera behavior, building transformations, and acceptance tests.
 - [Architecture skill](.claude/skills/strate-architecture/SKILL.md) guides implementation and review. Invoke it in Claude Code with `/strate-architecture`.
 

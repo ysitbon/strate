@@ -12,6 +12,117 @@ In the sample district, an alley passes eight meters below a bridge. The same ho
 
 This example separates three responsibilities. STRATE defines surfaces and connections. The demo defines places and their transformations. The application handles exploration and presentation. The first goal is to walk through the layered district by running `cargo run`.
 
+## Architecture principles
+
+A01–A11 guide design and review. The contracts in section 3 apply from the first playable build. The examples below describe ways to meet them. Start with the three packages in section 2. Add machinery only when its use case exists.
+
+### A01. Choose patterns by responsibility
+
+Use a functional core for decisions, data-oriented design for bulk computation, and Bevy’s native ECS for active runtime behavior. Apply hexagonal architecture at external boundaries such as storage and rendering. A plain function accepting data and returning a result can be a sufficient port.
+
+Group integration by feature. Make logical edits deterministic and track their dependencies. Apply the read/write distinction from CQRS where queries and edits differ in cost or authority. Keep reads direct. Use event sourcing only for history that needs reconstruction. These choices do not require a separate read database, command bus, or framework.
+
+### A02. Separate logical state, runtime, and Bevy projection
+
+The logical world owns persistent identities, structure, access, and accepted changes. The runtime manages residency, pending work, and publication. Bevy projects the active subset into entities, meshes, colliders, and effects. The sandbox can host runtime responsibilities directly in P0–P1.
+
+One logical structure may have zero, one, or many visual entities. Several structures can share a mesh. Keep stable IDs independent of Bevy `Entity` values. Unloading a visual region must leave a closed passage closed when the region returns. Test this by rebuilding the projection from logical data alone.
+
+### A03. Use a functional core and an imperative shell
+
+For a world edit, reason about `transition(WorldState, WorldCommand) -> Transition`. The inputs describe the relevant state and the requested change. The result is a rejection with a reason or an accepted change with any domain events and intentions for external work.
+
+For example, closing an occupied passage rejects the edit without side effects. An accepted closure updates access and collision together, identifies affected surfaces, and can request a mesh refresh. The shell performs I/O and schedules that refresh after commit. The decision can run headlessly.
+
+The notation describes behavior. Borrow slices, update a validated region in place, reuse scratch space, or return a small delta. Keep published revisions consistent for readers. Copying an entire world or allocating a command for each movement step would defeat this design.
+
+### A04. Organize data around access patterns
+
+Start with simple records and stable IDs. Keep spatially related data close. For a batch of support checks, measure the cost of scanning bounds and anchor IDs alongside cold history records. Compare a compact array of records with a structure of arrays (SoA) that separates frequently accessed columns. Keep transient dense indices local to their store.
+
+SIMD, parallel iteration, GPU compute, and zero-copy views are options when profiling supports them. Compare equivalent workloads, including transfer, synchronization, and update costs. Check optimized results against a reference implementation for decisions that affect the world.
+
+### A05. Use native ECS components and focused systems
+
+Split components by query and update patterns. A player might have `ActiveSurface` and `Transform`. A visible span might have `LogicalId` and `Occluder`. Movement reads nearby walkable surfaces and writes the player pose. A camera system follows the pose. An occlusion system writes visibility without changing access.
+
+Declare the narrowest practical reads and writes. Keep immutable lookup data shared and partition frequent writes by owner. Let independent systems run concurrently. Measure fragmentation and query cost before splitting components further.
+
+### A06. Make logical commits deterministic
+
+Use the following phases to reason about an edit. They may run in a single function, in scoped system sets, or across multiple worker tasks.
+
+| Phase | Responsibility |
+|---|---|
+| Collect | Capture requests with stable logical keys and the inputs needed for a decision. |
+| Plan | Identify dependencies, affected regions, boundary owners, and revisions to read. |
+| Generate | Compute candidate changes, in parallel where useful. |
+| Validate | Check invariants and identify competing writes or incompatible proposals. |
+| Commit | Recheck revisions, resolve conflicts by stable logical priority, validate the combined result, and publish consistent changes. |
+| Project | Update affected render and runtime representations from the committed revision. |
+
+Only commit can change the authoritative result. Two jobs might each remove a different support while assuming the other survives. Check the combined edit or revalidate the second against the first committed revision. Reverse completion order in a test and require the same accepted supports. If a decision depends on both jobs, wait for that set or define a deterministic fallback. Unrelated work can progress independently. Avoid a frame-wide barrier across all six phases.
+
+### A07. Compose Bevy plugins by feature
+
+A plugin registers the systems, resources, and ordering constraints for one feature. Keep the underlying rules callable without the plugin. Start with modules and extract plugins when independent registration or testing becomes useful.
+
+| Candidate | Integration responsibility |
+|---|---|
+| `GenerationPlugin` | Submit region work and collect proposals for validation. |
+| `GeometryPlugin` | Prepare mesh and collider data from accepted geometry. |
+| `ProjectionPlugin` | Bind active logical IDs to entities and update or retire them. |
+| `StreamingPlugin` | Manage residency requests and cancellation of obsolete work. |
+| `NavigationPlugin` | Adapt input and movement to the current walkable surfaces. |
+| `DiagnosticsPlugin` | Collect timings and draw optional overlays. |
+
+Disabling diagnostics or changing registration order for independent plugins must preserve logical outcomes. Declare ordering dependencies explicitly where they matter.
+
+### A08. Grow the workspace from demonstrated needs
+
+Section 2 defines the starting workspace. The following names describe possible extraction boundaries. Keep them as modules until reuse, build isolation, or a measured dependency cost justifies a split.
+
+| Candidate package | Responsibility and reason to extract |
+|---|---|
+| `strate-core` | Shared identities and contracts. Initially hosts the reusable calculations too. |
+| `strate-geometry`, `strate-topology` | Extract spatial kernels or graph operations when independent consumers need them. |
+| `strate-generation`, `strate-architecture` | Separate generation policies and generic building operations when multiple worlds reuse them. |
+| `strate-history`, `strate-simulation` | Isolate reconstruction or time evolution when they acquire their own tests and consumers. |
+| `strate-runtime` | Share residency, task coordination, and commit logic across hosts. |
+| `strate-persistence`, `strate-bevy` | Keep storage formats and Bevy integration at the edges when they need independent builds. |
+
+Dependencies point inward. The host chooses the demo and adapters. A reusable package must build without importing a demo. Keep Bevy out of logical packages and keep renderer types out of saved data.
+
+### A09. Record selective history and recompute by dependency
+
+For P1, derive the four building stages from authored operations. If durable reconstruction becomes a requirement, record accepted facts such as `BuildingConstructed`, `BuildingsMerged`, `SectionDemolished`, and `ConnectionCreated`. Use stable IDs, logical order, a known baseline, and versioned event semantics. Store resolved choices when a seed alone cannot reproduce a decision. Rebuild a selected revision headlessly and compare it with the original. Exclude camera motion, animation frames, and LOD changes.
+
+For a removed bay, follow dependencies from supports and geometry to affected navigation, collision, visibility, and projection. Recheck shared boundaries. Publish gameplay-critical changes consistently before movement uses them. Visual updates may follow later. A material edit should touch only presentation. Keep a full local rebuild as the correctness reference and use it directly while it is cheap.
+
+### A10. Turn invariants into executable checks
+
+Start with focused unit tests. Use property tests such as `proptest` for varied layouts and edit sequences. Retain failing seeds and reduced cases. Add differential tests where two implementations exist.
+
+| Invariant | Check when the feature exists |
+|---|---|
+| Determinism and stable IDs | Repeat a versioned input and compare canonical IDs, decisions, and connections under the documented tolerances. |
+| Connectivity and navigability | Check required routes in the graph and walk them with the controller to detect blocked openings. |
+| Support to anchor | Reject floating parts and support cycles with no path to a foundation. |
+| Chunk continuity and generation-order independence | Generate adjacent regions in both orders. Compare seam positions, openings, and ownership. |
+| Locality | Compare an incremental edit with a full rebuild. Unrelated IDs and decisions must remain unchanged. |
+| Replay | Reconstruct an accepted revision from its baseline and versioned history. Compare canonical logical state. |
+| Convergence | Permute worker completion and discard stale results. After all relevant work settles, compare with a serial run using the same logical decision order. |
+
+If a discrete rule stabilizes and warrants a proof, consider Lean for topology, connectivity preservation, or transition invariants. State the assumptions and test the Rust implementation against the model. A graph proof alone cannot establish physical clearance, floating-point accuracy, or rendering behavior. No proof toolchain is required for P0–P1.
+
+### A11. Avoid designs that constrain the engine prematurely
+
+- Avoid giving every system writable `ResMut<WorldState>` access. Scope writes to the data each system owns.
+- Avoid an entity for every potential world object or an actor and mailbox per building or inhabitant. Materialize active work at a measured granularity.
+- Keep world rules out of rendering systems. Make critical transitions explicit and avoid implicit observer cascades.
+- Avoid universal event sourcing, per-step serialization, and a global synchronization point for unrelated regions.
+- Reuse Bevy’s ECS. Avoid a custom ECS, one interface per algorithm, speculative crates, and placeholder plugins. Require a concrete use case or measurement for additional layers.
+
 ## 2. Initial dependencies
 
 Start with three Cargo packages in a new repository. In an existing project, preserve equivalent boundaries that already work.
