@@ -51,6 +51,19 @@ Read occupancy from the current authoritative state. Only `Close` can lead to a 
 
 For a hot loop, identify the fields actually read. Start with simple records. Compare packed arrays, SoA, parallel batches, or GPU work against the same reference input when a profile warrants it. Include conversion and synchronization costs. Avoid using store indices as durable IDs.
 
+## Module roots · A08
+
+Keep every `lib.rs` and `mod.rs` pure. They contain module documentation, `mod` declarations, and `pub use` re-exports. Put types, functions, constants, macros, and tests in named modules. This also applies to shared test helpers such as `tests/common/mod.rs`. A reader should see the public surface of a crate at a glance, and moving code between modules should never touch its callers.
+
+```rust
+//! Docks of the Absent: a hand-authored district built on `strate-core`.
+
+mod district;
+mod docks;
+
+pub use district::{District, Landmark};
+```
+
 ## Bevy systems and plugins Â· A02, A05, A07
 
 Inspect the pinned Bevy version and nearby systems before choosing APIs. Express the narrowest useful access in system parameters. For a movement change, split the work along these boundaries.

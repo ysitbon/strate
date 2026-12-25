@@ -119,6 +119,8 @@ Section 2 defines the starting workspace. The following names describe possible 
 | `strate-runtime` | Share residency, task coordination, and commit logic across hosts. |
 | `strate-persistence`, `strate-bevy` | Keep storage formats and Bevy integration at the edges when they need independent builds. |
 
+Module roots stay pure. Every `lib.rs` and `mod.rs` only declares modules and re-exports the public surface. Implementation, constants, and tests live in named modules, so that extracting a package later moves files without rewriting its entry point.
+
 Dependencies point inward. The host chooses the demo and adapters. A reusable package must build without importing a demo. Keep Bevy out of logical packages and keep renderer types out of saved data.
 
 ### A09. Record selective history and recompute by dependency

@@ -43,6 +43,8 @@ Before editing, identify the observable behavior, the package responsible for it
 | Does the decision depend on a particular place or its history? | `district-demo` | Position a gallery, remove floors, define a closure scenario |
 | Does it depend on the camera, input, or GPU? | `strate-sandbox` | Hide a bridge deck, interpolate a pose, batch meshes |
 
+Treat `lib.rs` and `mod.rs` as the table of contents of a package. They declare modules and re-export the public surface, nothing else. Report any type, function, constant, or test defined there as a finding against A08.
+
 Keep the first two packages testable without Bevy. The sandbox can own the active player pose and mutate components directly. Keep logical IDs independent of ECS entities. A hidden surface must remain walkable. A sealed opening must stay closed after its visual entities are recreated.
 
 ## Choose an implementation that fits the change
