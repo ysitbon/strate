@@ -10,7 +10,7 @@ use bevy::time::TimeUpdateStrategy;
 use district_demo::{District, FOUNDRY_GROUPS, Landmark, Stage};
 use strate_core::id::GroupId;
 
-use crate::camera::{OVERVIEW, Orbit, Tracking, ViewMode, player_view};
+use crate::camera::{Framing, Lens, OVERVIEW, Orbit, Tracking, ViewMode, player_view};
 use crate::display::Opacity;
 use crate::dissolve::{DissolveSettings, SectionMaterial, TIGHT};
 use crate::explorer::{Autopilot, Explorer, Intent};
@@ -21,7 +21,7 @@ use crate::occlusion::{
 };
 use crate::preview::look_ahead;
 use crate::projection::{Projection as Shown, Section};
-use crate::region::Region;
+use crate::region::{Lobe, Region, RegionSettings, served};
 use crate::veil::Veil;
 use crate::{
     LogicalWorld, camera, cutaway, display, dissolve, edits, explorer, gates, measure, occlusion,
@@ -135,7 +135,7 @@ fn inspection_leaves_the_figure_alone_and_f1_restores_the_framing() {
     assert_ne!(camera_view(&mut app), view);
     hold(&mut app, KeyCode::F1, 1);
     assert_eq!(camera_view(&mut app), view);
-    assert_eq!(view, player_view(start.position));
+    assert_eq!(view, player_view(start.position, Lens::P1));
 
     place(&mut app, "upper-nave", -22.0, -22.0);
     hold(&mut app, KeyCode::F2, 1);
@@ -292,6 +292,31 @@ fn an_angled_beam_in_front_of_the_figure_is_hidden() {
     place(&mut app, "lane/undercroft", 12.0, -20.0);
     let hidden = hidden_parts(&mut app);
     assert!(hidden.iter().any(|p| p.starts_with("great-bridge/near/brace/")), "{hidden:?}");
+}
+
+#[test]
+fn framing_presets_change_only_the_camera() {
+    let mut app = app();
+    let feet = footing(&mut app);
+    hold(&mut app, KeyCode::KeyC, 1);
+    assert_eq!(camera_view(&mut app), player_view(feet.position, Lens::RAISED));
+    hold(&mut app, KeyCode::KeyC, 1);
+    assert_eq!(camera_view(&mut app), player_view(feet.position, Lens::P1));
+    let own = Lens { distance: 40.0, pitch: 55.0, field_of_view: 24.0 };
+    *app.world_mut().resource_mut::<Framing>() = Framing::Custom(own);
+    app.update();
+    let shown = |app: &mut App| {
+        let mut query = app.world_mut().query::<&Projection>();
+        let Projection::Perspective(lens) = query.single(app.world()).unwrap() else { panic!() };
+        lens.fov.to_degrees()
+    };
+    assert!((shown(&mut app) - 24.0).abs() < 1e-3);
+    hold(&mut app, KeyCode::KeyC, 1);
+    assert!((shown(&mut app) - 28.0).abs() < 1e-3);
+    hold(&mut app, KeyCode::KeyC, 1);
+    hold(&mut app, KeyCode::KeyC, 1);
+    assert_eq!(camera_view(&mut app), player_view(feet.position, own), "it comes back");
+    assert_eq!(footing(&mut app), feet);
 }
 
 /// Every walkway, at its center and near each corner.
@@ -659,6 +684,7 @@ fn opening(app: &App, eye: Vec3, section: &Section, veil: &Veil) -> f32 {
     let radii = radii.map(|r| r * (1.0 + (TIGHT - 1.0) * veil.tightness()));
     let lobes: Vec<_> = app.world().resource::<Region>().lobes().collect();
     let points = skin(section);
+    let lobes = served(&lobes, bulk(section));
     let all = points.iter().flat_map(|p| lobes.iter().map(move |l| l.opening(eye, *p, radii)));
     all.fold(0.0, f32::max)
 }
@@ -704,16 +730,17 @@ fn every_section_the_opening_reaches_is_a_candidate() {
 }
 
 /// Otherwise the outline of a section would show while it eases in.
-fn assert_sections_are_ready_before_a_walk_reaches_them(rate: f32) {
+fn assert_sections_are_ready_before_a_walk_reaches_them(rate: f32, easing: RegionSettings) {
     let mut app = app();
+    app.insert_resource(easing);
     app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(1.0 / rate)));
     place(&mut app, "lane/bend", 3.0, -10.5);
     app.world_mut().insert_resource(Autopilot);
     app.world_mut().resource_mut::<Intent>().direction = Vec2::Y;
     for frame in 0..(2.5 * rate) as u32 {
         app.update();
-        // The first moments also stretch the reach, which eases by itself.
-        if frame as f32 > 0.5 * rate {
+        // The route turns at the start. It opens together with its sections.
+        if frame as f32 > (0.3 + easing.fade_out) * rate {
             assert_eq!(unready_sections(&mut app), Vec::<String>::new(), "{rate} Hz, {frame}");
         }
     }
@@ -721,17 +748,24 @@ fn assert_sections_are_ready_before_a_walk_reaches_them(rate: f32) {
 
 #[test]
 fn sections_are_ready_before_a_walk_reaches_them_at_30_hz() {
-    assert_sections_are_ready_before_a_walk_reaches_them(30.0);
+    assert_sections_are_ready_before_a_walk_reaches_them(30.0, default());
+}
+
+/// The tuning panel allows much slower transitions than the default.
+#[test]
+fn sections_are_ready_before_a_walk_reaches_them_with_a_slow_fade() {
+    let slow = RegionSettings { fade_out: 0.8, ..default() };
+    assert_sections_are_ready_before_a_walk_reaches_them(30.0, slow);
 }
 
 #[test]
 fn sections_are_ready_before_a_walk_reaches_them_at_60_hz() {
-    assert_sections_are_ready_before_a_walk_reaches_them(60.0);
+    assert_sections_are_ready_before_a_walk_reaches_them(60.0, default());
 }
 
 #[test]
 fn sections_are_ready_before_a_walk_reaches_them_at_120_hz() {
-    assert_sections_are_ready_before_a_walk_reaches_them(120.0);
+    assert_sections_are_ready_before_a_walk_reaches_them(120.0, default());
 }
 
 /// The body stays in sight everywhere: whatever crosses the sight line is fully open there.
@@ -759,7 +793,10 @@ fn the_shader_opens_everything_in_front_of_the_body() {
                     local.abs().cmple(section.bounds.half + 0.03).all()
                 });
             let Some(point) = enters else { continue };
-            let open = lobes.iter().map(|l| l.opening(eye, point, radii)).fold(0.0, f32::max);
+            let open = served(&lobes, bulk(section))
+                .iter()
+                .map(|l| l.opening(eye, point, radii))
+                .fold(0.0, f32::max);
             if open * veil.strength() < 0.99 {
                 blocked.push(format!(
                     "{surface}: {:?} open {open} strength {}",
@@ -770,6 +807,32 @@ fn the_shader_opens_everything_in_front_of_the_body() {
         }
     }
     assert!(blocked.is_empty(), "{blocked:#?}");
+}
+
+/// The way ahead runs along the parapet, but a narrow beam hides no route.
+#[test]
+fn a_slender_parapet_never_opens_for_the_way_ahead() {
+    let mut app = app();
+    app.world_mut().query::<&mut Explorer>().single_mut(app.world_mut()).unwrap().heading = Vec2::Y;
+    place(&mut app, "great-bridge", 3.0, -3.0);
+    let eye = camera_view(&mut app).translation;
+    let lobes: Vec<_> = app.world().resource::<Region>().lobes().collect();
+    let mut query = app.world_mut().query::<(&Section, &Veil)>();
+    let world = &app.world().resource::<LogicalWorld>().0;
+    let parapet = |s: &Section| {
+        world.structure.part(s.part).unwrap().name.starts_with("great-bridge/near/top")
+    };
+    let radii = app.world().resource::<DissolveSettings>().radii().map(|r| r * TIGHT);
+    let mut ahead: f32 = 0.0;
+    for (section, veil) in query.iter(app.world()).filter(|(s, _)| parapet(s)) {
+        let reached = |lobe: &Lobe| {
+            skin(section).iter().map(|p| lobe.opening(eye, *p, radii)).fold(0.0, f32::max)
+        };
+        let (body, way) = (reached(&lobes[0]), lobes[1..].iter().map(reached).fold(0.0, f32::max));
+        assert!(opening(&app, eye, section, veil) <= body + 1e-3, "only the body opens it");
+        ahead = ahead.max(way - body);
+    }
+    assert!(ahead > 0.5, "the way ahead does run behind the parapet: {ahead}");
 }
 
 /// Shadow maps and other views keep every section: only the tag of a section changes.

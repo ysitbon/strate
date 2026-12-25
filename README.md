@@ -33,6 +33,8 @@ cargo run
 | F9 | Switch between the local dissolve and the P1 section hiding |
 | F5 | Toggle routes and surface IDs |
 | V | Cycle through diagnostic views: region to keep in view, mask, protected floor, candidate sections |
+| C | Change the player framing: P1, raised, then the last custom one |
+| T | Open or close the tuning panel. `[` and `]` select, `-` and `=` adjust, R resets one value, Delete resets all |
 | F6 | Close or reopen the upper street stairs |
 | F7 / F8 | Construction eras / foundry cutaway |
 | 1, 2, 3, 4 | Jump to the Lower Plaza, West Dock, Upper Nave, or East Dock |
@@ -41,11 +43,13 @@ cargo run
 
 Three routes lead from the Lower Plaza to the East Dock. [Results for P0 and P1](docs/demo/p1-results.md) include captures, a five-minute walkthrough, measurements, and known limitations.
 
-Two scripted modes ignore live input, then exit.
+Scripted modes ignore live input, then exit. `--occlusion off|legacy|dissolve` and `--size 1600x900` apply to any mode.
 
 ```sh
 cargo run --release -- --capture <directory>  # saves the reference views as PNG files
+cargo run --release -- --record <directory>   # saves short scripted walks as numbered images
 cargo run --release -- --bench                # prints frame and system times, about 75 s
+cargo run --release -- --bench-walk           # the same, standing and walking only
 ```
 
 ## Test

@@ -12,7 +12,7 @@ use bevy::prelude::*;
 use crate::LogicalWorld;
 use crate::camera::ViewMode;
 use crate::dissolve::DissolveSettings;
-use crate::explorer::Explorer;
+use crate::explorer::{Explorer, SPEED};
 use crate::ground::Ground;
 use crate::measure::Costs;
 use crate::occlusion::{Bulk, Masking, OcclusionSettings, Sight, bulk, sight_targets};
@@ -20,9 +20,11 @@ use crate::projection::Section;
 use crate::region::{Ease, Region, RegionSettings};
 use crate::schedule::Phase;
 
-/// Distance walked while a section eases in, with some room to spare.
-const EARLY: f32 = 1.2;
-const PROTECTED: u32 = 1 << 16;
+/// Room to spare beyond the distance walked while a section eases in, in meters.
+const EARLY: f32 = 0.25;
+// Flags of the tag, shared with the shader.
+pub const PROTECTED: u32 = 1 << 16;
+pub const BODY_ONLY: u32 = 1 << 17;
 
 /// How far a section has been handed over to the shader.
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
@@ -47,9 +49,13 @@ impl Veil {
     }
 
     /// Layout shared with the shader: strength, tightness, then flags.
-    fn tag(self, protected: bool) -> u32 {
+    fn tag(self, protected: bool, bulk: Bulk) -> u32 {
         let byte = |ease: Ease| (ease.weight() * 255.0).round() as u32;
-        byte(self.strength) | byte(self.tight) << 8 | if protected { PROTECTED } else { 0 }
+        let strength = byte(self.strength);
+        let flag = |on: bool, bit: u32| if on { bit } else { 0 };
+        // An idle section keeps an empty tag, so nothing is sent to the renderer.
+        let body_only = strength > 0 && bulk == Bulk::Slender;
+        strength | byte(self.tight) << 8 | flag(protected, PROTECTED) | flag(body_only, BODY_ONLY)
     }
 }
 
@@ -100,7 +106,7 @@ fn veil(
     }
     let eye = camera.translation;
     let [_, outer] = shape.radii();
-    let scope = region.scope(eye, outer + EARLY);
+    let scope = region.scope(eye, outer + SPEED * easing.fade_out + EARLY);
     let ground = Ground::under(&world.0.map, explorer.footing);
     let targets = sight_targets(&explorer);
     let seconds = time.delta_secs();
@@ -115,37 +121,36 @@ fn veil(
             continue;
         }
         let bulk = bulk(section);
-        let open = near && !protected && bulk != Bulk::Thin && scope.reaches(&section.bounds);
-        if near && !open {
+        let open = near && !protected && bulk != Bulk::Thin && scope.reaches(&section.bounds, bulk);
+        // The body is wider than any thin part, which cannot hide it.
+        if near && !open && bulk != Bulk::Thin {
             for (covered, target) in covered.iter_mut().zip(targets) {
                 *covered |= section.bounds.meets_segment(target, eye, 0.0);
             }
         }
         let mut next = *veil;
-        let nearby = section.surface.is_some_and(|surface| region.connects(surface));
+        let walkable = section.surface.is_some_and(|surface| region.connects(surface));
+        let tight = walkable || bulk == Bulk::Slender;
         if protected {
             next = Veil::default();
         } else if cut {
             let settled = |on| if on { Ease::OPEN } else { Ease::default() };
             next.strength = settled(open);
-            next.tight = settled(bulk == Bulk::Slender || nearby);
+            next.tight = settled(tight);
         } else {
             if next.strength == Ease::default() {
                 // Nothing shows yet, so there is nothing to ease from.
-                next.tight = Ease::default();
-                if bulk == Bulk::Slender || nearby {
-                    next.tight = Ease::OPEN;
-                }
+                next.tight = if tight { Ease::OPEN } else { Ease::default() };
             }
             next.strength.advance(open, &easing, seconds);
-            next.tight.advance(bulk == Bulk::Slender || nearby, &easing, seconds);
+            next.tight.advance(tight, &easing, seconds);
             if next.strength.is_closed() {
                 next = Veil::default();
             }
         }
         count += usize::from(!next.strength.is_closed());
         veil.set_if_neq(next);
-        tag.set_if_neq(MeshTag::new(next.tag(protected)));
+        tag.set_if_neq(MeshTag::new(next.tag(protected, bulk)));
     }
     let lost = covered == [true; 3];
     if sight.lost != lost {

@@ -169,6 +169,7 @@ fn encode(lobes: &[Lobe], settings: &DissolveSettings, paint: Paint) -> Vec<[f32
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::veil::{BODY_ONLY, PROTECTED};
 
     #[test]
     fn the_buffers_match_the_declarations_of_the_shader() {
@@ -178,6 +179,8 @@ mod tests {
             format!("lobes: array<Lobe, {LOBES}>"),
             format!("const NOISE_SIDE: u32 = {SIDE}u;"),
             format!("cells: array<f32, {}>", SIDE * SIDE),
+            format!("const PROTECTED: u32 = {PROTECTED:#x}u;"),
+            format!("const BODY_ONLY: u32 = {BODY_ONLY:#x}u;"),
             format!("const VIEW_MASK: u32 = {}u;", Paint::Mask as u32),
             format!("const VIEW_PROTECTED: u32 = {}u;", Paint::Protected as u32),
             format!("const VIEW_CANDIDATES: u32 = {}u;", Paint::Candidates as u32),

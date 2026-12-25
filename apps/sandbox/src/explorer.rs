@@ -13,7 +13,7 @@ use crate::display::{EXPLORER, matte};
 use crate::measure::Costs;
 use crate::schedule::Phase;
 
-const SPEED: f32 = 4.3;
+pub const SPEED: f32 = 4.3;
 const SLOW_SPEED: f32 = 2.0;
 /// Longest frame that still advances the figure at full speed.
 const LONGEST_FRAME: f32 = 0.25;

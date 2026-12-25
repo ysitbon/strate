@@ -11,16 +11,18 @@ use bevy::render::diagnostic::RenderDiagnosticsPlugin;
 use bevy::window::PrimaryWindow;
 use district_demo::Stage;
 use strate_core::id::SurfaceId;
-use strate_core::routes::shortest_route;
 
 use crate::LogicalWorld;
 use crate::camera::{OVERVIEW, Orbit, Tracking, ViewMode};
 use crate::dissolve::SectionMaterial;
+use crate::draws::{self, Draws};
 use crate::edits::{show_stage, toggle_ascent};
 use crate::explorer::{Autopilot, Explorer, Intent};
 use crate::measure::Costs;
 use crate::projection::Section;
+use crate::route::Route;
 use crate::schedule::Phase;
+use crate::veil::Candidates;
 
 const PASSES: usize = 3;
 /// Seconds given to pipelines and shadows before anything is recorded.
@@ -50,7 +52,7 @@ enum Scenario {
 }
 
 impl Scenario {
-    const ALL: [Self; 5] = [Self::Still, Self::Orbit, Self::Walk, Self::Closure, Self::Stages];
+    const ALL: [Self; 5] = [Self::Still, Self::Walk, Self::Orbit, Self::Closure, Self::Stages];
 
     /// Edits in one pass. Both sequences end in the state they started from.
     fn edits(self) -> usize {
@@ -66,6 +68,8 @@ struct Sample {
     frame: Duration,
     gpu: Option<f64>,
     costs: Costs,
+    draws: u32,
+    opened: usize,
     surface: SurfaceId,
 }
 
@@ -89,16 +93,19 @@ struct Bench {
     queue: VecDeque<Scenario>,
     current: Option<Scenario>,
     clock: f32,
-    waypoints: VecDeque<Vec3>,
+    route: Route,
     edits: usize,
     samples: Vec<Sample>,
     passes: Vec<Pass>,
 }
 
-pub fn plugin(launched: Instant, district_ready: Duration) -> impl Fn(&mut App) {
+/// `short` leaves out what the masking technique cannot change.
+pub fn plugin(launched: Instant, district_ready: Duration, short: bool) -> impl Fn(&mut App) {
     move |app| {
-        let queue = std::iter::repeat_n(Scenario::ALL, PASSES).flatten().collect();
+        let scenarios = if short { &Scenario::ALL[..2] } else { &Scenario::ALL[..] };
+        let queue = std::iter::repeat_n(scenarios, PASSES).flatten().copied().collect();
         app.add_plugins((RenderDiagnosticsPlugin, SystemInformationDiagnosticsPlugin))
+            .add_plugins(draws::plugin)
             .insert_resource(Autopilot)
             .insert_resource(Bench {
                 launched,
@@ -108,7 +115,7 @@ pub fn plugin(launched: Instant, district_ready: Duration) -> impl Fn(&mut App) 
                 queue,
                 current: None,
                 clock: 0.0,
-                waypoints: VecDeque::new(),
+                route: Route::default(),
                 edits: 0,
                 samples: Vec::new(),
                 passes: Vec::new(),
@@ -147,7 +154,7 @@ fn drive(
         tracking.snap();
         explorer.footing = world.0.spawn();
         if next == Scenario::Walk {
-            bench.waypoints = plan_walk(&world);
+            bench.route = Route::through(&world, &WALK);
             if let Some(start) = world.0.map.surface_named(WALK[0]) {
                 explorer.footing.surface = start.id;
                 explorer.footing.position = start.center();
@@ -160,12 +167,7 @@ fn drive(
         Scenario::Still => {}
         Scenario::Orbit => orbit.yaw = OVERVIEW.yaw + 120.0 * bench.clock / ORBIT,
         Scenario::Walk => {
-            let here = explorer.footing.position;
-            while bench.waypoints.front().is_some_and(|p| (p - here).xz().length() < 0.15) {
-                bench.waypoints.pop_front();
-            }
-            let next = bench.waypoints.front();
-            intent.direction = next.map_or(Vec2::ZERO, |p| (p - here).xz().normalize_or_zero());
+            intent.direction = bench.route.direction(explorer.footing.position);
         }
         Scenario::Closure if due => {
             bench.edits += 1;
@@ -180,18 +182,11 @@ fn drive(
     }
 }
 
-fn plan_walk(world: &LogicalWorld) -> VecDeque<Vec3> {
-    let legs = WALK.windows(2).filter_map(|leg| {
-        let [from, to] = [leg[0], leg[1]].map(SurfaceId::from_name);
-        shortest_route(&world.0.map, from, to, |_| true)
-    });
-    legs.flat_map(|route| route.waypoints).collect()
-}
-
 fn record(
     mut bench: ResMut<Bench>,
     time: Res<Time<Real>>,
     costs: Res<Costs>,
+    (draws, opened): (Res<Draws>, Res<Candidates>),
     diagnostics: Res<DiagnosticsStore>,
     explorer: Single<&Explorer>,
     sections: Query<&ViewVisibility, With<Section>>,
@@ -216,12 +211,14 @@ fn record(
         frame: time.delta(),
         gpu: (!gpu.is_empty()).then(|| gpu.iter().sum()),
         costs: *costs,
+        draws: draws.count(),
+        opened: opened.0,
         surface: explorer.footing.surface,
     });
     let done = match scenario {
         Scenario::Still => bench.clock > STILL,
         Scenario::Orbit => bench.clock > ORBIT,
-        Scenario::Walk => bench.waypoints.is_empty(),
+        Scenario::Walk => bench.route.is_done(),
         Scenario::Closure | Scenario::Stages => bench.clock > PAUSE * (scenario.edits() + 1) as f32,
     };
     if done {
@@ -273,20 +270,22 @@ fn print(bench: &Bench, world: &LogicalWorld, window: &Window) {
         println!("first frame after {:.0} ms", ms(first));
     }
     println!(
-        "\n| Scenario | Pass | Frames | Median ms | p95 | p99 | Max | GPU median ms | Visible / all sections | Meshes | Materials | Memory GiB |"
+        "\n| Scenario | Pass | Frames | Median ms | p95 | p99 | Max | GPU median ms | Draw calls | Visible / all sections | Meshes | Materials | Memory GiB |"
     );
-    println!("|---|---|---|---|---|---|---|---|---|---|---|---|");
+    println!("|---|---|---|---|---|---|---|---|---|---|---|---|---|");
     for (i, pass) in bench.passes.iter().enumerate() {
         let mut frames: Vec<f64> = pass.samples.iter().map(|s| ms(s.frame)).collect();
         let mut gpu: Vec<f64> = pass.samples.iter().filter_map(|s| s.gpu).collect();
+        let mut draws: Vec<f64> = pass.samples.iter().map(|s| f64::from(s.draws)).collect();
         let gpu =
             if gpu.is_empty() { "n/a".into() } else { format!("{:.2}", percentile(&mut gpu, 0.5)) };
         let [median, p95, p99, max] = [0.5, 0.95, 0.99, 1.0].map(|s| percentile(&mut frames, s));
         println!(
-            "| {:?} | {} | {} | {median:.2} | {p95:.2} | {p99:.2} | {max:.2} | {gpu} | {} / {} | {} | {} | {} |",
+            "| {:?} | {} | {} | {median:.2} | {p95:.2} | {p99:.2} | {max:.2} | {gpu} | {:.0} | {} / {} | {} | {} | {} |",
             pass.scenario,
-            i / Scenario::ALL.len() + 1,
+            i / (bench.passes.len() / PASSES) + 1,
             frames.len(),
+            percentile(&mut draws, 0.5),
             pass.visible,
             pass.sections,
             pass.meshes,
@@ -305,7 +304,10 @@ fn print(bench: &Bench, world: &LogicalWorld, window: &Window) {
     };
     row("movement µs", |s| s.costs.movement.as_secs_f64() * 1e6);
     row("occlusion µs", |s| s.costs.occlusion.as_secs_f64() * 1e6);
-    row("candidates", |s| f64::from(s.costs.candidates));
+    row("preview µs", |s| s.costs.preview.as_secs_f64() * 1e6);
+    row("sections given to the shader", |s| s.opened as f64);
+    row("draw calls", |s| f64::from(s.draws));
+    row("movement candidates", |s| f64::from(s.costs.candidates));
     let mut worst = samples;
     worst.sort_by_key(|s| std::cmp::Reverse(s.frame));
     for sample in worst.iter().take(5) {

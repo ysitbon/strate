@@ -7,6 +7,7 @@ mod cutaway;
 mod diagnostics;
 mod display;
 mod dissolve;
+mod draws;
 mod edits;
 mod explorer;
 mod gates;
@@ -22,8 +23,11 @@ mod options;
 mod overlays;
 mod preview;
 mod projection;
+mod record;
 mod region;
+mod route;
 mod schedule;
+mod tuning;
 mod veil;
 
 use std::time::Instant;
@@ -50,7 +54,13 @@ fn main() -> AppExit {
     };
     let present_mode = match options.run {
         Run::Play => PresentMode::AutoVsync,
-        Run::Capture(_) | Run::Bench => PresentMode::AutoNoVsync,
+        Run::Capture(_) | Run::Record(_) | Run::Bench { .. } => PresentMode::AutoNoVsync,
+    };
+    let resolution = match options.size {
+        Some([width, height]) => {
+            WindowResolution::new(width, height).with_scale_factor_override(1.0)
+        }
+        None => WindowResolution::new(1600, 900),
     };
     let district = District::reference();
     let district_ready = launched.elapsed();
@@ -58,7 +68,7 @@ fn main() -> AppExit {
     app.add_plugins(DefaultPlugins.set(WindowPlugin {
         primary_window: Some(Window {
             title: "STRATE sandbox".into(),
-            resolution: WindowResolution::new(1600, 900),
+            resolution,
             present_mode,
             ..default()
         }),
@@ -69,15 +79,23 @@ fn main() -> AppExit {
     .add_plugins((dissolve::render_plugin, dissolve::plugin, veil::plugin))
     .add_plugins((edits::plugin, explorer::plugin, camera::plugin, occlusion::plugin))
     .add_plugins((projection::plugin, gates::plugin, cutaway::plugin, region::plugin))
-    .add_plugins((diagnostics::plugin, overlays::plugin, region::overlay_plugin));
+    .add_plugins((
+        diagnostics::plugin,
+        overlays::plugin,
+        region::overlay_plugin,
+        tuning::plugin,
+    ));
     app.insert_resource(OcclusionSettings::starting_with(options.masking));
     match options.run {
         Run::Play => {}
         Run::Capture(directory) => {
             app.add_plugins(capture::plugin(directory));
         }
-        Run::Bench => {
-            app.add_plugins(bench::plugin(launched, district_ready));
+        Run::Record(directory) => {
+            app.add_plugins(record::plugin(directory));
+        }
+        Run::Bench { short } => {
+            app.add_plugins(bench::plugin(launched, district_ready, short));
         }
     }
     app.run()

@@ -4,8 +4,8 @@ use std::path::PathBuf;
 
 use crate::occlusion::Masking;
 
-const USAGE: &str =
-    "usage: strate-sandbox [--occlusion off|legacy|dissolve] [--capture DIR | --bench]";
+const USAGE: &str = "usage: strate-sandbox [--occlusion off|legacy|dissolve] [--size WIDTHxHEIGHT] \
+                     [--capture DIR | --record DIR | --bench | --bench-walk]";
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum Run {
@@ -13,8 +13,13 @@ pub enum Run {
     Play,
     /// Saves the reference views as images, then exits.
     Capture(PathBuf),
+    /// Saves short scripted sequences as numbered images, then exits.
+    Record(PathBuf),
     /// Runs the measured scenarios, prints the results, then exits.
-    Bench,
+    Bench {
+        /// Only stands still and walks.
+        short: bool,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -22,11 +27,13 @@ pub struct Options {
     pub run: Run,
     /// How obstructions give way at launch.
     pub masking: Masking,
+    /// Exact size in pixels, whatever the scale of the display.
+    pub size: Option<[u32; 2]>,
 }
 
 impl Options {
     pub fn parse(mut args: impl Iterator<Item = String>) -> Result<Self, String> {
-        let mut options = Self { run: Run::Play, masking: Masking::Dissolve };
+        let mut options = Self { run: Run::Play, masking: Masking::Dissolve, size: None };
         while let Some(argument) = args.next() {
             let run = match argument.as_str() {
                 "--occlusion" => {
@@ -38,19 +45,32 @@ impl Options {
                     };
                     continue;
                 }
-                "--bench" => Run::Bench,
+                "--size" => {
+                    let size = args.next().and_then(|size| parse_size(&size));
+                    options.size = Some(size.ok_or(format!("--size needs 1600x900\n{USAGE}"))?);
+                    continue;
+                }
+                "--bench" => Run::Bench { short: false },
+                "--bench-walk" => Run::Bench { short: true },
+                "--record" => Run::Record(args.next().ok_or("--record needs a directory")?.into()),
                 "--capture" => {
                     Run::Capture(args.next().ok_or("--capture needs a directory")?.into())
                 }
                 other => return Err(format!("unknown argument `{other}`\n{USAGE}")),
             };
             if options.run != Run::Play {
-                return Err(format!("only one of --capture and --bench can run\n{USAGE}"));
+                return Err(format!("only one scripted mode can run\n{USAGE}"));
             }
             options.run = run;
         }
         Ok(options)
     }
+}
+
+fn parse_size(text: &str) -> Option<[u32; 2]> {
+    let (width, height) = text.split_once('x')?;
+    let size = [width.parse().ok()?, height.parse().ok()?];
+    size.iter().all(|side| (64..=8192).contains(side)).then_some(size)
 }
 
 #[cfg(test)]
@@ -60,11 +80,18 @@ mod tests {
     #[test]
     fn arguments_are_checked() {
         let parse = |line: &str| Options::parse(line.split_whitespace().map(String::from));
-        let options = |run, masking| Ok(Options { run, masking });
+        let options = |run, masking| Ok(Options { run, masking, size: None });
         assert_eq!(parse(""), options(Run::Play, Masking::Dissolve));
         assert_eq!(parse("--capture out"), options(Run::Capture("out".into()), Masking::Dissolve));
-        assert_eq!(parse("--bench --occlusion legacy"), options(Run::Bench, Masking::Legacy));
+        assert_eq!(
+            parse("--bench --occlusion legacy"),
+            options(Run::Bench { short: false }, Masking::Legacy)
+        );
         assert_eq!(parse("--occlusion off"), options(Run::Play, Masking::Off));
+        assert_eq!(parse("--size 1600x1000").map(|o| o.size), Ok(Some([1600, 1000])));
+        assert!(parse("--size 1600").is_err());
+        assert!(parse("--size 0x900").is_err());
+        assert!(parse("--record a --bench-walk").is_err());
         assert!(parse("--capture").is_err());
         assert!(parse("--bench 3").is_err());
         assert!(parse("--bench --capture out").is_err());

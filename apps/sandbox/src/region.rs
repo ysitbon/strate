@@ -14,6 +14,7 @@ use crate::LogicalWorld;
 use crate::dissolve::Paint;
 use crate::explorer::{Explorer, Intent};
 use crate::measure::Costs;
+use crate::occlusion::Bulk;
 use crate::preview::{NODES, Path, Preview, look_ahead};
 use crate::schedule::Phase;
 
@@ -225,9 +226,9 @@ impl Region {
         self.floors.binary_search(&floor).is_ok()
     }
 
-    /// Prepares the search for geometry between the eye and the region.
+    /// Prepares the search for geometry between the eye and the region, at its full reach.
     pub fn scope(&self, eye: Vec3, radius: f32) -> Scope {
-        let lobes: Vec<Lobe> = self.lobes().collect();
+        let lobes: Vec<Lobe> = self.lobes_within(1.0).collect();
         let points = || lobes.iter().flat_map(|l| l.ends);
         let center = points().sum::<Vec3>() / (2 * lobes.len()).max(1) as f32;
         let spread = points().map(|p| p.distance(center)).fold(0.0, f32::max) + radius;
@@ -237,13 +238,17 @@ impl Region {
 
     /// Everything to keep in view, the body first.
     pub fn lobes(&self) -> impl Iterator<Item = Lobe> + '_ {
+        self.lobes_within(AT_REST + (1.0 - AT_REST) * self.stretch.weight())
+    }
+
+    /// The same, for a given share of the way ahead.
+    fn lobes_within(&self, stretch: f32) -> impl Iterator<Item = Lobe> + '_ {
         let body = self.feet.map(|feet| Lobe {
             ends: [feet + Vec3::Y * 0.2, feet + Vec3::Y * (BODY.height - 0.1)],
             scale: [1.0; 2],
             lift: [0.2, BODY.height - 0.1],
             weight: 1.0,
         });
-        let stretch = AT_REST + (1.0 - AT_REST) * self.stretch.weight();
         let paths = self.trails.iter().filter(|t| t.ease.value > 0.0).flat_map(move |trail| {
             let used = stretch * (NODES - 1) as f32;
             (0..NODES - 1).filter_map(move |i| {
@@ -270,6 +275,14 @@ impl Region {
     }
 }
 
+/// The part of the region that a section gives way to.
+///
+/// A slender part never hides a route, only a piece of the body.
+pub fn served(lobes: &[Lobe], bulk: Bulk) -> &[Lobe] {
+    let count = if bulk == Bulk::Slender { lobes.len().min(1) } else { lobes.len() };
+    &lobes[..count]
+}
+
 /// Everything between the eye and the region, widened by a radius in meters at its depth.
 pub struct Scope {
     eye: Vec3,
@@ -290,13 +303,13 @@ impl Scope {
     }
 
     /// Whether any point of a box could be opened. It may say yes for nothing, never no.
-    pub fn reaches(&self, shape: &OrientedBox) -> bool {
+    pub fn reaches(&self, shape: &OrientedBox, bulk: Bulk) -> bool {
         let extent = shape.half.length();
         let away = shape.center - self.eye;
         let distance = away.length();
         let ray = away / distance.max(1e-3);
         let plan = Vec3::new(ray.x, 0.0, ray.z).normalize_or_zero();
-        self.lobes.iter().any(|lobe| {
+        served(&self.lobes, bulk).iter().any(|lobe| {
             let (target, along, miss, _) = lobe.approach(self.eye, ray);
             // The box covers more of the target the closer it stands to the eye.
             let shadow = extent * (along / (distance - extent).max(0.5)).max(1.0);

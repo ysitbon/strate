@@ -35,6 +35,9 @@ const NOISE_SIDE: u32 = 64u;
 // Ambient occlusion measured on a wide flat surface, so that the grain blends into it.
 const PLAIN_OCCLUSION: f32 = 0.87;
 
+const PROTECTED: u32 = 0x10000u;
+const BODY_ONLY: u32 = 0x20000u;
+
 const VIEW_MASK: u32 = 2u;
 const VIEW_PROTECTED: u32 = 3u;
 const VIEW_CANDIDATES: u32 = 4u;
@@ -118,7 +121,8 @@ fn look(instance: u32, frag_coord: vec2<f32>, point: vec3<f32>) -> Look {
     var out = Look(0.0, false, u32(grain.z));
     let tag = get_tag(instance);
     let strength = f32(tag & 0xffu) / 255.0;
-    let count = min(u32(shape.w), LOBES);
+    // The body comes first.
+    let count = min(u32(shape.w), select(LOBES, 1u, (tag & BODY_ONLY) != 0u));
     // Orthographic views are shadow maps.
     if strength == 0.0 || count == 0u || view.clip_from_view[3].w == 1.0 {
         return out;
@@ -193,7 +197,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     var tint = vec4(0.0);
     if seen.view == VIEW_MASK {
         tint = vec4(1.0, 0.1, 0.05, 0.85 * seen.removal);
-    } else if seen.view == VIEW_PROTECTED && (tag & 0x10000u) != 0u {
+    } else if seen.view == VIEW_PROTECTED && (tag & PROTECTED) != 0u {
         tint = vec4(0.1, 0.9, 0.3, 0.6);
     } else if seen.view == VIEW_CANDIDATES && (tag & 0xffu) != 0u {
         tint = mix(vec4(1.0, 0.45, 0.05, 0.6), vec4(0.2, 0.5, 1.0, 0.6), f32((tag >> 8u) & 0xffu) / 255.0);

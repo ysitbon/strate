@@ -12,13 +12,64 @@ use crate::explorer::{Autopilot, Explorer};
 use crate::lighting::HAZE;
 use crate::schedule::Phase;
 
-const PITCH: f32 = 40.0;
-const FIELD_OF_VIEW: f32 = 28.0;
-const DISTANCE: f32 = 30.7;
+/// Vertical field of view of the inspection camera, in degrees.
+const FIELD_OF_VIEW: f32 = Lens::P1.field_of_view;
 /// The camera aims at the middle of the body.
 const AIM_HEIGHT: f32 = 0.9;
 /// Time constant of the tracking filter, in seconds.
 const TRACKING: f32 = 0.12;
+
+/// How the player camera frames the figure. Angles are in degrees.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Lens {
+    pub distance: f32,
+    pub pitch: f32,
+    pub field_of_view: f32,
+}
+
+impl Lens {
+    /// The framing of P1, kept as the reference for every comparison.
+    pub const P1: Self = Self { distance: 30.7, pitch: 40.0, field_of_view: 28.0 };
+    /// Looks further down, so that foreground buildings cover less ground.
+    pub const RAISED: Self = Self { distance: 33.0, pitch: 48.0, field_of_view: 28.0 };
+}
+
+impl Default for Lens {
+    fn default() -> Self {
+        Self::P1
+    }
+}
+
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub enum Framing {
+    #[default]
+    P1,
+    Raised,
+    /// Set from the tuning panel.
+    Custom(Lens),
+}
+
+impl Framing {
+    pub fn lens(self) -> Lens {
+        match self {
+            Self::P1 => Lens::P1,
+            Self::Raised => Lens::RAISED,
+            Self::Custom(lens) => lens,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::P1 => "P1",
+            Self::Raised => "raised",
+            Self::Custom(_) => "custom",
+        }
+    }
+}
+
+/// The last custom framing, so that the preset key can come back to it.
+#[derive(Resource, Default)]
+struct LastCustom(Option<Lens>);
 
 #[derive(Resource, Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum ViewMode {
@@ -53,11 +104,17 @@ pub const OVERVIEW: Orbit =
 pub fn plugin(app: &mut App) {
     app.init_resource::<ViewMode>()
         .init_resource::<Tracking>()
+        .init_resource::<Framing>()
+        .init_resource::<LastCustom>()
         .insert_resource(OVERVIEW)
         .add_systems(Startup, spawn)
         .add_systems(
             Update,
-            ((choose_mode, orbit).chain().run_if(not(resource_exists::<Autopilot>)), frame)
+            (
+                (choose_mode, orbit).chain().run_if(not(resource_exists::<Autopilot>)),
+                choose_framing,
+                frame,
+            )
                 .chain()
                 .in_set(Phase::Camera),
         );
@@ -76,9 +133,9 @@ pub fn plan_axes() -> (Vec2, Vec2) {
 }
 
 /// Exact player framing around a point between the feet.
-pub fn player_view(feet: Vec3) -> Transform {
+pub fn player_view(feet: Vec3, lens: Lens) -> Transform {
     let target = feet + Vec3::Y * AIM_HEIGHT;
-    Transform::from_translation(target + direction(45.0, PITCH) * DISTANCE)
+    Transform::from_translation(target + direction(45.0, lens.pitch) * lens.distance)
         .looking_at(target, Vec3::Y)
 }
 
@@ -121,6 +178,24 @@ fn choose_mode(
     }
 }
 
+/// Goes through P1, raised, then the custom framing if there is one.
+fn choose_framing(
+    keys: Res<ButtonInput<KeyCode>>,
+    mut framing: ResMut<Framing>,
+    mut last: ResMut<LastCustom>,
+) {
+    if let Framing::Custom(lens) = *framing {
+        last.0 = Some(lens);
+    }
+    if keys.just_pressed(KeyCode::KeyC) {
+        *framing = match (*framing, last.0) {
+            (Framing::P1, _) => Framing::Raised,
+            (Framing::Raised, Some(lens)) => Framing::Custom(lens),
+            _ => Framing::P1,
+        };
+    }
+}
+
 fn orbit(
     mode: Res<ViewMode>,
     buttons: Res<ButtonInput<MouseButton>>,
@@ -158,11 +233,13 @@ fn frame(
     mode: Res<ViewMode>,
     orbit: Res<Orbit>,
     time: Res<Time>,
+    framing: Res<Framing>,
     explorer: Single<&Explorer>,
     mut tracking: ResMut<Tracking>,
-    camera: Single<(&mut Transform, &mut DistanceFog), With<Camera3d>>,
+    camera: Single<(&mut Transform, &mut Projection, &mut DistanceFog), With<Camera3d>>,
 ) {
-    let (mut transform, mut fog) = camera.into_inner();
+    let (mut transform, mut projection, mut fog) = camera.into_inner();
+    let lens = framing.lens();
     let feet = explorer.footing.position;
     let blend = 1.0 - (-time.delta_secs() / TRACKING).exp();
     // A jump between landmarks is a cut, not a pan across the district.
@@ -171,16 +248,22 @@ fn frame(
         _ => feet,
     };
     tracking.0 = Some(tracked);
-    let (view, distance) = match *mode {
-        ViewMode::Player => (player_view(tracked), DISTANCE),
+    let (view, distance, field_of_view) = match *mode {
+        ViewMode::Player => (player_view(tracked, lens), lens.distance, lens.field_of_view),
         ViewMode::Inspect => {
             let offset = direction(orbit.yaw, orbit.pitch) * orbit.distance;
             let view =
                 Transform::from_translation(orbit.focus + offset).looking_at(orbit.focus, Vec3::Y);
-            (view, orbit.distance)
+            (view, orbit.distance, FIELD_OF_VIEW)
         }
     };
     transform.set_if_neq(view);
+    let shown = field_of_view.to_radians();
+    if matches!(&*projection, Projection::Perspective(p) if p.fov != shown)
+        && let Projection::Perspective(perspective) = &mut *projection
+    {
+        perspective.fov = shown;
+    }
     // Haze starts behind the subject, whatever the distance of the camera.
     fog.falloff = FogFalloff::Linear { start: distance + 8.0, end: distance + 135.0 };
 }
@@ -191,7 +274,7 @@ mod tests {
 
     #[test]
     fn the_figure_fills_about_nine_percent_of_the_screen() {
-        let view = player_view(Vec3::ZERO).to_matrix().inverse();
+        let view = player_view(Vec3::ZERO, Lens::P1).to_matrix().inverse();
         let screen_y = |p: Vec3| {
             let v = view.transform_point3(p);
             v.y / -v.z / (FIELD_OF_VIEW.to_radians() * 0.5).tan() * 0.5
@@ -203,7 +286,7 @@ mod tests {
 
     #[test]
     fn controls_follow_the_screen_axes() {
-        let view = player_view(Vec3::ZERO);
+        let view = player_view(Vec3::ZERO, Lens::P1);
         let (ahead, right) = plan_axes();
         let flat = |v: Vec3| Vec2::new(v.x, v.z).normalize();
         assert!(ahead.distance(flat(*view.forward())) < 1e-4);
