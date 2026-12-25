@@ -1,7 +1,7 @@
 ---
 name: strate-architecture
 description: >-
-  Use when designing, implementing, or reviewing STRATE changes in Rust or Bevy ECS
+  Use when designing or reviewing STRATE architecture changes in Rust or Bevy ECS
   that affect engine and world boundaries, walkable surfaces, navigation, building
   transformations, determinism, scheduling, plugins, storage, replay, incremental
   updates, invariants, or rendering performance.
@@ -10,6 +10,8 @@ description: >-
 # STRATE architecture
 
 Use English for all repository content, including comments, diagnostics, UI labels, commits, and pull requests. Keep names, coordinates, and rules specific to a demo in that demo. Never import a demo into an engine package or use its identifiers as engine defaults.
+
+For implementation, debugging, and test recipes, use [the coding guide](../strate-coding/SKILL.md).
 
 Read [ADR-0001](../../../docs/adr/ADR-0001-STRATE.md) before making structural decisions. For the district demo, consult the relevant sections of the [Docks plan](../../../docs/demo/plan-v4.md). Section 5.1 defines connections, section 5.2 covers building transformations, and section 8 lists acceptance tests. The standalone HTML model illustrates scale and massing. Keep its rendering code independent of the Rust application.
 

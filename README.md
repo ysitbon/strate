@@ -14,7 +14,8 @@ Open [the 3D model](docs/demo/district.html) in a browser from a local checkout.
 
 - [ADR-0001 — STRATE architecture](docs/adr/ADR-0001-STRATE.md) defines [eleven architecture principles](docs/adr/ADR-0001-STRATE.md#architecture-principles), the initial package boundaries, and how to measure performance.
 - [V4 prototype plan — Docks of the Absent](docs/demo/plan-v4.md) covers routes, camera behavior, building transformations, and acceptance tests.
-- [Architecture skill](.claude/skills/strate-architecture/SKILL.md) guides implementation and review. Invoke it in Claude Code with `/strate-architecture`.
+- [Architecture skill](.claude/skills/strate-architecture/SKILL.md) covers design and review. Invoke `/strate-architecture` in Claude Code.
+- [Coding skill](.claude/skills/strate-coding/SKILL.md) applies those principles to Rust and Bevy changes. Invoke `/strate-coding` for implementation, debugging, and tests.
 
 ## Contributing
 

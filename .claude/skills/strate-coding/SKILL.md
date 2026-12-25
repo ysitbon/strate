@@ -1,0 +1,88 @@
+---
+name: strate-coding
+description: >-
+  Use when writing, refactoring, debugging, or testing Rust and Bevy ECS code in
+  STRATE. Covers world transitions, movement, data layout, systems, feature plugins,
+  generation jobs, projection, incremental updates, and regression tests.
+---
+
+# Implement a STRATE change
+
+Use English for code, comments, diagnostics, UI, tests, and commit messages. Read the relevant [A01–A11 principles](../../../docs/adr/ADR-0001-STRATE.md#architecture-principles). They define the contracts. Use [the architecture guide](../strate-architecture/SKILL.md) when changing ownership, package dependencies, or a contract.
+
+## Choose the smallest working change
+
+1. **A01, A02, A08 — Find the owner.** Trace one input to its observable outcome. Put reusable decisions in `strate-core`, scenario data and route fixtures in `district-demo`, and Bevy integration in `strate-sandbox`. Follow existing package boundaries if they have evolved. Start with a function or module. Keep specific place names, seeds, and coordinates out of engine defaults and tests.
+2. **A10 — Write a discriminating test.** Reproduce the failure or express the new behavior with a small fixture. Include one case where a plausible shortcut fails. Run the focused test before and after the edit when possible.
+3. **A03, A11 — Choose the path.** For a read or movement step, borrow nearby data and return a value. For a structural edit, define what can reject it, when readers see it, and which outputs change. Keep I/O, task submission, and rendering outside the decision.
+4. Implement only the relevant recipes below. Rerun the focused test and check one unrelated behavior for regressions.
+
+## Rust decisions and local mutation · A03, A04
+
+Model IDs and units explicitly where confusing them would cause a bug. Prefer borrowed slices and small typed results. Use an enum for expected rejection reasons. Keep allocation out of repeated queries where practical. Validate before mutating, or stage a local change if later work can fail.
+
+For example, isolate the decision to close a passage. This small Rust example illustrates a rule and its negative path. Adapt it to existing types.
+
+```rust
+#[derive(Debug, PartialEq, Eq)]
+enum Closure {
+    Unchanged,
+    Occupied,
+    Close,
+}
+
+fn decide_closure(open: bool, occupied: bool) -> Closure {
+    match (open, occupied) {
+        (false, _) => Closure::Unchanged,
+        (true, true) => Closure::Occupied,
+        (true, false) => Closure::Close,
+    }
+}
+
+#[test]
+fn closing_requires_an_open_empty_passage() {
+    assert_eq!(decide_closure(true, true), Closure::Occupied);
+    assert_eq!(decide_closure(true, false), Closure::Close);
+    assert_eq!(decide_closure(false, false), Closure::Unchanged);
+}
+```
+
+Read occupancy from the current authoritative state. Only `Close` can lead to a write. Revalidate if occupancy could change between decision and commit. Publish access and blocking geometry together. Test that rejection leaves the revision, collision state, and emitted effects unchanged. Test a repeated closure for idempotence.
+
+For a hot loop, identify the fields actually read. Start with simple records. Compare packed arrays, SoA, parallel batches, or GPU work against the same reference input when a profile warrants it. Include conversion and synchronization costs. Avoid using store indices as durable IDs.
+
+## Bevy systems and plugins · A02, A05, A07
+
+Inspect the pinned Bevy version and nearby systems before choosing APIs. Express the narrowest useful access in system parameters. For a movement change, split the work along these boundaries.
+
+| System | Reads | Writes |
+|---|---|---|
+| Resolve movement | Input, local surface index, current surface and pose | Player pose and active surface |
+| Follow player | Resolved player pose | Camera transform |
+| Hide occluders | Camera, player, active surface, candidate bounds | Visibility of obstructing sections |
+
+Order these dependencies explicitly. Keep unrelated systems free to run. When using deferred commands, check when required writes become observable to downstream systems. Test the first affected tick. Avoid a globally writable world resource or implicit observer chains for authoritative changes.
+
+Use a feature plugin when systems need independent registration. Keep rule functions testable without an app. Track projection by stable logical ID and revision. On recreation, discard obsolete entity bindings. Test that hiding or despawning a visual span leaves the underlying path walkable.
+
+## Generation and commits · A06, A09
+
+For concurrent edits, trace `Collect → Plan → Generate → Validate → Commit → Project` for the affected data. A synchronous edit can inline these steps.
+
+- Capture stable decision keys and revisions for all read dependencies, including borders. Separate topology choices from visual variation.
+- Let workers build proposals. At commit, check freshness, resolve competing proposals in stable logical order, and check joint invariants. Discard stale work. Never break ties by task arrival or ECS iteration.
+- Publish accepted changes before dependent movement. Update only affected projections when worthwhile. Use a full local rebuild as a reference. Keep unrelated regions independent.
+- When replay is required, record accepted facts with versioned semantics and stable IDs. Do not record each frame, camera movement, or LOD switch.
+
+**Regression case.** Two jobs each remove one of two supports. Each proposal alone is valid. Reverse completion order and assert that the same logical outcome survives, the slab remains anchored, and the rejected proposal produces no effects.
+
+## Verification · A10, A11
+
+Choose checks that expose the risk.
+
+- **Movement** — Cross the same horizontal point at two heights, then cross a real portal both ways. Test a large movement step at a jamb.
+- **Incremental work** — Compare the affected result with a full rebuild and verify that unrelated IDs stay stable.
+- **Generation** — Permute adjacent region order, compare shared connections, and keep failing seeds or minimized property-test cases.
+- **Performance** — For a claimed improvement, compare optimized builds on identical inputs. Report workload, timings, and what was unavailable.
+
+When a Cargo workspace exists, start with `cargo test -p <package> <test_filter>` using the actual package and test names. Then run the applicable checks from [the prototype plan](../../../docs/demo/plan-v4.md). Keep headless coverage separate from a real graphical walkthrough. Report changed behavior, tests run, and any unverified assumptions. Documentation-only changes do not require scaffolding a workspace.
