@@ -4,6 +4,7 @@
 //! removing a street. Entities are disposable: they can be rebuilt at any time.
 
 use std::collections::HashMap;
+use std::time::Instant;
 
 use bevy::prelude::*;
 use strate_core::geometry::OrientedBox;
@@ -11,6 +12,8 @@ use strate_core::id::{PartId, SurfaceId};
 use strate_core::structure::Part;
 
 use crate::LogicalWorld;
+use crate::display::Opacity;
+use crate::measure::Costs;
 use crate::meshes::{floor_sections, solid_sections};
 use crate::schedule::Phase;
 
@@ -47,7 +50,9 @@ pub fn reconcile(
     world: Res<LogicalWorld>,
     mut projection: ResMut<Projection>,
     mut meshes: ResMut<Assets<Mesh>>,
+    mut costs: ResMut<Costs>,
 ) {
+    let start = Instant::now();
     let structure = &world.0.structure;
     if projection.cube == Handle::default() {
         projection.cube = meshes.add(Cuboid::default());
@@ -71,6 +76,8 @@ pub fn reconcile(
                 .spawn((
                     Section { part: part.id, surface: part.surface, bounds },
                     Mesh3d(mesh),
+                    Opacity::FULL,
+                    Visibility::Inherited,
                     MeshMaterial3d::<StandardMaterial>::default(),
                     transform,
                 ))
@@ -96,5 +103,7 @@ pub fn reconcile(
                 .collect()
         };
         projection.shown.insert(part.id, (part.clone(), entities));
+        costs.rebuilt += 1;
     }
+    costs.projection = start.elapsed();
 }

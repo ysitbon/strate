@@ -8,7 +8,7 @@ use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll, MouseSc
 use bevy::pbr::{DistanceFog, FogFalloff, ScreenSpaceAmbientOcclusion};
 use bevy::prelude::*;
 
-use crate::explorer::Explorer;
+use crate::explorer::{Autopilot, Explorer};
 use crate::lighting::HAZE;
 use crate::schedule::Phase;
 
@@ -55,7 +55,12 @@ pub fn plugin(app: &mut App) {
         .init_resource::<Tracking>()
         .insert_resource(OVERVIEW)
         .add_systems(Startup, spawn)
-        .add_systems(Update, (choose_mode, orbit, frame).chain().in_set(Phase::Camera));
+        .add_systems(
+            Update,
+            ((choose_mode, orbit).chain().run_if(not(resource_exists::<Autopilot>)), frame)
+                .chain()
+                .in_set(Phase::Camera),
+        );
 }
 
 /// Unit vector from the target toward the camera.

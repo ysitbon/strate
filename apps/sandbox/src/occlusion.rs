@@ -2,25 +2,39 @@
 //!
 //! Only visibility changes. Floors, collisions, and routes are untouched.
 
+use std::time::Instant;
+
 use bevy::camera::visibility::RenderLayers;
 use bevy::prelude::*;
 
+use crate::LogicalWorld;
 use crate::camera::ViewMode;
+use crate::display::Opacity;
 use crate::explorer::Explorer;
+use crate::measure::Costs;
 use crate::projection::Section;
 use crate::schedule::Phase;
 
 /// Seen by the sun but not by the camera, so hidden masses still cast their shadow.
 pub const SHADOW_ONLY: RenderLayers = RenderLayers::layer(1);
 /// Sections thinner than this in two directions never hide the figure.
-const SLENDER: f32 = 0.1;
-/// Seconds without obstruction before a section is shown again.
+const THIN: f32 = 0.1;
+/// Sections thinner than this in two directions only matter right in front of the figure.
+const SLENDER: f32 = 0.2;
+/// Extra room opened around the figure behind walls and roofs.
+const GENEROUS: f32 = 0.6;
+const STRICT: f32 = 0.05;
+/// Seconds without obstruction before a section starts to return.
 const LINGER: f32 = 0.25;
+const FADE_OUT: f32 = 0.1;
+const FADE_IN: f32 = 0.2;
 
-/// Time since a hidden section last stood in the way.
-#[derive(Component, Default)]
+/// A section that stands in the way, or did a moment ago.
+#[derive(Component)]
 pub struct Hidden {
     clear_for: f32,
+    /// From 1, fully drawn, down to 0, only casting its shadow.
+    level: f32,
 }
 
 #[derive(Resource)]
@@ -28,12 +42,37 @@ pub struct OcclusionSettings {
     pub enabled: bool,
 }
 
-pub fn plugin(app: &mut App) {
-    app.insert_resource(OcclusionSettings { enabled: true })
-        .add_systems(Update, hide_occluders.in_set(Phase::Occlude));
+/// What the player camera sees of the figure.
+#[derive(Resource, Default)]
+pub struct Sight {
+    /// No part of the body is visible.
+    pub lost: bool,
+    /// Places where hiding was enabled and still failed.
+    pub defects: Vec<Vec3>,
 }
 
-/// Points of the figure that must stay visible, plus the ground just ahead.
+/// Screen marker used only while the figure cannot be seen.
+#[derive(Component)]
+struct Marker;
+
+pub fn plugin(app: &mut App) {
+    app.insert_resource(OcclusionSettings { enabled: true })
+        .init_resource::<Sight>()
+        .add_systems(Startup, spawn_marker)
+        .add_systems(Update, toggle)
+        .add_systems(
+            Update,
+            (hide_occluders, (record_defect, place_marker)).chain().in_set(Phase::Occlude),
+        );
+}
+
+fn toggle(keys: Res<ButtonInput<KeyCode>>, mut settings: ResMut<OcclusionSettings>) {
+    if keys.just_pressed(KeyCode::F4) {
+        settings.enabled = !settings.enabled;
+    }
+}
+
+/// Feet, torso, and head, then the ground just ahead.
 fn sight_targets(explorer: &Explorer) -> [Vec3; 4] {
     let feet = explorer.footing.position;
     let ahead = Vec3::new(explorer.heading.x, 0.0, explorer.heading.y) * 1.5;
@@ -45,12 +84,17 @@ fn sight_targets(explorer: &Explorer) -> [Vec3; 4] {
     ]
 }
 
-fn obstructs(section: &Section, eye: Vec3, targets: &[Vec3]) -> bool {
-    let half = section.bounds.half;
-    let slender = half.to_array().into_iter().filter(|h| *h < SLENDER).count() >= 2;
-    // Open a generous view through walls and roofs, but keep floors right up to the figure.
-    let margin = if section.surface.is_some() { 0.05 } else { 0.6 };
-    !slender && targets.iter().any(|t| section.bounds.meets_segment(*t, eye, margin))
+/// Room to open around the figure, or `None` for sections that are never hidden.
+fn margin(section: &Section) -> Option<f32> {
+    let half = section.bounds.half.to_array();
+    let thinner = |limit: f32| half.into_iter().filter(|h| *h < limit).count() >= 2;
+    match section.surface {
+        _ if thinner(THIN) => None,
+        // Keep floors right up to the figure.
+        Some(_) => Some(STRICT),
+        None if thinner(SLENDER) => Some(STRICT),
+        None => Some(GENEROUS),
+    }
 }
 
 fn hide_occluders(
@@ -60,35 +104,133 @@ fn hide_occluders(
     settings: Res<OcclusionSettings>,
     explorer: Single<&Explorer>,
     camera: Single<&Transform, With<Camera3d>>,
-    mut sections: Query<(Entity, &Section, Option<&mut Hidden>)>,
+    mut sight: ResMut<Sight>,
+    mut costs: ResMut<Costs>,
+    mut sections: Query<(Entity, &Section, &mut Opacity, Option<&mut Hidden>)>,
 ) {
-    let active = settings.enabled && *mode == ViewMode::Player;
+    let start = Instant::now();
+    let playing = *mode == ViewMode::Player;
+    let active = settings.enabled && playing;
     let eye = camera.translation;
     let targets = sight_targets(&explorer);
     let middle = targets[1];
     let (axis, reach) = ((eye - middle).normalize(), eye.distance(middle));
-    for (entity, section, hidden) in &mut sections {
+    let mut covered = [false; 3];
+    for (entity, section, mut opacity, hidden) in &mut sections {
         // Cheap rejection: distance from the section to the line of sight.
         let offset = section.bounds.center - middle;
         let along = offset.dot(axis).clamp(0.0, reach);
-        let near =
-            offset.distance_squared(axis * along) < (section.bounds.half.length() + 3.0).powi(2);
-        let obstructing = active
-            && near
-            && section.surface != Some(explorer.footing.surface)
-            && obstructs(section, eye, &targets);
-        match (obstructing, hidden) {
-            (true, None) => {
-                commands.entity(entity).insert((Hidden::default(), SHADOW_ONLY));
+        let range = section.bounds.half.length() + 3.0;
+        let near = playing && offset.distance_squared(axis * along) < range * range;
+        let meets = |target: Vec3, margin| section.bounds.meets_segment(target, eye, margin);
+        let own_floor = section.surface == Some(explorer.footing.surface);
+        let obstructing = near
+            && active
+            && !own_floor
+            && margin(section).is_some_and(|m| targets.iter().any(|t| meets(*t, m)));
+        if near && !obstructing && !own_floor {
+            for (covered, target) in covered.iter_mut().zip(targets) {
+                *covered |= meets(target, 0.0);
             }
-            (true, Some(mut hidden)) => hidden.clear_for = 0.0,
-            (false, Some(mut hidden)) => {
-                hidden.clear_for += time.delta_secs();
-                if !active || hidden.clear_for > LINGER {
+        }
+        if let Some(mut hidden) = hidden {
+            let shown = fade(&mut hidden, obstructing, active, time.delta_secs());
+            opacity.set_if_neq(Opacity::from_level(hidden.level));
+            match shown {
+                Shown::No => {
+                    commands.entity(entity).insert_if_new(SHADOW_ONLY);
+                }
+                Shown::Partly => {
+                    commands.entity(entity).remove::<RenderLayers>();
+                }
+                Shown::Fully => {
                     commands.entity(entity).remove::<(Hidden, RenderLayers)>();
                 }
             }
-            (false, None) => {}
+        } else if obstructing {
+            commands.entity(entity).insert(Hidden { clear_for: 0.0, level: 1.0 });
+        }
+    }
+    let lost = playing && covered == [true; 3];
+    if sight.lost != lost {
+        sight.lost = lost;
+    }
+    costs.occlusion = start.elapsed();
+}
+
+enum Shown {
+    No,
+    Partly,
+    Fully,
+}
+
+/// Advances one section. It leaves quickly, waits, then returns more slowly.
+fn fade(hidden: &mut Hidden, obstructing: bool, active: bool, seconds: f32) -> Shown {
+    if obstructing {
+        hidden.clear_for = 0.0;
+        hidden.level = (hidden.level - seconds / FADE_OUT).max(0.0);
+    } else {
+        hidden.clear_for += seconds;
+        if !active {
+            hidden.level = 1.0;
+        } else if hidden.clear_for > LINGER {
+            hidden.level = (hidden.level + seconds / FADE_IN).min(1.0);
+        }
+    }
+    match hidden.level {
+        level if level <= 0.0 => Shown::No,
+        level if level >= 1.0 && !obstructing => Shown::Fully,
+        _ => Shown::Partly,
+    }
+}
+
+fn record_defect(
+    settings: Res<OcclusionSettings>,
+    world: Res<LogicalWorld>,
+    explorer: Single<&Explorer>,
+    mut sight: ResMut<Sight>,
+) {
+    let at = explorer.footing.position;
+    if !sight.lost || !settings.enabled || sight.defects.iter().any(|d| d.distance(at) < 2.0) {
+        return;
+    }
+    let name = world.0.map.surface(explorer.footing.surface).map_or("nowhere", |s| &s.name);
+    warn!("the figure is hidden at {at:.1} on {name}");
+    sight.defects.push(at);
+}
+
+fn spawn_marker(mut commands: Commands) {
+    commands.spawn((
+        Marker,
+        Node {
+            position_type: PositionType::Absolute,
+            width: px(16),
+            height: px(16),
+            border: px(3).all(),
+            ..default()
+        },
+        BorderColor::all(Color::srgb(1.0, 0.45, 0.15)),
+        Visibility::Hidden,
+    ));
+}
+
+fn place_marker(
+    sight: Res<Sight>,
+    explorer: Single<&Explorer>,
+    camera: Single<(&Camera, &Transform), With<Camera3d>>,
+    marker: Single<(&mut Node, &mut Visibility), With<Marker>>,
+) {
+    let (mut node, mut visibility) = marker.into_inner();
+    let (camera, eye) = camera.into_inner();
+    let body = explorer.footing.position + Vec3::Y * 0.9;
+    let at = camera.world_to_viewport(&GlobalTransform::from(*eye), body);
+    match at {
+        Ok(at) if sight.lost => {
+            (node.left, node.top) = (px(at.x - 8.0), px(at.y - 8.0));
+            visibility.set_if_neq(Visibility::Inherited);
+        }
+        _ => {
+            visibility.set_if_neq(Visibility::Hidden);
         }
     }
 }

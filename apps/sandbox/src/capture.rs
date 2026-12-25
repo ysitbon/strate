@@ -1,57 +1,38 @@
-//! Command line, and a scripted mode that saves reference views to disk.
+//! A scripted mode that saves reference views to disk.
 
 use std::path::PathBuf;
 
+use bevy::input::InputSystems;
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
-use district_demo::Stage;
 use strate_core::surface::Footing;
 
 use crate::LogicalWorld;
 use crate::camera::{OVERVIEW, Orbit, Tracking, ViewMode};
-use crate::explorer::Explorer;
-use crate::schedule::Phase;
+use crate::explorer::{Autopilot, Explorer};
 
-/// Frames rendered before each capture, so that shadows and occlusion settle.
-const SETTLE: u32 = 24;
+/// Seconds before each capture, so that shadows settle and hidden sections finish fading.
+const SETTLE: f32 = 0.4;
+/// Pipelines compile during the first view.
+const FIRST_SETTLE: f32 = 2.0;
 
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Options {
-    pub capture: Option<PathBuf>,
-}
+/// Seconds left for the last image to reach the disk.
+const FLUSH: f32 = 0.6;
 
-impl Options {
-    pub fn parse(mut args: impl Iterator<Item = String>) -> Result<Self, String> {
-        let mut options = Self::default();
-        while let Some(arg) = args.next() {
-            match arg.as_str() {
-                "--capture" => {
-                    let path = args.next().ok_or("--capture needs a directory")?;
-                    options.capture = Some(path.into());
-                }
-                other => {
-                    return Err(format!(
-                        "unknown argument `{other}`\nusage: strate-sandbox [--capture DIR]"
-                    ));
-                }
-            }
-        }
-        Ok(options)
-    }
-
-    pub fn is_scripted(&self) -> bool {
-        self.capture.is_some()
-    }
-}
-
-enum Shot {
+enum View {
     Walk { surface: &'static str, at: Vec2, heading: Vec2 },
     Orbit(Orbit),
-    Stage(Stage, Orbit),
 }
 
-const fn walk(surface: &'static str, x: f32, z: f32, heading: Vec2) -> Shot {
-    Shot::Walk { surface, at: Vec2::new(x, z), heading }
+struct Shot {
+    name: &'static str,
+    /// Diagnostic keys pressed first. Their effect lasts until pressed again.
+    keys: &'static [KeyCode],
+    view: View,
+}
+
+const fn walk(surface: &'static str, x: f32, z: f32, heading: Vec2) -> View {
+    View::Walk { surface, at: Vec2::new(x, z), heading }
 }
 
 /// The four stages share this exact framing.
@@ -64,51 +45,70 @@ const NORTH: Vec2 = Vec2::NEG_Y;
 const EAST: Vec2 = Vec2::X;
 const WEST: Vec2 = Vec2::NEG_X;
 
-const SHOTS: &[(&str, Shot)] = &[
-    ("overview", Shot::Orbit(OVERVIEW)),
-    ("plaza", walk("lower-plaza", 20.0, 20.0, Vec2::NEG_ONE)),
-    ("under-the-bridge", walk("lane/underpass", 3.0, -3.0, NORTH)),
-    ("on-the-bridge", walk("great-bridge", 3.0, -3.0, Vec2::new(0.7, -0.7))),
-    ("three-thresholds", Shot::Orbit(BLOCK)),
-    ("street-terrace", walk("street/terrace", 22.0, 0.5, NORTH)),
-    ("gallery", walk("gallery", 27.0, 0.0, EAST)),
-    ("toll-hall", walk("house/hall", 35.0, 18.0, NORTH)),
-    ("courtyard", walk("house/courtyard", 35.5, -5.5, NORTH)),
-    ("porch", walk("porch", 17.5, 11.6, EAST)),
-    ("pump-room", walk("lane/pump-room", 7.5, -10.0, EAST)),
-    ("second-crossing", walk("lane/undercroft", 12.0, -20.0, NORTH)),
-    ("back-stairs", walk("lane/back-stairs", 13.0, -33.0, EAST)),
-    ("east-dock", walk("east-dock", 21.0, -21.0, WEST)),
-    ("quay", walk("quay/overlook", 1.0, 21.5, WEST)),
-    ("west-dock", walk("west-dock", -22.0, 21.0, NORTH)),
-    ("under-the-foundry", walk("foundry-street/upper-flight", -22.0, -9.0, NORTH)),
-    ("nave", walk("upper-nave", -21.0, -21.0, EAST)),
-    ("foundry-1", Shot::Stage(Stage::Origins, FOUNDRY)),
-    ("foundry-2", Shot::Stage(Stage::Merger, FOUNDRY)),
-    ("foundry-3", Shot::Stage(Stage::Demolition, FOUNDRY)),
-    ("foundry-4", Shot::Stage(Stage::Rebuilding, FOUNDRY)),
+const SHOTS: &[Shot] = &[
+    shot("overview", &[], View::Orbit(OVERVIEW)),
+    shot("plaza", &[], walk("lower-plaza", 20.0, 20.0, Vec2::NEG_ONE)),
+    shot("under-the-bridge", &[], walk("lane/underpass", 3.0, -3.0, NORTH)),
+    shot("on-the-bridge", &[], walk("great-bridge", 3.0, -3.0, Vec2::new(0.7, -0.7))),
+    shot("three-thresholds", &[], View::Orbit(BLOCK)),
+    shot("street-terrace", &[], walk("street/terrace", 22.0, 0.5, NORTH)),
+    shot("gallery", &[], walk("gallery", 27.0, 0.0, EAST)),
+    shot("toll-hall", &[], walk("house/hall", 35.0, 18.0, NORTH)),
+    shot("courtyard", &[], walk("house/courtyard", 35.5, -5.5, NORTH)),
+    shot("porch", &[], walk("porch", 17.5, 11.6, EAST)),
+    shot("pump-room", &[], walk("lane/pump-room", 7.5, -10.0, EAST)),
+    shot("second-crossing", &[], walk("lane/undercroft", 12.0, -20.0, NORTH)),
+    shot("back-stairs", &[], walk("lane/back-stairs", 13.0, -33.0, EAST)),
+    shot("east-dock", &[], walk("east-dock", 21.0, -21.0, WEST)),
+    shot("quay", &[], walk("quay/overlook", 1.0, 21.5, WEST)),
+    shot("west-dock", &[], walk("west-dock", -22.0, 21.0, NORTH)),
+    shot("under-the-foundry", &[], walk("foundry-street/upper-flight", -22.0, -9.0, NORTH)),
+    shot("nave", &[], walk("upper-nave", -21.0, -21.0, EAST)),
+    shot("foundry-1", &[KeyCode::Digit7], View::Orbit(FOUNDRY)),
+    shot("foundry-2", &[KeyCode::Digit8], View::Orbit(FOUNDRY)),
+    shot("foundry-3", &[KeyCode::Digit9], View::Orbit(FOUNDRY)),
+    shot("foundry-4", &[KeyCode::Digit0], View::Orbit(FOUNDRY)),
+    shot("foundry-section", &[KeyCode::F7, KeyCode::F8], View::Orbit(FOUNDRY)),
+    shot(
+        "closed-stairs",
+        &[KeyCode::F7, KeyCode::F8, KeyCode::F6],
+        walk("street/terrace", 22.0, 0.5, NORTH),
+    ),
+    shot("routes", &[KeyCode::F6, KeyCode::F5], View::Orbit(BLOCK)),
+    shot("structure", &[KeyCode::F5, KeyCode::F3], View::Orbit(BLOCK)),
 ];
+
+const fn shot(name: &'static str, keys: &'static [KeyCode], view: View) -> Shot {
+    Shot { name, keys, view }
+}
 
 #[derive(Resource)]
 struct Script {
     directory: PathBuf,
     next: usize,
-    wait: u32,
+    wait: f32,
+    taken: bool,
 }
 
-pub fn plugin(options: Options) -> impl Fn(&mut App) {
+pub fn plugin(directory: PathBuf) -> impl Fn(&mut App) {
     move |app| {
-        if let Some(directory) = options.capture.clone() {
-            app.insert_resource(Script { directory, next: 0, wait: 0 })
-                .add_systems(Update, play.in_set(Phase::Edit));
-        }
+        app.insert_resource(Autopilot)
+            .insert_resource(Script {
+                directory: directory.clone(),
+                next: 0,
+                wait: 0.0,
+                taken: true,
+            })
+            .add_systems(PreUpdate, play.after(InputSystems));
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+/// Runs right after live input, so that its key presses reach the same systems.
 fn play(
     mut commands: Commands,
-    mut world: ResMut<LogicalWorld>,
+    time: Res<Time<Real>>,
+    world: Res<LogicalWorld>,
+    mut keys: ResMut<ButtonInput<KeyCode>>,
     mut script: ResMut<Script>,
     mut mode: ResMut<ViewMode>,
     mut orbit: ResMut<Orbit>,
@@ -116,43 +116,40 @@ fn play(
     mut explorer: Single<&mut Explorer>,
     mut exit: MessageWriter<AppExit>,
 ) {
-    if script.wait > 0 {
-        script.wait -= 1;
-        let (name, shot) = &SHOTS[script.next - 1];
-        if let Shot::Orbit(view) | Shot::Stage(_, view) = shot {
-            // Someone may be using the mouse over the window.
-            orbit.set_if_neq(*view);
-        }
-        if script.wait == SETTLE / 4 {
-            let path = script.directory.join(format!("{name}.png"));
-            commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
-        }
+    keys.release_all();
+    script.wait -= time.delta_secs();
+    if script.wait > 0.0 {
         return;
     }
-    let Some((_, shot)) = SHOTS.get(script.next) else {
+    if !script.taken {
+        script.taken = true;
+        let path = script.directory.join(format!("{}.png", SHOTS[script.next - 1].name));
+        commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
+        script.wait = if script.next == SHOTS.len() { FLUSH } else { 0.0 };
+        return;
+    }
+    let Some(shot) = SHOTS.get(script.next) else {
         exit.write(AppExit::Success);
         return;
     };
-    match shot {
-        Shot::Walk { surface, at, heading } => {
+    for key in shot.keys {
+        keys.press(*key);
+    }
+    match shot.view {
+        View::Walk { surface, at, heading } => {
             mode.set_if_neq(ViewMode::Player);
             tracking.snap();
             if let Some(surface) = world.0.map.surface_named(surface) {
-                explorer.footing = Footing { surface: surface.id, position: surface.at(*at) };
-                explorer.heading = *heading;
+                explorer.footing = Footing { surface: surface.id, position: surface.at(at) };
+                explorer.heading = heading;
             }
         }
-        Shot::Orbit(view) => {
+        View::Orbit(view) => {
             mode.set_if_neq(ViewMode::Inspect);
-            *orbit = *view;
-        }
-        Shot::Stage(stage, view) => {
-            mode.set_if_neq(ViewMode::Inspect);
-            *orbit = *view;
-            world.0.set_stage(*stage);
+            *orbit = view;
         }
     }
+    script.wait = if script.next == 0 { FIRST_SETTLE } else { SETTLE };
     script.next += 1;
-    // Pipelines compile during the first views.
-    script.wait = if script.next == 1 { SETTLE * 10 } else { SETTLE };
+    script.taken = false;
 }

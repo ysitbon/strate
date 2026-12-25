@@ -168,7 +168,6 @@ struct PassagePlan {
 struct Link {
     a: String,
     b: String,
-    width: Option<f32>,
 }
 
 impl WalkPlan {
@@ -179,12 +178,7 @@ impl WalkPlan {
 
     /// Links two surfaces across their whole shared edge.
     pub fn link(&mut self, a: &str, b: &str) {
-        self.links.push(Link { a: a.into(), b: b.into(), width: None });
-    }
-
-    /// Links two surfaces through a centered doorway narrower than the shared edge.
-    pub fn link_through_door(&mut self, a: &str, b: &str, width: f32) {
-        self.links.push(Link { a: a.into(), b: b.into(), width: Some(width) });
+        self.links.push(Link { a: a.into(), b: b.into() });
     }
 
     /// Declares a passage that can be closed. Each pair names an existing link.
@@ -225,16 +219,8 @@ impl WalkPlan {
         let mut portals = Vec::with_capacity(self.links.len());
         for link in &self.links {
             let (a, b) = (find(&link.a)?, find(&link.b)?);
-            let mut ends = shared_edge(a, b)
+            let ends = shared_edge(a, b)
                 .ok_or_else(|| PlanError::NoSharedEdge(link.a.clone(), link.b.clone()))?;
-            if let Some(width) = link.width {
-                let middle = (ends[0] + ends[1]) * 0.5;
-                let scale = width / ends[0].xz().distance(ends[1].xz());
-                if scale > 1.0 || width < MIN_PORTAL_WIDTH {
-                    return Err(PlanError::NoSharedEdge(link.a.clone(), link.b.clone()));
-                }
-                ends = ends.map(|e| middle + (e - middle) * scale);
-            }
             portals.push(Portal { id: portal_id(&link.a, &link.b), a: a.id, b: b.id, ends });
         }
         portals.sort_by_key(|p| p.id);
@@ -590,7 +576,7 @@ mod tests {
         let forward = two_rooms().build().unwrap();
         let mut plan = two_rooms();
         plan.surfaces.reverse();
-        plan.links[0] = Link { a: "east".into(), b: "west".into(), width: None };
+        plan.links[0] = Link { a: "east".into(), b: "west".into() };
         let reversed = plan.build().unwrap();
         assert_eq!(forward.surfaces(), reversed.surfaces());
         assert_eq!(forward.portals()[0].id, reversed.portals()[0].id);

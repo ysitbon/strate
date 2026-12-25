@@ -4,13 +4,18 @@ use std::time::Duration;
 
 use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
-use district_demo::{District, Landmark};
+use district_demo::{District, FOUNDRY_GROUPS, Landmark, Stage};
+use strate_core::id::GroupId;
 
 use crate::camera::{Orbit, Tracking, ViewMode, player_view};
 use crate::explorer::Explorer;
-use crate::occlusion::Hidden;
+use crate::gates::Gate;
+use crate::occlusion::{Hidden, Sight};
 use crate::projection::{Projection as Shown, Section};
-use crate::{LogicalWorld, camera, display, explorer, occlusion, projection, schedule};
+use crate::{
+    LogicalWorld, camera, cutaway, display, edits, explorer, gates, measure, occlusion, projection,
+    schedule,
+};
 
 fn app() -> App {
     let mut app = App::new();
@@ -25,6 +30,10 @@ fn app() -> App {
         .insert_resource(LogicalWorld(District::reference()))
         .add_plugins((
             schedule::plugin,
+            measure::plugin,
+            edits::plugin,
+            gates::plugin,
+            cutaway::plugin,
             projection::plugin,
             display::plugin,
             explorer::plugin,
@@ -147,4 +156,128 @@ fn the_floor_under_the_figure_is_never_hidden() {
         let hidden = hidden_parts(&mut app);
         assert!(!hidden.contains(&format!("plate/{surface}")), "{surface}: {hidden:?}");
     }
+}
+
+fn gates(app: &mut App) -> usize {
+    app.world_mut().query::<&Gate>().iter(app.world()).count()
+}
+
+#[test]
+fn f6_closes_the_view_the_collision_and_the_route_together() {
+    let mut app = app();
+    place(&mut app, "street/upper-flight", 22.0, -6.0);
+    let revision = app.world().resource::<LogicalWorld>().0.map.revision();
+    hold(&mut app, KeyCode::F6, 1);
+    assert_eq!(gates(&mut app), 0, "someone is on the stairs");
+    assert_eq!(app.world().resource::<LogicalWorld>().0.map.revision(), revision);
+
+    place(&mut app, "street/terrace", 22.0, 0.0);
+    hold(&mut app, KeyCode::F6, 1);
+    assert!(gates(&mut app) > 0);
+    // Up and to the right on the screen is north, straight into the gate.
+    app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::KeyD);
+    hold(&mut app, KeyCode::KeyW, 90);
+    let stopped = footing(&mut app).position;
+    assert!((stopped.y, stopped.z > -2.0) == (3.0, true), "{stopped}");
+
+    hold(&mut app, KeyCode::F6, 1);
+    assert_eq!(gates(&mut app), 0);
+    hold(&mut app, KeyCode::KeyW, 60);
+    assert!(footing(&mut app).position.y > 3.2);
+}
+
+#[test]
+fn stage_keys_keep_the_view_and_rescue_the_figure() {
+    let mut app = app();
+    hold(&mut app, KeyCode::F2, 1);
+    hold(&mut app, KeyCode::Digit8, 1);
+    place(&mut app, "foundry/loading-bay", -31.0, -2.0);
+    let view = camera_view(&mut app);
+    hold(&mut app, KeyCode::Digit9, 1);
+    assert_eq!(camera_view(&mut app), view);
+    let world = &app.world().resource::<LogicalWorld>().0;
+    assert_eq!(world.stage(), Stage::Demolition);
+    let dock = world.landmark(Landmark::WestDock);
+    assert_eq!(footing(&mut app), dock);
+}
+
+#[test]
+fn projected_sections_match_the_logical_parts_after_every_stage() {
+    let mut app = app();
+    for key in [KeyCode::Digit7, KeyCode::Digit8, KeyCode::Digit9, KeyCode::Digit0] {
+        hold(&mut app, key, 1);
+        let mut query = app.world_mut().query::<&Section>();
+        let mut shown: Vec<_> = query.iter(app.world()).map(|s| s.part).collect();
+        shown.sort_unstable();
+        shown.dedup();
+        let structure = &app.world().resource::<LogicalWorld>().0.structure;
+        assert!(structure.parts().map(|p| p.id).eq(shown), "{key:?}");
+    }
+}
+
+#[test]
+fn the_cutaway_is_reversible() {
+    let mut app = app();
+    let foundry = |app: &mut App| -> Vec<(Transform, Visibility)> {
+        let groups = FOUNDRY_GROUPS.map(GroupId::from_name);
+        let mut query = app.world_mut().query::<(&Section, &Transform, &Visibility)>();
+        let structure = &app.world().resource::<LogicalWorld>().0.structure;
+        let ours = |s: &Section| groups.contains(&structure.part(s.part).unwrap().group);
+        query.iter(app.world()).filter(|(s, ..)| ours(s)).map(|(_, t, v)| (*t, *v)).collect()
+    };
+    let before = foundry(&mut app);
+    hold(&mut app, KeyCode::F8, 1);
+    assert_ne!(foundry(&mut app), before);
+    hold(&mut app, KeyCode::F8, 1);
+    assert_eq!(foundry(&mut app), before);
+}
+
+#[test]
+fn a_hidden_section_returns_gradually_once_the_view_is_clear() {
+    let mut app = app();
+    place(&mut app, "lane/bend", 3.0, -10.5);
+    for _ in 0..12 {
+        app.update();
+    }
+    let layers = |app: &mut App| {
+        let mut query = app
+            .world_mut()
+            .query_filtered::<&bevy::camera::visibility::RenderLayers, With<Hidden>>();
+        query.iter(app.world()).count()
+    };
+    assert!(layers(&mut app) > 0, "obstructions end up out of the camera layer");
+    place(&mut app, "lower-plaza", 20.0, 20.0);
+    assert!(!hidden_parts(&mut app).is_empty(), "nothing pops back at once");
+    for _ in 0..40 {
+        app.update();
+    }
+    assert_eq!(hidden_parts(&mut app), Vec::<String>::new());
+}
+
+#[test]
+fn an_angled_beam_in_front_of_the_figure_is_hidden() {
+    let mut app = app();
+    place(&mut app, "lane/undercroft", 12.0, -20.0);
+    let hidden = hidden_parts(&mut app);
+    assert!(hidden.iter().any(|p| p.starts_with("great-bridge/near/brace/")), "{hidden:?}");
+}
+
+/// Every walkway, at its center and near each corner.
+#[test]
+fn the_figure_is_visible_all_over_the_district() {
+    let mut app = app();
+    let spots: Vec<(String, Vec2)> = {
+        let map = &app.world().resource::<LogicalWorld>().0.map;
+        let spots = map.surfaces().iter().flat_map(|s| {
+            let center = s.boundary.center();
+            let corners = s.boundary.points().iter().map(move |p| center.lerp(*p, 0.75));
+            std::iter::once(center).chain(corners).map(|p| (s.name.clone(), p))
+        });
+        spots.collect()
+    };
+    for (surface, at) in spots {
+        place(&mut app, &surface, at.x, at.y);
+    }
+    let defects = &app.world().resource::<Sight>().defects;
+    assert!(defects.is_empty(), "{defects:?}");
 }

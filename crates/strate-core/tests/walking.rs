@@ -17,14 +17,17 @@ fn flat(name: &str, min: (f32, f32), max: (f32, f32), level: f32) -> Surface {
 fn layered() -> WalkMap {
     let mut plan = WalkPlan::default();
     plan.add(flat("lane", (-1.5, -20.0), (1.5, 20.0), -2.0));
-    plan.add(flat("deck", (-20.0, -2.0), (20.0, 2.0), 6.0));
+    plan.add(flat("deck", (-20.0, -2.0), (19.6, 2.0), 6.0));
+    // A doorway as deep as its wall. The rest of both edges stays closed.
+    plan.add(flat("door", (19.6, -0.7), (20.0, 0.7), 6.0));
     plan.add(flat("yard", (-1.5, 20.0), (26.0, 23.0), -2.0));
     plan.add(Surface::ramp("stairs", Vec3::new(24.5, -2.0, 20.0), Vec3::new(24.5, 6.0, 2.0), 3.0));
     plan.add(flat("landing", (20.0, -2.0), (26.0, 2.0), 6.0));
     plan.link("lane", "yard");
     plan.link("yard", "stairs");
     plan.link("stairs", "landing");
-    plan.link_through_door("landing", "deck", 1.4);
+    plan.link("landing", "door");
+    plan.link("door", "deck");
     plan.passage("flight", &[("yard", "stairs"), ("stairs", "landing")], &["stairs"]);
     plan.build().expect("valid fixture")
 }
@@ -170,7 +173,7 @@ fn random_walks_stay_clear_of_every_barrier() {
             visited.insert(surface.name.clone());
         }
     }
-    assert_eq!(visited.len(), 5);
+    assert_eq!(visited.len(), map.surfaces().len());
 }
 
 #[test]
@@ -201,12 +204,12 @@ fn graph_queries_report_branches_and_filters() {
     let map = layered();
     let id = |n: &str| map.surface_named(n).unwrap().id;
     let route = shortest_route(&map, id("lane"), id("deck"), |_| true).unwrap();
-    assert_eq!(route.surfaces, ["lane", "yard", "stairs", "landing", "deck"].map(id));
+    assert_eq!(route.surfaces, ["lane", "yard", "stairs", "landing", "door", "deck"].map(id));
     let without = reachable(&map, id("lane"), |p| p.a != id("stairs") && p.b != id("stairs"));
     assert_eq!(without.len(), 2);
 
     let all = map.surfaces().iter().map(|s| s.id).collect();
     let chains = reduce(&map, &all, &[id("lane"), id("deck")].into()).unwrap();
     assert_eq!(chains.len(), 1);
-    assert_eq!(chains[0].interior.len(), 3);
+    assert_eq!(chains[0].interior.len(), 4);
 }

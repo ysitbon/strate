@@ -3,7 +3,7 @@
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, BinaryHeap};
 
-use glam::{Vec3, Vec3Swizzles};
+use glam::Vec3;
 
 use crate::id::SurfaceId;
 use crate::surface::{Portal, WalkMap};
@@ -139,10 +139,4 @@ pub fn reduce(
         }
     }
     Ok(chains.into_iter().collect())
-}
-
-/// Plan distance covered by a polyline.
-#[must_use]
-pub fn plan_length(points: &[Vec3]) -> f32 {
-    points.windows(2).map(|w| w[0].xz().distance(w[1].xz())).sum()
 }

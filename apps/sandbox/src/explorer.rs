@@ -1,5 +1,7 @@
 //! The walking figure. Bevy owns its pose; `strate-core` resolves where it can go.
 
+use std::time::Instant;
+
 use bevy::prelude::*;
 use district_demo::{BODY, Landmark};
 use strate_core::surface::Footing;
@@ -8,6 +10,7 @@ use strate_core::walk::walk;
 use crate::LogicalWorld;
 use crate::camera::{ViewMode, plan_axes};
 use crate::display::{EXPLORER, matte};
+use crate::measure::Costs;
 use crate::schedule::Phase;
 
 const SPEED: f32 = 4.3;
@@ -20,8 +23,6 @@ pub struct Explorer {
     pub footing: Footing,
     /// Last direction of travel in plan.
     pub heading: Vec2,
-    /// Barriers and solids examined during the last movement.
-    pub candidates: u32,
 }
 
 /// Plan direction requested this frame, already relative to the world. Length is at most 1.
@@ -31,10 +32,17 @@ pub struct Intent {
     pub slow: bool,
 }
 
+/// Present while a script drives the figure and the camera. Live input is ignored.
+#[derive(Resource)]
+pub struct Autopilot;
+
 pub fn plugin(app: &mut App) {
-    app.init_resource::<Intent>()
-        .add_systems(Startup, spawn)
-        .add_systems(Update, (read_input, jump, advance, pose).chain().in_set(Phase::Move));
+    app.init_resource::<Intent>().add_systems(Startup, spawn).add_systems(
+        Update,
+        ((read_input, jump).chain().run_if(not(resource_exists::<Autopilot>)), advance, pose)
+            .chain()
+            .in_set(Phase::Move),
+    );
 }
 
 fn spawn(
@@ -58,7 +66,7 @@ fn spawn(
         )
     };
     commands.spawn((
-        Explorer { footing, heading: Vec2::NEG_Y, candidates: 0 },
+        Explorer { footing, heading: Vec2::NEG_Y },
         Transform::from_translation(footing.position),
         Visibility::default(),
         children![
@@ -99,6 +107,7 @@ fn jump(
         [
             (KeyCode::Digit1, Landmark::LowerPlaza),
             (KeyCode::Digit2, Landmark::WestDock),
+            (KeyCode::Digit3, Landmark::UpperNave),
             (KeyCode::Digit4, Landmark::EastDock),
         ]
         .into_iter()
@@ -115,15 +124,18 @@ fn advance(
     intent: Res<Intent>,
     world: Res<LogicalWorld>,
     mut explorer: Single<&mut Explorer>,
+    mut costs: ResMut<Costs>,
 ) {
     if intent.direction == Vec2::ZERO {
         return;
     }
+    let start = Instant::now();
     let speed = if intent.slow { SLOW_SPEED } else { SPEED };
     let step = intent.direction * speed * time.delta_secs().min(LONGEST_FRAME);
     let walked = walk(&world.0.map, world.0.structure.solids(), &BODY, explorer.footing, step);
     explorer.footing = walked.footing;
-    explorer.candidates = walked.candidates;
+    costs.candidates = walked.candidates;
+    costs.movement = start.elapsed();
     explorer.heading = intent.direction;
 }
 

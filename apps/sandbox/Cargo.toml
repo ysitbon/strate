@@ -10,3 +10,7 @@ publish.workspace = true
 bevy.workspace = true
 district-demo.workspace = true
 strate-core.workspace = true
+
+# System parameters are data access declarations, not a call signature.
+[lints.clippy]
+too_many_arguments = "allow"
