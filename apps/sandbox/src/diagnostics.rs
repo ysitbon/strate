@@ -10,6 +10,7 @@ use crate::dissolve::Paint;
 use crate::edits::Notice;
 use crate::explorer::Explorer;
 use crate::occlusion::{Hidden, Masking, OcclusionSettings, Sight};
+use crate::reveal::Reveal;
 use crate::schedule::Phase;
 use crate::veil::Candidates;
 
@@ -47,7 +48,7 @@ fn refresh(
     sight: Res<Sight>,
     notice: Res<Notice>,
     explorer: Single<&Explorer>,
-    candidates: Res<Candidates>,
+    (candidates, reveal): (Res<Candidates>, Res<Reveal>),
     hidden: Query<(), With<Hidden>>,
     mut readout: Single<&mut Text, With<Readout>>,
 ) {
@@ -60,9 +61,18 @@ fn refresh(
         Masking::Off => "off".into(),
         Masking::Legacy => format!("legacy ({} hidden)", hidden.iter().count()),
         Masking::Dissolve => format!("dissolve ({} candidates)", candidates.0),
+        Masking::Hybrid => {
+            format!(
+                "hybrid ({} parts give way, {} candidates)",
+                reveal.verdicts().len(),
+                candidates.0
+            )
+        }
     };
+    let space = reveal.occupied().and_then(|id| world.0.spaces.get(id));
+    let space = space.map_or(String::new(), |s| format!("   in {}", s.name));
     let mut next = format!(
-        "{:+.1} m   {name}\nview: {camera}   occlusion: {hiding}   colors: {:?}\nfoundry: {:?}",
+        "{:+.1} m   {name}{space}\nview: {camera}   occlusion: {hiding}   colors: {:?}\nfoundry: {:?}",
         explorer.footing.position.y,
         *display,
         world.0.stage(),

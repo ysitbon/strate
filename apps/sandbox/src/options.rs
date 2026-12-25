@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use crate::occlusion::Masking;
 
-const USAGE: &str = "usage: strate-sandbox [--occlusion off|legacy|dissolve] [--size WIDTHxHEIGHT] \
+const USAGE: &str = "usage: strate-sandbox [--occlusion off|legacy|dissolve|hybrid] [--size WIDTHxHEIGHT] \
                      [--capture DIR | --record DIR | --bench | --bench-walk]";
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -33,7 +33,7 @@ pub struct Options {
 
 impl Options {
     pub fn parse(mut args: impl Iterator<Item = String>) -> Result<Self, String> {
-        let mut options = Self { run: Run::Play, masking: Masking::Dissolve, size: None };
+        let mut options = Self { run: Run::Play, masking: Masking::Hybrid, size: None };
         while let Some(argument) = args.next() {
             let run = match argument.as_str() {
                 "--occlusion" => {
@@ -41,6 +41,7 @@ impl Options {
                         Some("off") => Masking::Off,
                         Some("legacy") => Masking::Legacy,
                         Some("dissolve") => Masking::Dissolve,
+                        Some("hybrid") => Masking::Hybrid,
                         _ => return Err(format!("--occlusion needs a mode\n{USAGE}")),
                     };
                     continue;
@@ -81,8 +82,8 @@ mod tests {
     fn arguments_are_checked() {
         let parse = |line: &str| Options::parse(line.split_whitespace().map(String::from));
         let options = |run, masking| Ok(Options { run, masking, size: None });
-        assert_eq!(parse(""), options(Run::Play, Masking::Dissolve));
-        assert_eq!(parse("--capture out"), options(Run::Capture("out".into()), Masking::Dissolve));
+        assert_eq!(parse(""), options(Run::Play, Masking::Hybrid));
+        assert_eq!(parse("--capture out"), options(Run::Capture("out".into()), Masking::Hybrid));
         assert_eq!(
             parse("--bench --occlusion legacy"),
             options(Run::Bench { short: false }, Masking::Legacy)

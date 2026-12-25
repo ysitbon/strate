@@ -5,6 +5,8 @@ use bevy::prelude::*;
 use crate::camera::{Framing, Lens};
 use crate::dissolve::DissolveSettings;
 use crate::region::RegionSettings;
+use crate::reveal::RevealSettings;
+use crate::verdict::VerdictSettings;
 
 /// Seconds a key is held before it repeats, then between two repeats.
 const HOLD: f32 = 0.35;
@@ -15,6 +17,8 @@ const REPEAT: f32 = 0.07;
 struct Dials {
     shape: DissolveSettings,
     region: RegionSettings,
+    reveal: RevealSettings,
+    rules: VerdictSettings,
     lens: Lens,
 }
 
@@ -36,15 +40,22 @@ const fn dial(
     Dial { label, unit, step, range, value }
 }
 
-const DIALS: [Dial; 11] = [
+const DIALS: [Dial; 18] = [
     dial("inner radius", "m", 0.1, [0.3, 6.0], |d| &mut d.shape.inner_radius),
     dial("outer radius", "m", 0.1, [0.4, 10.0], |d| &mut d.shape.outer_radius),
     dial("anticipation", "m", 0.25, [0.0, 10.0], |d| &mut d.region.anticipation),
-    dial("fade out", "s", 0.02, [0.0, 1.0], |d| &mut d.region.fade_out),
-    dial("fade in", "s", 0.02, [0.0, 1.5], |d| &mut d.region.fade_in),
-    dial("return delay", "s", 0.05, [0.0, 1.0], |d| &mut d.region.return_delay),
+    dial("fade out", "s", 0.02, [0.0, 1.0], |d| &mut d.region.timing.fade_out),
+    dial("fade in", "s", 0.02, [0.0, 1.5], |d| &mut d.region.timing.fade_in),
+    dial("return delay", "s", 0.05, [0.0, 1.0], |d| &mut d.region.timing.return_delay),
     dial("noise intensity", "", 0.05, [0.0, 1.0], |d| &mut d.shape.noise_intensity),
     dial("noise scale", "px", 1.0, [1.0, 8.0], |d| &mut d.shape.noise_scale),
+    dial("cut height", "m", 0.1, [0.0, 3.0], |d| &mut d.rules.cut_height),
+    dial("obstruction", "", 0.01, [0.01, 1.0], |d| &mut d.rules.obstruction),
+    dial("ground reach", "m", 0.5, [3.0, 16.0], |d| &mut d.reveal.reach),
+    dial("doorway reach", "m", 0.25, [0.0, 10.0], |d| &mut d.reveal.approach),
+    dial("mass fade out", "s", 0.05, [0.0, 2.0], |d| &mut d.reveal.timing.fade_out),
+    dial("mass fade in", "s", 0.05, [0.0, 2.0], |d| &mut d.reveal.timing.fade_in),
+    dial("mass delay", "s", 0.05, [0.0, 2.0], |d| &mut d.reveal.timing.return_delay),
     dial("camera distance", "m", 0.5, [15.0, 60.0], |d| &mut d.lens.distance),
     dial("camera pitch", "deg", 1.0, [20.0, 75.0], |d| &mut d.lens.pitch),
     dial("field of view", "deg", 1.0, [15.0, 60.0], |d| &mut d.lens.field_of_view),
@@ -108,9 +119,17 @@ fn adjust(
     mut panel: ResMut<Panel>,
     mut shape: ResMut<DissolveSettings>,
     mut region: ResMut<RegionSettings>,
+    mut reveal: ResMut<RevealSettings>,
+    mut rules: ResMut<VerdictSettings>,
     mut framing: ResMut<Framing>,
 ) {
-    let before = Dials { shape: *shape, region: *region, lens: framing.lens() };
+    let before = Dials {
+        shape: *shape,
+        region: *region,
+        reveal: *reveal,
+        rules: *rules,
+        lens: framing.lens(),
+    };
     if keys.just_pressed(KeyCode::KeyT) {
         panel.open = !panel.open;
         if !panel.open {
@@ -150,6 +169,8 @@ fn adjust(
     }
     shape.set_if_neq(next.shape);
     region.set_if_neq(next.region);
+    reveal.set_if_neq(next.reveal);
+    rules.set_if_neq(next.rules);
     if next.lens != before.lens {
         *framing = Framing::Custom(next.lens);
     }
@@ -159,6 +180,8 @@ fn refresh(
     panel: Res<Panel>,
     shape: Res<DissolveSettings>,
     region: Res<RegionSettings>,
+    reveal: Res<RevealSettings>,
+    rules: Res<VerdictSettings>,
     framing: Res<Framing>,
     board: Single<(&mut Text, &mut Visibility), With<Board>>,
 ) {
@@ -167,7 +190,13 @@ fn refresh(
     if !panel.open {
         return;
     }
-    let dials = Dials { shape: *shape, region: *region, lens: framing.lens() };
+    let dials = Dials {
+        shape: *shape,
+        region: *region,
+        reveal: *reveal,
+        rules: *rules,
+        lens: framing.lens(),
+    };
     let mut next = format!("camera: {}\n", framing.name());
     for (i, dial) in DIALS.iter().enumerate() {
         let mark = if i == panel.selected { '>' } else { ' ' };

@@ -136,6 +136,17 @@ impl ConvexPolygon {
         edges.fold(f32::MAX, f32::min)
     }
 
+    /// Distance between two polygons. Zero when they overlap.
+    #[must_use]
+    pub fn gap(&self, other: &Self) -> f32 {
+        if self.intersection(other).is_some() {
+            return 0.0;
+        }
+        let from =
+            |a: &Self, b: &Self| a.points.iter().map(|p| b.distance(*p)).fold(f32::MAX, f32::min);
+        from(self, other).min(from(other, self))
+    }
+
     /// Keeps the side where `normal · p >= offset`.
     #[must_use]
     pub fn clip(&self, normal: Vec2, offset: f32) -> Option<Self> {

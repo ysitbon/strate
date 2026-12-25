@@ -1,8 +1,9 @@
-//! Keeps the figure in sight, by one of two techniques.
+//! Keeps the figure and its surroundings in sight, by one of three techniques.
 //!
-//! The first one, from P1, hides whole sections that meet a line of sight. It stays available
-//! for comparison. The second one opens them locally, see `veil` and `dissolve`. Only the view
-//! changes. Floors, collisions, and routes are untouched.
+//! The first one, from P1, hides whole sections that meet a line of sight. The second one
+//! opens them locally, see `veil` and `dissolve`. The third one also removes or cuts whole
+//! masses, see `verdict` and `reveal`. The older ones stay available for comparison. Only the
+//! view changes. Floors, collisions, and routes are untouched.
 
 use std::time::Instant;
 
@@ -56,6 +57,24 @@ pub enum Masking {
     Legacy,
     /// The shader opens a region around the body and the way ahead.
     Dissolve,
+    /// Masses that hide the surroundings are removed or cut, then the shader opens the rest.
+    Hybrid,
+}
+
+impl Masking {
+    /// Whether the shader opens what stands right in front of the figure.
+    pub fn opens_locally(self) -> bool {
+        matches!(self, Self::Dissolve | Self::Hybrid)
+    }
+
+    /// Order of the comparison key.
+    fn next(self) -> Self {
+        match self {
+            Self::Hybrid => Self::Dissolve,
+            Self::Dissolve => Self::Legacy,
+            Self::Legacy | Self::Off => Self::Hybrid,
+        }
+    }
 }
 
 #[derive(Resource)]
@@ -69,7 +88,7 @@ impl OcclusionSettings {
     /// `Off` keeps the new technique ready for the first toggle.
     pub fn starting_with(masking: Masking) -> Self {
         match masking {
-            Masking::Off => Self { enabled: false, technique: Masking::Dissolve },
+            Masking::Off => Self { enabled: false, technique: Masking::Hybrid },
             technique => Self { enabled: true, technique },
         }
     }
@@ -93,7 +112,7 @@ pub struct Sight {
 struct Marker;
 
 pub fn plugin(app: &mut App) {
-    app.insert_resource(OcclusionSettings::starting_with(Masking::Dissolve))
+    app.insert_resource(OcclusionSettings::starting_with(Masking::Hybrid))
         .init_resource::<Sight>()
         .add_systems(Startup, spawn_marker)
         .add_systems(Update, toggle)
@@ -102,7 +121,7 @@ pub fn plugin(app: &mut App) {
             hide_occluders
                 .run_if(|settings: Res<OcclusionSettings>| {
                     // One last pass after a switch restores what is still hidden.
-                    settings.masking() != Masking::Dissolve || settings.is_changed()
+                    !settings.masking().opens_locally() || settings.is_changed()
                 })
                 .before(record_defect)
                 .in_set(Phase::Occlude),
@@ -115,10 +134,7 @@ fn toggle(keys: Res<ButtonInput<KeyCode>>, mut settings: ResMut<OcclusionSetting
         settings.enabled = !settings.enabled;
     }
     if keys.just_pressed(KeyCode::F9) {
-        settings.technique = match settings.technique {
-            Masking::Dissolve => Masking::Legacy,
-            _ => Masking::Dissolve,
-        };
+        settings.technique = settings.technique.next();
     }
 }
 

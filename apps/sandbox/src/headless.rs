@@ -22,10 +22,11 @@ use crate::occlusion::{
 use crate::preview::look_ahead;
 use crate::projection::{Projection as Shown, Section};
 use crate::region::{Lobe, Region, RegionSettings, served};
-use crate::veil::Veil;
+use crate::reveal::{Reveal, Shown as Row, Slot};
+use crate::veil::{SLOT_SHIFT, Veil};
 use crate::{
     LogicalWorld, camera, cutaway, display, dissolve, edits, explorer, gates, measure, occlusion,
-    projection, region, schedule, veil,
+    projection, region, reveal, schedule, veil,
 };
 
 fn app() -> App {
@@ -64,6 +65,7 @@ fn app_with(masking: Masking) -> App {
             occlusion::plugin,
             dissolve::plugin,
             veil::plugin,
+            reveal::plugin,
         ))
         .insert_resource(OcclusionSettings::starting_with(masking));
     app.update();
@@ -378,6 +380,9 @@ fn flaw_of_active_floor(app: &mut App) -> Option<String> {
         if tag.value & 0xff != 0 {
             return Some("open to the shader".into());
         }
+        if tag.value >> SLOT_SHIFT != 0 {
+            return Some("part of a mass that gives way".into());
+        }
         if !layers.cloned().unwrap_or_default().intersects(&RenderLayers::default()) {
             return Some("out of the camera layer".into());
         }
@@ -405,8 +410,8 @@ fn conceal(app: &mut App, surface: strate_core::id::SurfaceId) {
     for entity in floor {
         let masking = app.world().resource::<OcclusionSettings>().masking();
         let mut entity = app.world_mut().entity_mut(entity);
-        if masking == Masking::Dissolve {
-            entity.insert((Veil::OPEN, MeshTag::new(0xffff)));
+        if masking.opens_locally() {
+            entity.insert((Veil::OPEN, Slot(1), MeshTag::new(1 << SLOT_SHIFT | 0xffff)));
         } else {
             entity.insert((Hidden::gone(), SHADOW_ONLY));
         }
@@ -454,7 +459,7 @@ fn a_returning_deck_is_whole_on_the_first_frame_it_is_stood_on() {
 
 #[test]
 fn a_jump_onto_a_hidden_floor_shows_it_at_once() {
-    for masking in [Masking::Legacy, Masking::Dissolve] {
+    for masking in [Masking::Legacy, Masking::Dissolve, Masking::Hybrid] {
         let mut app = app_with(masking);
         // The East Dock covers the end of the lane that passes behind it.
         place(&mut app, "lane/back-stairs", 21.0, -33.0);
@@ -469,7 +474,7 @@ fn a_jump_onto_a_hidden_floor_shows_it_at_once() {
 
 #[test]
 fn a_stage_change_that_moves_the_figure_shows_its_new_floor_at_once() {
-    for masking in [Masking::Legacy, Masking::Dissolve] {
+    for masking in [Masking::Legacy, Masking::Dissolve, Masking::Hybrid] {
         let mut app = app_with(masking);
         hold(&mut app, KeyCode::Digit8, 1);
         place(&mut app, "foundry/loading-bay", -31.0, -2.0);
@@ -484,7 +489,7 @@ fn a_stage_change_that_moves_the_figure_shows_its_new_floor_at_once() {
 
 #[test]
 fn a_rebuilt_projection_draws_the_active_floor_on_its_first_frame() {
-    for masking in [Masking::Legacy, Masking::Dissolve] {
+    for masking in [Masking::Legacy, Masking::Dissolve, Masking::Hybrid] {
         let mut app = app_with(masking);
         place(&mut app, "great-bridge", 3.0, -3.0);
         let sections: Vec<Entity> = {
@@ -503,7 +508,7 @@ fn a_rebuilt_projection_draws_the_active_floor_on_its_first_frame() {
 /// Every portal of the district, both ways, with the far side hidden beforehand.
 #[test]
 fn walking_through_any_portal_shows_the_next_floor_at_once() {
-    for masking in [Masking::Legacy, Masking::Dissolve] {
+    for masking in [Masking::Legacy, Masking::Dissolve, Masking::Hybrid] {
         let mut app = app_with(masking);
         let crossings: Vec<_> = {
             let map = &app.world().resource::<LogicalWorld>().0.map;
@@ -740,7 +745,7 @@ fn assert_sections_are_ready_before_a_walk_reaches_them(rate: f32, easing: Regio
     for frame in 0..(2.5 * rate) as u32 {
         app.update();
         // The route turns at the start. It opens together with its sections.
-        if frame as f32 > (0.3 + easing.fade_out) * rate {
+        if frame as f32 > (0.3 + easing.timing.fade_out) * rate {
             assert_eq!(unready_sections(&mut app), Vec::<String>::new(), "{rate} Hz, {frame}");
         }
     }
@@ -754,7 +759,8 @@ fn sections_are_ready_before_a_walk_reaches_them_at_30_hz() {
 /// The tuning panel allows much slower transitions than the default.
 #[test]
 fn sections_are_ready_before_a_walk_reaches_them_with_a_slow_fade() {
-    let slow = RegionSettings { fade_out: 0.8, ..default() };
+    let mut slow = RegionSettings::default();
+    slow.timing.fade_out = 0.8;
     assert_sections_are_ready_before_a_walk_reaches_them(30.0, slow);
 }
 
@@ -876,6 +882,7 @@ fn masking_never_changes_the_walk() {
     let reference = walk(Masking::Off);
     assert_eq!(walk(Masking::Legacy), reference);
     assert_eq!(walk(Masking::Dissolve), reference);
+    assert_eq!(walk(Masking::Hybrid), reference);
 }
 
 #[test]
@@ -899,6 +906,10 @@ fn switching_techniques_leaves_nothing_behind() {
     hold(&mut app, KeyCode::F4, 1);
     hold(&mut app, KeyCode::F9, 1);
     settle(&mut app);
+    assert!(rows(&app) > 0, "whole masses give way");
+    hold(&mut app, KeyCode::F9, 1);
+    settle(&mut app);
+    assert_eq!((rows(&app), slotted(&mut app).len()), (0, 0));
     assert_eq!(marks(&mut app), (true, false), "back to the shader");
     // The inspection view shows whole buildings, then the figure is in sight again at once.
     hold(&mut app, KeyCode::F2, 1);
@@ -906,4 +917,143 @@ fn switching_techniques_leaves_nothing_behind() {
     app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::F1);
     app.update();
     assert_eq!(unready_sections(&mut app), Vec::<String>::new());
+}
+
+fn rows(app: &App) -> usize {
+    app.world().resource::<Reveal>().shown().count()
+}
+
+/// Names of the parts that read a row of the table, with that row.
+fn slotted(app: &mut App) -> Vec<(String, u16)> {
+    let mut query = app.world_mut().query::<(&Section, &Slot)>();
+    let structure = &app.world().resource::<LogicalWorld>().0.structure;
+    let used = query.iter(app.world()).filter(|(_, slot)| slot.0 != 0);
+    used.map(|(s, slot)| (structure.part(s.part).unwrap().name.clone(), slot.0)).collect()
+}
+
+fn row_of(app: &mut App, name: &str) -> Option<Row> {
+    let slot = slotted(app).into_iter().find(|(part, _)| part == name)?.1;
+    app.world().resource::<Reveal>().shown().find(|row| row.slot == slot)
+}
+
+#[test]
+fn entering_a_room_opens_it_and_leaving_closes_it() {
+    let mut app = app_with(Masking::Hybrid);
+    place(&mut app, "lower-plaza", 14.0, 24.0);
+    let roof = "toll-house/hall/ceiling/1/1";
+    assert!(row_of(&mut app, roof).is_none(), "seen from the far side of the plaza");
+    place(&mut app, "house/hall", 35.0, 18.0);
+    assert_eq!(row_of(&mut app, roof).map(|r| r.removal), Some(1.0), "a cut settles at once");
+    // The near wall stops at the cut height above the floor of the hall.
+    let wall = row_of(&mut app, "toll-house/hall/wall/east").unwrap();
+    assert_eq!((wall.removal, wall.plane), (0.0, Vec3::new(0.0, 0.0, 0.8)));
+    place(&mut app, "lower-plaza", 14.0, 24.0);
+    assert!(row_of(&mut app, roof).is_none());
+}
+
+#[test]
+fn walls_beside_a_stair_are_cut_along_its_slope() {
+    let mut app = app_with(Masking::Hybrid);
+    place(&mut app, "house/lower-stairs", 39.0, 6.0);
+    let world = &app.world().resource::<LogicalWorld>().0;
+    let flight = world.map.surface_named("house/lower-stairs").unwrap();
+    let (slope, origin) = (flight.gradient(), flight.height_at(Vec2::ZERO) + 0.8);
+    assert!(slope.length() > 0.1, "a real slope");
+    let expected = slope.extend(origin);
+    let planes: Vec<Vec3> = app.world().resource::<Reveal>().shown().map(|row| row.plane).collect();
+    assert!(planes.iter().any(|p| p.distance(expected) < 1e-3), "{expected} in {planes:?}");
+}
+
+#[test]
+fn details_give_way_with_their_mass() {
+    let mut app = app_with(Masking::Hybrid);
+    place(&mut app, "house/hall", 35.0, 18.0);
+    let slots = slotted(&mut app);
+    let slot = |name: &str| slots.iter().find(|(n, _)| n == name).map(|(_, slot)| *slot);
+    let mass = slot("toll-house/lodging");
+    assert!(mass.is_some());
+    for i in 0..=6 {
+        assert_eq!(slot(&format!("toll-house/lodging/skin/east/pilaster/{i}")), mass);
+    }
+    // These run along the storey below, which is only cut.
+    assert!(slot("toll-house/lodging/base/skin/east/pilaster/3").is_some());
+}
+
+#[test]
+fn a_rebuilt_projection_keeps_giving_way() {
+    let mut app = app_with(Masking::Hybrid);
+    place(&mut app, "upper-nave", -21.0, -21.0);
+    let before = slotted(&mut app);
+    app.world_mut().resource_mut::<LogicalWorld>().set_changed();
+    app.update();
+    assert_eq!(slotted(&mut app), before);
+    for (key, name) in [(KeyCode::Digit8, "second"), (KeyCode::Digit9, "third")] {
+        hold(&mut app, key, 1);
+        let reveal = app.world().resource::<Reveal>();
+        let used: Vec<u16> = reveal.shown().map(|r| r.slot).collect();
+        assert_eq!(reveal.overflow, 0);
+        assert!(!used.is_empty(), "{name}");
+        assert!(slotted(&mut app).iter().all(|(_, slot)| used.contains(slot)), "{name}");
+        assert_eq!(flaw_of_active_floor(&mut app), None);
+    }
+}
+
+#[test]
+fn turning_back_reverses_a_transition_where_it_stands() {
+    let mut app = app_with(Masking::Hybrid);
+    let roof = "toll-house/lobby/ceiling/1/0";
+    place(&mut app, "house/hall", 36.0, 18.0);
+    let mut last = 0.0;
+    let mut course = Vec::new();
+    // Toward the lobby, back before its ceiling is gone, then a while at rest.
+    for (direction, frames) in
+        [(Vec2::NEG_Y, 30), (Vec2::Y, 30), (Vec2::NEG_Y, 10), (Vec2::Y, 40), (Vec2::ZERO, 80)]
+    {
+        for _ in 0..frames {
+            walk_toward(&mut app, direction, 1);
+            let removal = row_of(&mut app, roof).map_or(0.0, |row| row.removal);
+            assert!((removal - last).abs() < 0.12, "jumps from {last} to {removal}");
+            last = removal;
+            course.push(removal);
+        }
+    }
+    assert!(course.iter().any(|r| *r > 0.3), "it did start");
+    assert_eq!(last, 0.0, "whole again");
+}
+
+#[test]
+fn nothing_changes_while_standing_still() {
+    let mut app = app_with(Masking::Hybrid);
+    for (surface, x, z) in [
+        ("upper-nave", -21.0, -21.0),
+        ("gallery", 27.0, 0.0),
+        ("house/courtyard", 35.5, -5.5),
+        ("lane/undercroft", 12.0, -20.0),
+        ("lane/pump-room", 7.5, -10.0),
+        ("street/terrace", 22.0, 0.5),
+    ] {
+        place(&mut app, surface, x, z);
+        (0..60).for_each(|_| app.update());
+        let state = |app: &mut App| {
+            let rows: Vec<Row> = app.world().resource::<Reveal>().shown().collect();
+            (slotted(app), rows)
+        };
+        let before = state(&mut app);
+        (0..120).for_each(|_| app.update());
+        assert_eq!(state(&mut app), before, "{surface}");
+    }
+}
+
+#[test]
+fn the_table_has_room_for_every_place() {
+    let mut app = app_with(Masking::Hybrid);
+    let district = app.world().resource::<LogicalWorld>().0.clone();
+    let mut most = 0;
+    for surface in district.map.surfaces() {
+        let at = surface.boundary.center();
+        place(&mut app, &surface.name.clone(), at.x, at.y);
+        assert_eq!(app.world().resource::<Reveal>().overflow, 0, "{}", surface.name);
+        most = most.max(rows(&app));
+    }
+    assert!((20..reveal::SLOTS / 2).contains(&most), "room to spare: {most}");
 }

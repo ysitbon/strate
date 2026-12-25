@@ -15,9 +15,10 @@ use crate::dissolve::DissolveSettings;
 use crate::explorer::{Explorer, SPEED};
 use crate::ground::Ground;
 use crate::measure::Costs;
-use crate::occlusion::{Bulk, Masking, OcclusionSettings, Sight, bulk, sight_targets};
+use crate::occlusion::{Bulk, OcclusionSettings, Sight, bulk, sight_targets};
 use crate::projection::Section;
 use crate::region::{Ease, Region, RegionSettings};
+use crate::reveal::Slot;
 use crate::schedule::Phase;
 
 /// Room to spare beyond the distance walked while a section eases in, in meters.
@@ -25,6 +26,7 @@ const EARLY: f32 = 0.25;
 // Flags of the tag, shared with the shader.
 pub const PROTECTED: u32 = 1 << 16;
 pub const BODY_ONLY: u32 = 1 << 17;
+pub const SLOT_SHIFT: u32 = 18;
 
 /// How far a section has been handed over to the shader.
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
@@ -48,14 +50,21 @@ impl Veil {
         self.tight.weight()
     }
 
-    /// Layout shared with the shader: strength, tightness, then flags.
-    fn tag(self, protected: bool, bulk: Bulk) -> u32 {
+    /// Layout shared with the shader: strength, tightness, flags, then the row of the mass.
+    ///
+    /// This is the only place where the decisions about a section meet. A protected floor
+    /// ignores both the local opening and the mass it belongs to.
+    fn tag(self, slot: Slot, protected: bool, bulk: Bulk) -> u32 {
+        if protected {
+            return PROTECTED;
+        }
         let byte = |ease: Ease| (ease.weight() * 255.0).round() as u32;
         let strength = byte(self.strength);
         let flag = |on: bool, bit: u32| if on { bit } else { 0 };
         // An idle section keeps an empty tag, so nothing is sent to the renderer.
         let body_only = strength > 0 && bulk == Bulk::Slender;
-        strength | byte(self.tight) << 8 | flag(protected, PROTECTED) | flag(body_only, BODY_ONLY)
+        let row = u32::from(slot.0) << SLOT_SHIFT;
+        strength | byte(self.tight) << 8 | flag(body_only, BODY_ONLY) | row
     }
 }
 
@@ -67,7 +76,7 @@ pub fn plugin(app: &mut App) {
     app.init_resource::<Candidates>().add_systems(
         Update,
         veil.run_if(|settings: Res<OcclusionSettings>| {
-            settings.masking() == Masking::Dissolve || settings.is_changed()
+            settings.masking().opens_locally() || settings.is_changed()
         })
         .in_set(Phase::Occlude),
     );
@@ -86,15 +95,15 @@ fn veil(
     mut sight: ResMut<Sight>,
     mut candidates: ResMut<Candidates>,
     mut costs: ResMut<Costs>,
-    mut sections: Query<(&Section, &mut Veil, &mut MeshTag)>,
+    mut sections: Query<(&Section, &Slot, &mut Veil, &mut MeshTag)>,
 ) {
     let start = Instant::now();
-    let active = *mode == ViewMode::Player && masking.masking() == Masking::Dissolve;
+    let active = *mode == ViewMode::Player && masking.masking().opens_locally();
     if !active {
         if !mode.is_changed() && !masking.is_changed() {
             return;
         }
-        for (_, mut veil, mut tag) in &mut sections {
+        for (_, _, mut veil, mut tag) in &mut sections {
             veil.set_if_neq(Veil::default());
             tag.set_if_neq(MeshTag::default());
         }
@@ -106,7 +115,7 @@ fn veil(
     }
     let eye = camera.translation;
     let [_, outer] = shape.radii();
-    let scope = region.scope(eye, outer + SPEED * easing.fade_out + EARLY);
+    let scope = region.scope(eye, outer + SPEED * easing.timing.fade_out + EARLY);
     let ground = Ground::under(&world.0.map, explorer.footing);
     let targets = sight_targets(&explorer);
     let seconds = time.delta_secs();
@@ -114,16 +123,23 @@ fn veil(
     let cut = region.is_cut() || mode.is_changed();
     let mut covered = [false; 3];
     let mut count = 0;
-    for (section, mut veil, mut tag) in &mut sections {
+    for (section, slot, mut veil, mut tag) in &mut sections {
         let protected = ground.holds(section);
         let near = scope.may_meet(section.bounds.center, section.bounds.half.length());
-        if !near && !protected && *veil == Veil::default() && tag.value == 0 {
+        let idle = *veil == Veil::default() && *slot == Slot::default() && tag.value == 0;
+        if !near && !protected && idle {
             continue;
         }
         let bulk = bulk(section);
-        let open = near && !protected && bulk != Bulk::Thin && scope.reaches(&section.bounds, bulk);
+        // A mass that gives way has nothing left to open. A cut one would show its hollow box.
+        let whole = *slot == Slot::default();
+        let open = near
+            && whole
+            && !protected
+            && bulk != Bulk::Thin
+            && scope.reaches(&section.bounds, bulk);
         // The body is wider than any thin part, which cannot hide it.
-        if near && !open && bulk != Bulk::Thin {
+        if near && !open && bulk != Bulk::Thin && whole {
             for (covered, target) in covered.iter_mut().zip(targets) {
                 *covered |= section.bounds.meets_segment(target, eye, 0.0);
             }
@@ -142,15 +158,15 @@ fn veil(
                 // Nothing shows yet, so there is nothing to ease from.
                 next.tight = if tight { Ease::OPEN } else { Ease::default() };
             }
-            next.strength.advance(open, &easing, seconds);
-            next.tight.advance(tight, &easing, seconds);
+            next.strength.advance(open, &easing.timing, seconds);
+            next.tight.advance(tight, &easing.timing, seconds);
             if next.strength.is_closed() {
                 next = Veil::default();
             }
         }
         count += usize::from(!next.strength.is_closed());
         veil.set_if_neq(next);
-        tag.set_if_neq(MeshTag::new(next.tag(protected, bulk)));
+        tag.set_if_neq(MeshTag::new(next.tag(*slot, protected, bulk)));
     }
     let lost = covered == [true; 3];
     if sight.lost != lost {

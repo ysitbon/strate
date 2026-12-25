@@ -13,6 +13,10 @@ pub struct Costs {
     /// Looking ahead and updating the region to keep in view.
     pub preview: Duration,
     pub occlusion: Duration,
+    /// Judging the masses in front of the camera and moving them.
+    pub verdicts: Duration,
+    /// Rebuilding what the verdicts know about the structure.
+    pub index: Duration,
     /// Logical parts whose entities were rebuilt.
     pub rebuilt: u32,
     /// Barriers and solids examined by the movement step.

@@ -17,6 +17,7 @@ use crate::display::Opacity;
 use crate::dissolve::SectionMaterial;
 use crate::measure::Costs;
 use crate::meshes::{floor_sections, solid_sections};
+use crate::reveal::Slot;
 use crate::schedule::Phase;
 use crate::veil::Veil;
 
@@ -38,6 +39,13 @@ pub struct Section {
 pub struct Projection {
     shown: HashMap<PartId, (Part, Vec<Entity>)>,
     cube: Handle<Mesh>,
+}
+
+impl Projection {
+    /// Entities that show a part. Empty when it is not drawn.
+    pub fn entities(&self, part: PartId) -> &[Entity] {
+        self.shown.get(&part).map_or(&[], |(_, entities)| entities)
+    }
 }
 
 pub fn plugin(app: &mut App) {
@@ -80,7 +88,7 @@ pub fn reconcile(
                     Mesh3d(mesh),
                     Opacity::FULL,
                     Visibility::Inherited,
-                    Veil::default(),
+                    (Veil::default(), Slot::default()),
                     MeshTag::default(),
                     MeshMaterial3d::<SectionMaterial>::default(),
                     transform,

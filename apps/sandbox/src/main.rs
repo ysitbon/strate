@@ -10,6 +10,7 @@ mod dissolve;
 mod draws;
 mod edits;
 mod explorer;
+mod focus;
 mod gates;
 mod ground;
 #[cfg(test)]
@@ -25,10 +26,12 @@ mod preview;
 mod projection;
 mod record;
 mod region;
+mod reveal;
 mod route;
 mod schedule;
 mod tuning;
 mod veil;
+mod verdict;
 
 use std::time::Instant;
 
@@ -76,13 +79,14 @@ fn main() -> AppExit {
     }))
     .insert_resource(LogicalWorld(district))
     .add_plugins((schedule::plugin, measure::plugin, lighting::plugin, display::plugin))
-    .add_plugins((dissolve::render_plugin, dissolve::plugin, veil::plugin))
+    .add_plugins((dissolve::render_plugin, dissolve::plugin, veil::plugin, reveal::plugin))
     .add_plugins((edits::plugin, explorer::plugin, camera::plugin, occlusion::plugin))
     .add_plugins((projection::plugin, gates::plugin, cutaway::plugin, region::plugin))
     .add_plugins((
         diagnostics::plugin,
         overlays::plugin,
         region::overlay_plugin,
+        reveal::overlay_plugin,
         tuning::plugin,
     ));
     app.insert_resource(OcclusionSettings::starting_with(options.masking));

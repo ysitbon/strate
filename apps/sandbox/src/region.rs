@@ -43,17 +43,26 @@ const CHOICE: f32 = 0.5;
 pub struct RegionSettings {
     /// Extra reach along the way ahead, in meters.
     pub anticipation: f32,
-    /// Seconds for an opening to appear.
+    pub timing: Timing,
+}
+
+/// Pace of a transition, in seconds.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Timing {
+    /// Time to give way.
     pub fade_out: f32,
-    /// Seconds for an opening to close.
+    /// Time to come back.
     pub fade_in: f32,
-    /// Seconds before an opening starts to close.
+    /// Wait before coming back.
     pub return_delay: f32,
 }
 
 impl Default for RegionSettings {
     fn default() -> Self {
-        Self { anticipation: 4.5, fade_out: 0.22, fade_in: 0.38, return_delay: 0.15 }
+        Self {
+            anticipation: 4.5,
+            timing: Timing { fade_out: 0.22, fade_in: 0.38, return_delay: 0.15 },
+        }
     }
 }
 
@@ -80,16 +89,16 @@ pub struct Ease {
 impl Ease {
     pub const OPEN: Self = Self { value: 1.0, idle: 0.0 };
 
-    pub fn advance(&mut self, wanted: bool, settings: &RegionSettings, seconds: f32) {
+    pub fn advance(&mut self, wanted: bool, timing: &Timing, seconds: f32) {
         if wanted {
             self.idle = 0.0;
-            self.value = (self.value + seconds / settings.fade_out.max(1e-3)).min(1.0);
+            self.value = (self.value + seconds / timing.fade_out.max(1e-3)).min(1.0);
         } else {
             // Only the time past the delay closes the opening, whatever the frame rate.
             let before = self.idle;
             self.idle += seconds;
-            let late = self.idle - before.max(settings.return_delay);
-            self.value = (self.value - late.max(0.0) / settings.fade_in.max(1e-3)).max(0.0);
+            let late = self.idle - before.max(timing.return_delay);
+            self.value = (self.value - late.max(0.0) / timing.fade_in.max(1e-3)).max(0.0);
         }
     }
 
@@ -146,7 +155,7 @@ impl Region {
             self.stretch.value = if moving { 1.0 } else { 0.0 };
             return;
         }
-        self.stretch.advance(moving, settings, seconds * 0.5);
+        self.stretch.advance(moving, &settings.timing, seconds * 0.5);
         self.follow_route(&preview.path, moved, settings, seconds);
         self.follow_choices(&preview.thresholds, settings, seconds);
     }
@@ -186,7 +195,7 @@ impl Region {
         });
         let blend = 1.0 - (-seconds / SETTLE).exp();
         for (i, trail) in self.trails.iter_mut().enumerate() {
-            trail.ease.advance(i == self.current, settings, seconds);
+            trail.ease.advance(i == self.current, &settings.timing, seconds);
             if i == self.current {
                 trail.path.spacing = path.spacing;
                 for (node, target) in trail.path.nodes.iter_mut().zip(path.nodes) {
@@ -204,13 +213,13 @@ impl Region {
     ) {
         let wanted = &thresholds[..thresholds.len().min(CHOICES)];
         for (id, _, ease) in &mut self.choices {
-            ease.advance(wanted.iter().any(|(w, _)| w == id), settings, seconds);
+            ease.advance(wanted.iter().any(|(w, _)| w == id), &settings.timing, seconds);
         }
         self.choices.retain(|(_, _, ease)| ease.value > 0.0);
         for &(id, at) in wanted {
             if self.choices.len() < CHOICES && !self.choices.iter().any(|c| c.0 == id) {
                 let mut ease = Ease::default();
-                ease.advance(true, settings, seconds);
+                ease.advance(true, &settings.timing, seconds);
                 self.choices.push((id, at, ease));
             }
         }

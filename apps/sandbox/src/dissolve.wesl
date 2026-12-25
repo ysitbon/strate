@@ -1,4 +1,9 @@
-// Opens foreground geometry around the region that has to stay readable.
+// Removes or cuts whole masses, then opens what remains around the region that has to stay
+// readable.
+//
+// Every section of a mass reads the same row of a table. The vertex stage lowers the box of a
+// section to the cut plane of its row, which leaves a closed solid. The fragment stage draws
+// the share of a mass that is on its way out as a grain. Neither exists in shadow maps.
 //
 // `opening` mirrors `Lobe::opening` on the CPU. Shadow maps are drawn without this fragment
 // stage and keep the whole building.
@@ -11,17 +16,19 @@
 
 import bevy_pbr::render::{
     mesh_bindings::mesh,
+    mesh_functions,
     mesh_functions::get_tag,
     mesh_view_bindings::view,
+    view_transformations::position_world_to_clip,
 };
 
 @if(PREPASS_PIPELINE && PREPASS_FRAGMENT)
-import bevy_pbr::prepass::io::{VertexOutput, FragmentOutput};
+import bevy_pbr::prepass::io::{Vertex, VertexOutput, FragmentOutput, decompress_vertex};
 @if(PREPASS_PIPELINE && !PREPASS_FRAGMENT)
-import bevy_pbr::prepass::io::VertexOutput;
+import bevy_pbr::prepass::io::{Vertex, VertexOutput, decompress_vertex};
 @if(!PREPASS_PIPELINE)
 import bevy_pbr::render::{
-    forward_io::{VertexOutput, FragmentOutput},
+    forward_io::{Vertex, VertexOutput, FragmentOutput, decompress_vertex},
     pbr_fragment::pbr_input_from_standard_material,
     pbr_functions::{alpha_discard, apply_pbr_lighting, main_pass_post_lighting_processing},
 };
@@ -37,10 +44,16 @@ const PLAIN_OCCLUSION: f32 = 0.87;
 
 const PROTECTED: u32 = 0x10000u;
 const BODY_ONLY: u32 = 0x20000u;
+const SLOT_SHIFT: u32 = 18u;
+
+// Solid matter shown by a cut. Warm, so that it never passes for a floor or a roof.
+const SECTION_COLOR: vec3<f32> = vec3(0.3, 0.215, 0.16);
 
 const VIEW_MASK: u32 = 2u;
 const VIEW_PROTECTED: u32 = 3u;
 const VIEW_CANDIDATES: u32 = 4u;
+const VIEW_REASONS: u32 = 5u;
+const VIEW_MASSES: u32 = 6u;
 
 struct Lobe {
     // Ends of the axis, then the scale of both radii at that end.
@@ -56,6 +69,8 @@ struct Mask {
     // Noise intensity, pixels per noise cell, diagnostic view.
     grain: vec4<f32>,
     lobes: array<Lobe, 20>,
+    // One row for each mass: reason and share removed, then the cut plane.
+    slots: array<vec4<f32>, 512>,
 }
 
 struct Noise {
@@ -76,6 +91,102 @@ struct DissolveIndices {
 @group(constants::MATERIAL_BIND_GROUP) @binding(51) var<storage> noise: Noise;
 }
 
+// Shadow maps have no access to the material.
+@if(!PREPASS_PIPELINE || PREPASS_FRAGMENT)
+struct Mass {
+    // Share of the whole mass to remove.
+    removal: f32,
+    reason: u32,
+    // Slope along X and Z, then elevation at the origin.
+    plane: vec3<f32>,
+    number: u32,
+    view: u32,
+}
+
+@if(!PREPASS_PIPELINE || PREPASS_FRAGMENT)
+fn mass_of(instance: u32) -> Mass {
+    let number = get_tag(instance) >> SLOT_SHIFT;
+@if(BINDLESS)
+    let index = dissolve_indices[mesh[instance].material_and_lightmap_bind_group_slot & 0xffffu].mask;
+@if(BINDLESS)
+    let row = masks[index].slots[number];
+@else
+    let row = mask.slots[number];
+@if(BINDLESS)
+    let view = u32(masks[index].grain.z);
+@else
+    let view = u32(mask.grain.z);
+    let reason = floor(row.x * 0.5);
+    return Mass(row.x - 2.0 * reason, u32(reason), row.yzw, number, view);
+}
+
+@if(!PREPASS_PIPELINE || PREPASS_FRAGMENT)
+fn elevation(plane: vec3<f32>, at: vec2<f32>) -> f32 {
+    return dot(plane.xy, at) + plane.z;
+}
+
+// Diagnostic views show every mass whole.
+@if(!PREPASS_PIPELINE || PREPASS_FRAGMENT)
+fn is_whole(mass: Mass) -> bool {
+    return mass.number == 0u || mass.view == VIEW_REASONS || mass.view == VIEW_MASSES
+        || view.clip_from_view[3].w == 1.0;
+}
+
+struct Corner {
+    world: vec4<f32>,
+    clip: vec4<f32>,
+}
+
+// Places a vertex, lowered to the cut plane when its section is cut.
+fn corner(instance: u32, local: vec3<f32>) -> Corner {
+    let world_from_local = mesh_functions::get_world_from_local(instance);
+    var world = mesh_functions::mesh_position_local_to_world(world_from_local, vec4(local, 1.0));
+@if(!PREPASS_PIPELINE || PREPASS_FRAGMENT) {
+    let mass = mass_of(instance);
+    if !is_whole(mass) {
+        // Vertical reach of the unit box along each of its axes.
+        let rise = 0.5 * abs(vec3(world_from_local[0].y, world_from_local[1].y, world_from_local[2].y));
+        let half = rise.x + rise.y + rise.z;
+        let center = world_from_local[3].xyz;
+        let level = elevation(mass.plane, center.xz);
+        let upright = max(max(rise.x, rise.y), rise.z) > 0.999 * half;
+        // A leaning beam cannot be cut by moving its corners. It goes or stays as a whole.
+        let reference = select(center.y, center.y - half, upright);
+        if mass.removal >= 1.0 || reference >= level {
+            return Corner(world, vec4(2.0, 2.0, 2.0, 1.0));
+        }
+        if upright {
+            let low = center.y - half;
+            world.y = max(min(world.y, elevation(mass.plane, world.xz)), min(world.y, low));
+        }
+    }
+}
+    return Corner(world, position_world_to_clip(world.xyz));
+}
+
+@vertex
+fn vertex(raw: Vertex) -> VertexOutput {
+    let vertex = decompress_vertex(raw, raw.instance_index);
+    let placed = corner(raw.instance_index, vertex.position);
+    var out: VertexOutput;
+    out.world_position = placed.world;
+    out.position = placed.clip;
+@if(PREPASS_PIPELINE && UNCLIPPED_DEPTH_ORTHO_EMULATION) {
+    out.unclipped_depth = out.position.z;
+    out.position.z = min(out.position.z, 1.0);
+}
+@if(VERTEX_NORMALS && (!PREPASS_PIPELINE || NORMAL_PREPASS_OR_DEFERRED_PREPASS))
+    out.world_normal = mesh_functions::mesh_normal_local_to_world(vertex.normal, raw.instance_index);
+@if(VERTEX_UVS_A)
+    out.uv = vertex.uv;
+@if(VERTEX_COLORS)
+    out.color = vertex.color;
+@if(VERTEX_OUTPUT_INSTANCE_INDEX)
+    out.instance_index = raw.instance_index;
+    return out;
+}
+
+@if(!PREPASS_PIPELINE || PREPASS_FRAGMENT)
 struct Look {
     // Share of this fragment to remove.
     removal: f32,
@@ -83,6 +194,7 @@ struct Look {
     view: u32,
 }
 
+@if(!PREPASS_PIPELINE || PREPASS_FRAGMENT)
 fn opening(shape: vec4<f32>, lobe: Lobe, eye: vec3<f32>, ray: vec3<f32>, point: vec3<f32>, tight: f32) -> f32 {
     // Closest approach between the view ray and the axis. The distance is in meters at the
     // depth of the target, whatever the field of view.
@@ -105,6 +217,7 @@ fn opening(shape: vec4<f32>, lobe: Lobe, eye: vec3<f32>, ray: vec3<f32>, point: 
     return lobe.more.z * cover * smoothstep(0.15, 0.45, nearer) * smoothstep(0.5, 0.9, rise);
 }
 
+@if(!PREPASS_PIPELINE || PREPASS_FRAGMENT)
 fn look(instance: u32, frag_coord: vec2<f32>, point: vec3<f32>) -> Look {
 @if(BINDLESS)
     let slot = mesh[instance].material_and_lightmap_bind_group_slot & 0xffffu;
@@ -124,7 +237,11 @@ fn look(instance: u32, frag_coord: vec2<f32>, point: vec3<f32>) -> Look {
     // The body comes first.
     let count = min(u32(shape.w), select(LOBES, 1u, (tag & BODY_ONLY) != 0u));
     // Orthographic views are shadow maps.
-    if strength == 0.0 || count == 0u || view.clip_from_view[3].w == 1.0 {
+    if view.clip_from_view[3].w == 1.0 || out.view == VIEW_REASONS || out.view == VIEW_MASSES {
+        return out;
+    }
+    let mass = mass_of(instance);
+    if (strength == 0.0 || count == 0u) && mass.removal == 0.0 {
         return out;
     }
     let eye = view.world_position;
@@ -140,7 +257,8 @@ fn look(instance: u32, frag_coord: vec2<f32>, point: vec3<f32>) -> Look {
             break;
         }
     }
-    out.removal *= strength;
+    // A mass on its way out takes whatever the opening left.
+    out.removal = 1.0 - (1.0 - out.removal * strength) * (1.0 - mass.removal);
     let cell = vec2<u32>(frag_coord / max(grain.y, 1.0)) % NOISE_SIDE;
 @if(BINDLESS)
     let sample = noises[dissolve_indices[slot].noise].cells[cell.y * NOISE_SIDE + cell.x];
@@ -166,6 +284,16 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
     return out;
 }
 
+@if(!PREPASS_PIPELINE)
+fn reason_color(reason: u32) -> vec3<f32> {
+    switch reason {
+        case 0u: { return vec3(0.25, 0.55, 1.0); }
+        case 1u: { return vec3(0.2, 0.9, 0.45); }
+        case 2u: { return vec3(1.0, 0.35, 0.15); }
+        default: { return vec3(0.95, 0.8, 0.2); }
+    }
+}
+
 // Shadows of translucent materials. Everything drawn here casts one.
 @if(PREPASS_PIPELINE && !PREPASS_FRAGMENT)
 @fragment
@@ -185,6 +313,11 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         pbr_input.material.alpha_cutoff,
         pbr_input.material.base_color
     );
+    let mass = mass_of(in.instance_index);
+    let level = elevation(mass.plane, in.world_position.xz);
+    if !is_whole(mass) && in.world_normal.y > 0.5 && in.world_position.y > level - 0.005 {
+        pbr_input.material.base_color = vec4(SECTION_COLOR, 1.0);
+    }
     if seen.view != VIEW_MASK && seen.removal > 0.0 {
         pbr_input.N = normalize(pbr_input.world_normal);
         pbr_input.clearcoat_N = pbr_input.N;
@@ -201,6 +334,17 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         tint = vec4(0.1, 0.9, 0.3, 0.6);
     } else if seen.view == VIEW_CANDIDATES && (tag & 0xffu) != 0u {
         tint = mix(vec4(1.0, 0.45, 0.05, 0.6), vec4(0.2, 0.5, 1.0, 0.6), f32((tag >> 8u) & 0xffu) / 255.0);
+    }
+    if mass.number != 0u && seen.view == VIEW_REASONS {
+        tint = vec4(reason_color(mass.reason), 0.7);
+        // The part of a mass that stays, below its cut.
+        if mass.removal == 0.0 && in.world_position.y < level {
+            tint = vec4(tint.rgb, 0.25);
+        }
+    } else if mass.number != 0u && seen.view == VIEW_MASSES {
+        // Successive numbers get distant hues.
+        let hue = fract(f32(mass.number) * 0.618034) * 6.0;
+        tint = vec4(clamp(abs((hue + vec3(0.0, 4.0, 2.0)) % vec3(6.0) - 3.0) - 1.0, vec3(0.05), vec3(1.0)), 0.7);
     }
     // Lit colors carry the exposure of the scene, so the tint keeps their brightness.
     let bright = max(max(out.color.r, out.color.g), out.color.b);
