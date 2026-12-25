@@ -10,6 +10,8 @@ pub struct Costs {
     pub edit: Duration,
     pub movement: Duration,
     pub projection: Duration,
+    /// Looking ahead and updating the region to keep in view.
+    pub preview: Duration,
     pub occlusion: Duration,
     /// Logical parts whose entities were rebuilt.
     pub rebuilt: u32,

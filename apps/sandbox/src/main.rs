@@ -18,7 +18,9 @@ mod meshes;
 mod occlusion;
 mod options;
 mod overlays;
+mod preview;
 mod projection;
+mod region;
 mod schedule;
 
 use std::time::Instant;
@@ -61,8 +63,8 @@ fn main() -> AppExit {
     .insert_resource(LogicalWorld(district))
     .add_plugins((schedule::plugin, measure::plugin, lighting::plugin, display::plugin))
     .add_plugins((edits::plugin, explorer::plugin, camera::plugin, occlusion::plugin))
-    .add_plugins((projection::plugin, gates::plugin, cutaway::plugin))
-    .add_plugins((diagnostics::plugin, overlays::plugin));
+    .add_plugins((projection::plugin, gates::plugin, cutaway::plugin, region::plugin))
+    .add_plugins((diagnostics::plugin, overlays::plugin, region::overlay_plugin));
     match options {
         Options::Play => {}
         Options::Capture(directory) => {

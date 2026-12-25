@@ -12,10 +12,12 @@ use crate::camera::{OVERVIEW, Orbit, Tracking, ViewMode, player_view};
 use crate::explorer::{Autopilot, Explorer, Intent};
 use crate::gates::Gate;
 use crate::occlusion::{Hidden, SHADOW_ONLY, Sight};
+use crate::preview::look_ahead;
 use crate::projection::{Projection as Shown, Section};
+use crate::region::Region;
 use crate::{
     LogicalWorld, camera, cutaway, display, edits, explorer, gates, measure, occlusion, projection,
-    schedule,
+    region, schedule,
 };
 
 fn app() -> App {
@@ -39,6 +41,7 @@ fn app() -> App {
             display::plugin,
             explorer::plugin,
             camera::plugin,
+            region::plugin,
             occlusion::plugin,
         ));
     app.update();
@@ -518,4 +521,84 @@ fn layers_set_by_other_features_survive_the_restoration() {
     stand(&mut app, "east-dock", 22.0, -22.0);
     app.update();
     assert_eq!(app.world().get::<RenderLayers>(tagged), Some(&own));
+}
+
+/// Ground the region keeps in view, body excluded.
+fn previewed_ground(app: &App) -> Vec<Vec3> {
+    let lobes = app.world().resource::<Region>().lobes().skip(1);
+    lobes.map(|lobe| lobe.ends[1] - Vec3::Y * lobe.lift[1]).collect()
+}
+
+fn walk_toward(app: &mut App, direction: Vec2, frames: u32) {
+    app.world_mut().insert_resource(Autopilot);
+    app.world_mut().resource_mut::<Intent>().direction = direction;
+    for _ in 0..frames {
+        app.update();
+    }
+}
+
+#[test]
+fn the_way_ahead_stays_below_the_bridge_in_both_directions() {
+    let mut app = app();
+    for heading in [Vec2::NEG_Y, Vec2::Y] {
+        place(&mut app, "lane/underpass", 3.0, -3.0);
+        walk_toward(&mut app, heading, 40);
+        let ground = previewed_ground(&app);
+        let feet = footing(&mut app).position;
+        assert!(ground.iter().any(|g| (g.z - feet.z) * heading.y > 3.0), "{ground:?}");
+        assert!(ground.iter().all(|g| g.y < 1.0), "the deck is at +6 m: {ground:?}");
+    }
+}
+
+#[test]
+fn closing_the_stairs_shortens_the_way_ahead() {
+    let mut app = app();
+    let highest = |app: &App| previewed_ground(app).iter().map(|g| g.y).fold(f32::MIN, f32::max);
+    place(&mut app, "street/terrace", 22.0, 0.0);
+    walk_toward(&mut app, Vec2::NEG_Y, 12);
+    assert!(highest(&app) > 3.4, "the flight ahead is part of the way");
+
+    app.world_mut().remove_resource::<Autopilot>();
+    app.world_mut().resource_mut::<Intent>().direction = Vec2::ZERO;
+    place(&mut app, "street/terrace", 22.0, 0.0);
+    hold(&mut app, KeyCode::F6, 1);
+    walk_toward(&mut app, Vec2::NEG_Y, 60);
+    assert!(highest(&app) < 3.1, "nothing beyond the gate: {:?}", previewed_ground(&app));
+}
+
+/// Everything shown ahead can be reached from the feet through open portals.
+#[test]
+fn the_way_ahead_never_leaves_reachable_ground() {
+    let mut app = app();
+    app.world_mut().insert_resource(Autopilot);
+    let spots: Vec<_> = {
+        let map = &app.world().resource::<LogicalWorld>().0.map;
+        map.surfaces().iter().map(|s| (s.name.clone(), s.boundary.center())).collect()
+    };
+    for (name, at) in spots {
+        for turn in 0..8 {
+            let heading = Vec2::from_angle(turn as f32 * std::f32::consts::FRAC_PI_4);
+            let world = &app.world().resource::<LogicalWorld>().0;
+            let surface = world.map.surface_named(&name).unwrap();
+            let from =
+                strate_core::surface::Footing { surface: surface.id, position: surface.at(at) };
+            let ahead = look_ahead(
+                &world.map,
+                world.structure.solids(),
+                &district_demo::BODY,
+                from,
+                heading,
+                5.0,
+            );
+            let near = |p: Vec3| {
+                world.map.surfaces().iter().any(|s| {
+                    let plan = Vec2::new(p.x, p.z);
+                    s.boundary.contains(plan, 0.3) && (s.height_at(plan) - p.y).abs() < 0.2
+                })
+            };
+            for node in ahead.path.nodes {
+                assert!(near(node), "{name}, heading {heading}: {node} is not on a floor");
+            }
+        }
+    }
 }

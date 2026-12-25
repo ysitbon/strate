@@ -31,6 +31,7 @@ cargo run
 | F3 | Cycle through gray, structure, surfaces, and portals |
 | F4 | Toggle occluder hiding |
 | F5 | Toggle routes and surface IDs |
+| V | Outline the space kept in view: body, way ahead, nearby thresholds |
 | F6 | Close or reopen the upper street stairs |
 | F7 / F8 | Construction eras / foundry cutaway |
 | 1, 2, 3, 4 | Jump to the Lower Plaza, West Dock, Upper Nave, or East Dock |
