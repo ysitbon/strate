@@ -17,7 +17,7 @@ Read [ADR-0001](../../../docs/adr/ADR-0001-STRATE.md) before making structural d
 
 ## Review the relevant spatial decision
 
-- **Player visibility** — Apply [ADR-0003](../../../docs/adr/ADR-0003-player-visibility.md) V1–V4. Can previously hidden ground recover on the first frame? Is the next reachable landing readable in motion? Compare color, depth, shadows and logical state. Reject any camera-driven change to the physical skyline.
+- **Player visibility** — Apply [ADR-0003](../../../docs/adr/ADR-0003-player-visibility.md) V1–V6. Can the player read the whole room, its exits, and its size? Keep one writer for the final visibility of a section, and keep spaces and supports in the core free of any camera. Can previously hidden ground recover on the first frame? Is the next reachable landing readable in motion? Compare color, depth, shadows and logical state. Reject any camera-driven change to the physical skyline.
 - **Enterable buildings** — Apply [ADR-0002](../../../docs/adr/ADR-0002-spatial-contracts.md) S1–S6. Inspect a measured plan and section. Distinguish gross area, reserved capacity and walkable rooms. Check both endpoints of shared access across edits and detail changes.
 - **District layout** — Separate reachable elevation from skyline height. Trace independent routes with and without optional traversal capabilities. Require an observable construction history in plain gray and a human walkthrough before moving to procedural variants.
 

@@ -4,7 +4,7 @@ STRATE is a Rust engine project for generating and transforming 3D worlds. The f
 
 ## Current work
 
-P1 is the playable reference. [Plan V5](docs/demo/plan-v5.md) defines the next experiments. **P1.5** keeps the district as it is and makes the floor, the figure, and the way ahead readable: see its [results](docs/demo/p1-5-results.md). It awaits a human playtest. The following scale, building history and navigation studies precede P2.
+P1 is the playable reference. [Plan V5](docs/demo/plan-v5.md) defines the next experiments. **P1.5** keeps the district as it is and makes the figure and the space around it readable: roofs and foreground buildings leave the view, and walls on the camera side are cut. See its [results](docs/demo/p1-5-results.md). It awaits acceptance. The following scale, building history and navigation studies precede P2.
 
 ## Explore the Docks
 
@@ -30,9 +30,9 @@ cargo run
 | Mouse drag, wheel, WASD, Q and E in inspection | Rotate, zoom, pan, lower and raise |
 | F3 | Cycle through gray, structure, surfaces, and portals |
 | F4 | Turn occlusion handling on or off |
-| F9 | Switch between the local dissolve and the P1 section hiding |
+| F9 | Cycle through the hybrid view, the local dissolve alone, and the P1 section hiding |
 | F5 | Toggle routes and surface IDs |
-| V | Cycle through diagnostic views: region to keep in view, mask, protected floor, candidate sections |
+| V | Cycle through diagnostic views: region to keep in view, mask, protected floor, candidate sections, reasons, masses, spaces |
 | C | Change the player framing: P1, raised, then the last custom one |
 | T | Open or close the tuning panel. `[` and `]` select, `-` and `=` adjust, R resets one value, Delete resets all |
 | F6 | Close or reopen the upper street stairs |
@@ -43,7 +43,7 @@ cargo run
 
 Three routes lead from the Lower Plaza to the East Dock. [Results for P0 and P1](docs/demo/p1-results.md) include captures, a five-minute walkthrough, measurements, and known limitations.
 
-Scripted modes ignore live input, then exit. `--occlusion off|legacy|dissolve` and `--size 1600x900` apply to any mode.
+Scripted modes ignore live input, then exit. `--occlusion off|legacy|dissolve|hybrid` and `--size 1600x900` apply to any mode.
 
 ```sh
 cargo run --release -- --capture <directory>  # saves the reference views as PNG files
@@ -66,10 +66,10 @@ cargo clippy --workspace --all-targets -- -D warnings
 
 - [ADR-0001 — STRATE architecture](docs/adr/ADR-0001-STRATE.md) defines [eleven architecture principles](docs/adr/ADR-0001-STRATE.md#architecture-principles), the initial package boundaries, and how to measure performance.
 - [ADR-0002 — Building envelopes and usable space](docs/adr/ADR-0002-spatial-contracts.md) defines interior, connection and transformation checks.
-- [ADR-0003 — Player visibility](docs/adr/ADR-0003-player-visibility.md) defines floor protection, depth-aware fading and visual tests.
+- [ADR-0003 — Player visibility](docs/adr/ADR-0003-player-visibility.md) defines floor protection, removed and cut masses, the local dissolve, and visual tests.
 - [V5 district study](docs/demo/plan-v5.md) sequences P1.5–P1.8 and sets the review criteria for P2.
 - [V4 prototype plan — Docks of the Absent](docs/demo/plan-v4.md) records the original P0–P1 specification and regression fixtures.
-- [P1.5 results](docs/demo/p1-5-results.md) compare the P1 view with the local dissolve, in images, clips, and measurements.
+- [P1.5 results](docs/demo/p1-5-results.md) compare the P1 view, the local dissolve, and the hybrid view, in images, clips, and measurements.
 - [P0 and P1 results](docs/demo/p1-results.md) record captures, measurements, and differences from the plan.
 - [Architecture skill](.claude/skills/strate-architecture/SKILL.md) covers design and review. Invoke `/strate-architecture` in Claude Code.
 - [Coding skill](.claude/skills/strate-coding/SKILL.md) applies those principles to Rust and Bevy changes. Invoke `/strate-coding` for implementation, debugging, and tests.

@@ -82,6 +82,8 @@ Use a feature plugin when systems need independent registration. Keep rule funct
 
 ## Visibility and spatial regression recipes
 
+When a new place hides itself from the player, declare its space in the world definition first. Do not add a rule for one place. Test a change to `verdict` on the synthetic town, then on every foundry stage: no shown floor gives way, nothing floats, and hesitating at a boundary settles. Then look at captures in the hybrid and dissolve modes from the same pose, with the Reasons view (V) to explain each mass.
+
 Use [ADR-0003](../../../docs/adr/ADR-0003-player-visibility.md) for camera work. In the headless sandbox, first hide a deck until it casts shadows only. Change the footing, run exactly one update and inspect every section for that floor. Check the effective material, render layers and stale fade state. A helper that advances multiple frames can conceal ordering errors. Repeat at partial opacity. For shader work, compare real motion with the same input trace and camera before changing framing.
 
 Use [ADR-0002](../../../docs/adr/ADR-0002-spatial-contracts.md) for building work. Add negative fixtures for a slab disconnected from the shared wing, a wall replaced without a clear doorway and a column added then cut in a single intervention. Check final fragments against reserved paths and compare accepted results with a complete rebuild. Verify unchanged state on rejection.
