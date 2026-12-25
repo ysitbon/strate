@@ -2,7 +2,7 @@
 //!
 //! Each scenario runs three times in the same process, without VSync.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::time::{Duration, Instant};
 
 use bevy::diagnostic::{DiagnosticsStore, SystemInformationDiagnosticsPlugin};
@@ -97,6 +97,8 @@ struct Bench {
     edits: usize,
     samples: Vec<Sample>,
     passes: Vec<Pass>,
+    /// GPU milliseconds of each render pass during the walks.
+    gpu_passes: BTreeMap<String, Vec<f64>>,
 }
 
 /// `short` leaves out what the masking technique cannot change.
@@ -119,6 +121,7 @@ pub fn plugin(launched: Instant, district_ready: Duration, short: bool) -> impl 
                 edits: 0,
                 samples: Vec::new(),
                 passes: Vec::new(),
+                gpu_passes: BTreeMap::new(),
             })
             .add_systems(Update, drive.in_set(Phase::Edit))
             .add_systems(Last, (record, finish).chain());
@@ -206,10 +209,17 @@ fn record(
         let path = d.path().as_str();
         path.ends_with("/elapsed_gpu") && path.split('/').count() == 3
     });
-    let gpu: Vec<f64> = spans.filter_map(|d| d.measurement().map(|m| m.value)).collect();
+    let gpu: Vec<(String, f64)> = spans
+        .filter_map(|d| Some((d.path().as_str().split('/').nth(1)?.into(), d.measurement()?.value)))
+        .collect();
+    if scenario == Scenario::Walk {
+        for (pass, ms) in &gpu {
+            bench.gpu_passes.entry(pass.clone()).or_default().push(*ms);
+        }
+    }
     bench.samples.push(Sample {
         frame: time.delta(),
-        gpu: (!gpu.is_empty()).then(|| gpu.iter().sum()),
+        gpu: (!gpu.is_empty()).then(|| gpu.iter().map(|(_, ms)| ms).sum()),
         costs: *costs,
         draws: draws.count(),
         opened: opened.0,
@@ -308,6 +318,9 @@ fn print(bench: &Bench, world: &LogicalWorld, window: &Window) {
     row("sections given to the shader", |s| s.opened as f64);
     row("draw calls", |s| f64::from(s.draws));
     row("movement candidates", |s| f64::from(s.costs.candidates));
+    for (pass, times) in &bench.gpu_passes {
+        println!("- GPU {pass}: median {:.3} ms", percentile(&mut times.clone(), 0.5));
+    }
     let mut worst = samples;
     worst.sort_by_key(|s| std::cmp::Reverse(s.frame));
     for sample in worst.iter().take(5) {

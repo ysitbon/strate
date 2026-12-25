@@ -18,6 +18,8 @@ Deliver each slice as a runnable increment. Keep the existing default launch and
 
 ## P1.5 — See where the next step lands
 
+**Implemented, pending a human playtest.** See the [results](p1-5-results.md).
+
 Start here. Reproduce in the current district at the original 45° azimuth, 40° pitch, 28° vertical field of view and 30.7 m distance. Keep the 1.80 m walker and its 0.35 m movement radius.
 
 1. **Restore the floor.** Commit V1 and its regression test independently. Walk and jump from a lower route to a deck that was just occluding the camera. Include normal transitions across stairs and landings. Verify the very first frame after the surface change.

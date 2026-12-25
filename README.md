@@ -4,7 +4,7 @@ STRATE is a Rust engine project for generating and transforming 3D worlds. The f
 
 ## Current work
 
-P1 is the playable reference. [Plan V5](docs/demo/plan-v5.md) defines the next experiments. Start with **P1.5** on the existing district. Restore the active floor immediately, then evaluate local fading and route visibility in motion. Keep the P1 baseline for comparison. The following scale, building history and navigation studies precede P2.
+P1 is the playable reference. [Plan V5](docs/demo/plan-v5.md) defines the next experiments. **P1.5** keeps the district as it is and makes the floor, the figure, and the way ahead readable: see its [results](docs/demo/p1-5-results.md). It awaits a human playtest. The following scale, building history and navigation studies precede P2.
 
 ## Explore the Docks
 
@@ -69,6 +69,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 - [ADR-0003 — Player visibility](docs/adr/ADR-0003-player-visibility.md) defines floor protection, depth-aware fading and visual tests.
 - [V5 district study](docs/demo/plan-v5.md) sequences P1.5–P1.8 and sets the review criteria for P2.
 - [V4 prototype plan — Docks of the Absent](docs/demo/plan-v4.md) records the original P0–P1 specification and regression fixtures.
+- [P1.5 results](docs/demo/p1-5-results.md) compare the P1 view with the local dissolve, in images, clips, and measurements.
 - [P0 and P1 results](docs/demo/p1-results.md) record captures, measurements, and differences from the plan.
 - [Architecture skill](.claude/skills/strate-architecture/SKILL.md) covers design and review. Invoke `/strate-architecture` in Claude Code.
 - [Coding skill](.claude/skills/strate-coding/SKILL.md) applies those principles to Rust and Bevy changes. Invoke `/strate-coding` for implementation, debugging, and tests.

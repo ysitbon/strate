@@ -1,6 +1,6 @@
 # ADR-0003 — Player visibility in layered spaces
 
-**Status** — Proposed for P1.5. Extends A02, A04, A05 and A10 of [ADR-0001](ADR-0001-STRATE.md). Applies to the player camera in the sandbox. Inspection and explicit diagnostic cutaways have their own controls.
+**Status** — V1–V4 implemented in P1.5, pending a human playtest. See [Outcome](#outcome) and the [P1.5 results](../demo/p1-5-results.md). Extends A02, A04, A05 and A10 of [ADR-0001](ADR-0001-STRATE.md). Applies to the player camera in the sandbox. Inspection and explicit diagnostic cutaways have their own controls.
 
 ## Problem observed in P1
 
@@ -81,3 +81,19 @@ If a wall sweeps across the player faster than it fades, anticipate its entry or
 5. **Cost.** Repeat the [reference measurements](../demo/p1-results.md) with the same build settings, hardware, route and resolution. Report candidates, CPU and GPU timings, frame p95/p99, materials and draw calls where available. Separate shader warm-up and stage edits from steady walking.
 
 Headless tests cover state and ordering. The existing geometric visibility test can miss an opaque pixel in a newly fading section. Review actual frames before accepting V2–V4. If the shader path is unavailable, ship the independent V1 fix and record the remaining visual work explicitly.
+
+## Outcome
+
+P1.5 implements V1–V4 in the sandbox only. Neither `strate-core` nor the district changed. These choices refine the decision above.
+
+| Topic | Choice | Reason |
+|---|---|---|
+| Shape of the opening | A union of tapered capsules in world space around the body, the way ahead, and nearby thresholds | Radii in meters need no projection, bend around a landing, and never leave reachable ground |
+| "In front" | Closer to the camera **in plan** than the protected point, and at least 0.5 m above its ground | At a 40° pitch, the top of a wall behind the figure is nearer to the camera than its feet. Camera depth alone would open it. |
+| State of a section | One mask buffer for the scene, a few bits in the `MeshTag` of each section | No material per section and no extra draw state |
+| Depth prepass | Leaves out every fragment that is open at all. The color pass draws the grain. | Ambient occlusion would read near and far pixels side by side and darken the whole band. The grain uses its own normal and the occlusion of an open plane. |
+| Shadows | Shadow maps run no fragment stage for opaque sections | Whole buildings keep casting their shadow |
+| Slender parts | Rails never open. Beams and posts open for the body only. | A narrow beam hides no route. Opening parapets along the way ahead erased the edge of the bridge. |
+| Grain | Static blue noise in screen space, 64 × 64 | Even at every coverage and still when the view is still |
+
+Legacy hiding stays available with F9, F4 turns both off, and `--occlusion` selects a mode for scripted runs. Remove the legacy path once a person has accepted the new one.
