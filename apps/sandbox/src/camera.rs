@@ -107,10 +107,14 @@ fn choose_mode(
     keys: Res<ButtonInput<KeyCode>>,
     mut mode: ResMut<ViewMode>,
     mut tracking: ResMut<Tracking>,
+    mut orbit: ResMut<Orbit>,
 ) {
-    if keys.just_pressed(KeyCode::F1) {
+    if keys.any_just_pressed([KeyCode::F1, KeyCode::Backspace]) {
         mode.set_if_neq(ViewMode::Player);
         tracking.snap();
+    }
+    if keys.just_pressed(KeyCode::Backspace) {
+        orbit.set_if_neq(OVERVIEW);
     }
     if keys.just_pressed(KeyCode::F2) {
         mode.set_if_neq(ViewMode::Inspect);

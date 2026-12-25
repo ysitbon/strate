@@ -97,11 +97,9 @@ fn read_input(keys: Res<ButtonInput<KeyCode>>, mode: Res<ViewMode>, mut intent: 
 fn jump(
     keys: Res<ButtonInput<KeyCode>>,
     world: Res<LogicalWorld>,
-    mut mode: ResMut<ViewMode>,
     mut explorer: Single<&mut Explorer>,
 ) {
     let target = if keys.just_pressed(KeyCode::Backspace) {
-        mode.set_if_neq(ViewMode::Player);
         Some(world.0.spawn())
     } else {
         [

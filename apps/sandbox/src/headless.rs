@@ -7,7 +7,7 @@ use bevy::time::TimeUpdateStrategy;
 use district_demo::{District, FOUNDRY_GROUPS, Landmark, Stage};
 use strate_core::id::GroupId;
 
-use crate::camera::{Orbit, Tracking, ViewMode, player_view};
+use crate::camera::{OVERVIEW, Orbit, Tracking, ViewMode, player_view};
 use crate::explorer::Explorer;
 use crate::gates::Gate;
 use crate::occlusion::{Hidden, Sight};
@@ -110,6 +110,12 @@ fn inspection_leaves_the_figure_alone_and_f1_restores_the_framing() {
     hold(&mut app, KeyCode::F1, 1);
     assert_eq!(camera_view(&mut app), view);
     assert_eq!(view, player_view(start.position));
+
+    place(&mut app, "upper-nave", -22.0, -22.0);
+    hold(&mut app, KeyCode::F2, 1);
+    hold(&mut app, KeyCode::Backspace, 1);
+    assert_eq!((footing(&mut app), camera_view(&mut app)), (start, view));
+    assert_eq!(*app.world().resource::<Orbit>(), OVERVIEW);
 }
 
 #[test]

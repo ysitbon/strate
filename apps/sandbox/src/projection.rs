@@ -58,8 +58,7 @@ pub fn reconcile(
         projection.cube = meshes.add(Cuboid::default());
     }
     projection.shown.retain(|id, (shown, entities)| {
-        let current =
-            structure.part(*id).is_some_and(|p| p.shape == shown.shape && p.era == shown.era);
+        let current = structure.part(*id).is_some_and(|p| looks_like(p, shown));
         if !current {
             for entity in entities.drain(..) {
                 commands.entity(entity).despawn();
@@ -106,4 +105,9 @@ pub fn reconcile(
         costs.rebuilt += 1;
     }
     costs.projection = start.elapsed();
+}
+
+/// Whether two states of a part share the same entities. Supports are not drawn.
+fn looks_like(a: &Part, b: &Part) -> bool {
+    (a.shape, a.role, a.group, a.era, a.surface) == (b.shape, b.role, b.group, b.era, b.surface)
 }

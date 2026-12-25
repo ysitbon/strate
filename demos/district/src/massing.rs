@@ -90,7 +90,7 @@ fn building(site: &mut Site, (name, center, size, old, top): Lot) {
         return;
     }
 
-    // Later floors sit back from the edges, then a last addition turns slightly.
+    // Later floors sit back from the edges, then a last addition sits off center.
     let shift = (pick("shift") - 0.5) * w * 0.18;
     let (ux, uz) = around([center[0] - shift, center[1] - d * 0.07], [w * 0.74, d * 0.72]);
     site.era(1);
