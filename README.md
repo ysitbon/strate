@@ -26,11 +26,21 @@ cargo run
 | Mouse drag, wheel, WASD, Q and E in inspection | Rotate, zoom, pan, lower and raise |
 | F3 | Cycle through gray, structure, surfaces, and portals |
 | F4 | Toggle occluder hiding |
-| F5 | Toggle the route overlay |
-| 1, 2, 4 | Jump to the Lower Plaza, West Dock, or East Dock |
-| Backspace | Return to the Lower Plaza |
+| F5 | Toggle routes and surface IDs |
+| F6 | Close or reopen the upper street stairs |
+| F7 / F8 | Construction eras / foundry cutaway |
+| 1, 2, 3, 4 | Jump to the Lower Plaza, West Dock, Upper Nave, or East Dock |
+| 7, 8, 9, 0 | Foundry stages 01 through 04 |
+| Backspace | Return to the Lower Plaza and restore the initial camera |
 
-`cargo run -- --capture <directory>` saves the reference views as PNG files and exits.
+Three routes lead from the Lower Plaza to the East Dock. [Results for P0 and P1](docs/demo/p1-results.md) include captures, a five-minute walkthrough, measurements, and known limitations.
+
+Two scripted modes ignore live input, then exit.
+
+```sh
+cargo run --release -- --capture <directory>  # saves the reference views as PNG files
+cargo run --release -- --bench                # prints frame and system times, about 75 s
+```
 
 ## Test
 
@@ -40,12 +50,13 @@ cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 ```
 
-`strate-core` and `district-demo` build and test without Bevy, a window, or a GPU.
+`strate-core` and `district-demo` build and test without Bevy, a window, or a GPU. The sandbox tests run its systems without a window.
 
 ## Design and verification
 
 - [ADR-0001 — STRATE architecture](docs/adr/ADR-0001-STRATE.md) defines [eleven architecture principles](docs/adr/ADR-0001-STRATE.md#architecture-principles), the initial package boundaries, and how to measure performance.
 - [V4 prototype plan — Docks of the Absent](docs/demo/plan-v4.md) covers routes, camera behavior, building transformations, and acceptance tests.
+- [P0 and P1 results](docs/demo/p1-results.md) record captures, measurements, and differences from the plan.
 - [Architecture skill](.claude/skills/strate-architecture/SKILL.md) covers design and review. Invoke `/strate-architecture` in Claude Code.
 - [Coding skill](.claude/skills/strate-coding/SKILL.md) applies those principles to Rust and Bevy changes. Invoke `/strate-coding` for implementation, debugging, and tests.
 
