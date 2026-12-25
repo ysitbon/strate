@@ -9,6 +9,7 @@ mod display;
 mod edits;
 mod explorer;
 mod gates;
+mod ground;
 #[cfg(test)]
 mod headless;
 mod lighting;

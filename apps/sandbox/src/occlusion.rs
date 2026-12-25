@@ -11,6 +11,7 @@ use crate::LogicalWorld;
 use crate::camera::ViewMode;
 use crate::display::Opacity;
 use crate::explorer::Explorer;
+use crate::ground::Ground;
 use crate::measure::Costs;
 use crate::projection::Section;
 use crate::schedule::Phase;
@@ -35,6 +36,14 @@ pub struct Hidden {
     clear_for: f32,
     /// From 1, fully drawn, down to 0, only casting its shadow.
     level: f32,
+}
+
+#[cfg(test)]
+impl Hidden {
+    /// A section that has finished fading.
+    pub fn gone() -> Self {
+        Self { clear_for: 0.0, level: 0.0 }
+    }
 }
 
 #[derive(Resource)]
@@ -97,16 +106,20 @@ fn margin(section: &Section) -> Option<f32> {
     }
 }
 
+type Fading<'a> =
+    (Entity, &'a Section, &'a mut Opacity, Option<&'a mut Hidden>, Option<&'a RenderLayers>);
+
 fn hide_occluders(
     mut commands: Commands,
     time: Res<Time>,
+    world: Res<LogicalWorld>,
     mode: Res<ViewMode>,
     settings: Res<OcclusionSettings>,
     explorer: Single<&Explorer>,
     camera: Single<&Transform, With<Camera3d>>,
     mut sight: ResMut<Sight>,
     mut costs: ResMut<Costs>,
-    mut sections: Query<(Entity, &Section, &mut Opacity, Option<&mut Hidden>)>,
+    mut sections: Query<Fading>,
 ) {
     let start = Instant::now();
     let playing = *mode == ViewMode::Player;
@@ -115,20 +128,28 @@ fn hide_occluders(
     let targets = sight_targets(&explorer);
     let middle = targets[1];
     let (axis, reach) = ((eye - middle).normalize(), eye.distance(middle));
+    let ground = Ground::under(&world.0.map, explorer.footing);
     let mut covered = [false; 3];
-    for (entity, section, mut opacity, hidden) in &mut sections {
+    for (entity, section, mut opacity, hidden, layers) in &mut sections {
+        if ground.holds(section) {
+            // Footing outranks any delay or fade in progress. The commands apply before
+            // visibility is computed, so this frame already shows the floor.
+            opacity.set_if_neq(Opacity::FULL);
+            if hidden.is_some() {
+                commands.entity(entity).remove::<Hidden>();
+                show(&mut commands, entity, layers);
+            }
+            continue;
+        }
         // Cheap rejection: distance from the section to the line of sight.
         let offset = section.bounds.center - middle;
         let along = offset.dot(axis).clamp(0.0, reach);
         let range = section.bounds.half.length() + 3.0;
         let near = playing && offset.distance_squared(axis * along) < range * range;
         let meets = |target: Vec3, margin| section.bounds.meets_segment(target, eye, margin);
-        let own_floor = section.surface == Some(explorer.footing.surface);
-        let obstructing = near
-            && active
-            && !own_floor
-            && margin(section).is_some_and(|m| targets.iter().any(|t| meets(*t, m)));
-        if near && !obstructing && !own_floor {
+        let obstructing =
+            near && active && margin(section).is_some_and(|m| targets.iter().any(|t| meets(*t, m)));
+        if near && !obstructing {
             for (covered, target) in covered.iter_mut().zip(targets) {
                 *covered |= meets(target, 0.0);
             }
@@ -141,10 +162,11 @@ fn hide_occluders(
                     commands.entity(entity).insert_if_new(SHADOW_ONLY);
                 }
                 Shown::Partly => {
-                    commands.entity(entity).remove::<RenderLayers>();
+                    show(&mut commands, entity, layers);
                 }
                 Shown::Fully => {
-                    commands.entity(entity).remove::<(Hidden, RenderLayers)>();
+                    commands.entity(entity).remove::<Hidden>();
+                    show(&mut commands, entity, layers);
                 }
             }
         } else if obstructing {
@@ -156,6 +178,13 @@ fn hide_occluders(
         sight.lost = lost;
     }
     costs.occlusion = start.elapsed();
+}
+
+/// Brings a section back in front of the camera. Layers set by anything else are kept.
+fn show(commands: &mut Commands, entity: Entity, layers: Option<&RenderLayers>) {
+    if layers == Some(&SHADOW_ONLY) {
+        commands.entity(entity).remove::<RenderLayers>();
+    }
 }
 
 enum Shown {

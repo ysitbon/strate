@@ -2,15 +2,16 @@
 
 use std::time::Duration;
 
+use bevy::camera::visibility::RenderLayers;
 use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
 use district_demo::{District, FOUNDRY_GROUPS, Landmark, Stage};
 use strate_core::id::GroupId;
 
 use crate::camera::{OVERVIEW, Orbit, Tracking, ViewMode, player_view};
-use crate::explorer::Explorer;
+use crate::explorer::{Autopilot, Explorer, Intent};
 use crate::gates::Gate;
-use crate::occlusion::{Hidden, Sight};
+use crate::occlusion::{Hidden, SHADOW_ONLY, Sight};
 use crate::projection::{Projection as Shown, Section};
 use crate::{
     LogicalWorld, camera, cutaway, display, edits, explorer, gates, measure, occlusion, projection,
@@ -286,4 +287,235 @@ fn the_figure_is_visible_all_over_the_district() {
     }
     let defects = &app.world().resource::<Sight>().defects;
     assert!(defects.is_empty(), "{defects:?}");
+}
+
+/// Puts the figure on a surface without letting a frame pass.
+fn stand(app: &mut App, surface: &str, x: f32, z: f32) {
+    let footing = {
+        let map = &app.world().resource::<LogicalWorld>().0.map;
+        let surface = map.surface_named(surface).unwrap();
+        strate_core::surface::Footing { surface: surface.id, position: surface.at(Vec2::new(x, z)) }
+    };
+    let mut query = app.world_mut().query::<&mut Explorer>();
+    query.single_mut(app.world_mut()).unwrap().footing = footing;
+}
+
+/// Why a section of the active floor is not fully drawn right now, if any is not.
+///
+/// Reads what the renderer extracts: the material and the layers, not the intended state.
+fn flaw_of_active_floor(app: &mut App) -> Option<String> {
+    let surface = footing(app).surface;
+    let mut query = app.world_mut().query::<(
+        &Section,
+        &MeshMaterial3d<StandardMaterial>,
+        Option<&RenderLayers>,
+        &Visibility,
+        Has<Hidden>,
+    )>();
+    let materials = app.world().resource::<Assets<StandardMaterial>>();
+    let mut seen = 0;
+    for (section, material, layers, visibility, stale) in query.iter(app.world()) {
+        if section.surface != Some(surface) {
+            continue;
+        }
+        seen += 1;
+        let material = materials.get(&material.0).expect("sections are painted");
+        let alpha = material.base_color.alpha();
+        if material.alpha_mode != AlphaMode::Opaque || alpha < 1.0 {
+            return Some(format!("drawn at {alpha}"));
+        }
+        if !layers.cloned().unwrap_or_default().intersects(&RenderLayers::default()) {
+            return Some("out of the camera layer".into());
+        }
+        if *visibility == Visibility::Hidden || stale {
+            return Some("stale hiding state".into());
+        }
+    }
+    (seen == 0).then(|| "no section at all".into())
+}
+
+fn hidden_sections_of(app: &mut App, surface: &str) -> usize {
+    let id = strate_core::id::SurfaceId::from_name(surface);
+    let mut query = app.world_mut().query_filtered::<&Section, With<Hidden>>();
+    query.iter(app.world()).filter(|s| s.surface == Some(id)).count()
+}
+
+/// Leaves every section of a floor as if it had finished fading.
+fn conceal(app: &mut App, surface: strate_core::id::SurfaceId) {
+    let mut query = app.world_mut().query::<(Entity, &Section)>();
+    let floor: Vec<_> = query
+        .iter(app.world())
+        .filter(|(_, s)| s.surface == Some(surface))
+        .map(|(entity, _)| entity)
+        .collect();
+    for entity in floor {
+        app.world_mut().entity_mut(entity).insert((Hidden::gone(), SHADOW_ONLY));
+    }
+}
+
+fn assert_floor_stays_drawn(app: &mut App, case: &str) {
+    for frame in 1..=30 {
+        app.update();
+        assert_eq!(flaw_of_active_floor(app), None, "{case}, frame {frame}");
+    }
+}
+
+/// The defect reported after P1: a deck hidden from below stayed so once stepped on.
+#[test]
+fn a_hidden_deck_is_whole_on_the_first_frame_it_is_stood_on() {
+    // From a deck that only casts its shadow, then from every step of its fade.
+    for frames in [40, 1, 2, 3, 4, 5, 6] {
+        let mut app = app();
+        stand(&mut app, "lane/bend", 3.0, -10.5);
+        app.world_mut().resource_mut::<Tracking>().snap();
+        for _ in 0..frames {
+            app.update();
+        }
+        assert!(hidden_sections_of(&mut app, "great-bridge") > 0, "the deck starts hidden");
+        stand(&mut app, "great-bridge", 3.0, -3.0);
+        assert_floor_stays_drawn(&mut app, &format!("deck hidden for {frames} frames"));
+    }
+}
+
+#[test]
+fn a_returning_deck_is_whole_on_the_first_frame_it_is_stood_on() {
+    let mut app = app();
+    place(&mut app, "lane/bend", 3.0, -10.5);
+    hold(&mut app, KeyCode::KeyW, 1);
+    stand(&mut app, "lower-plaza", 20.0, 20.0);
+    // Past the delay and halfway through the return.
+    for _ in 0..20 {
+        app.update();
+    }
+    assert!(hidden_sections_of(&mut app, "great-bridge") > 0, "the deck is still returning");
+    stand(&mut app, "great-bridge", 3.0, -3.0);
+    assert_floor_stays_drawn(&mut app, "returning deck");
+}
+
+#[test]
+fn a_jump_onto_a_hidden_floor_shows_it_at_once() {
+    let mut app = app();
+    // The East Dock covers the end of the lane that passes behind it.
+    place(&mut app, "lane/back-stairs", 21.0, -33.0);
+    let dock = strate_core::id::SurfaceId::from_name("east-dock");
+    conceal(&mut app, dock);
+    app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::Digit4);
+    app.update();
+    assert_eq!(footing(&mut app).surface, dock);
+    assert_eq!(flaw_of_active_floor(&mut app), None);
+}
+
+#[test]
+fn a_stage_change_that_moves_the_figure_shows_its_new_floor_at_once() {
+    let mut app = app();
+    hold(&mut app, KeyCode::Digit8, 1);
+    place(&mut app, "foundry/loading-bay", -31.0, -2.0);
+    let dock = strate_core::id::SurfaceId::from_name("west-dock");
+    conceal(&mut app, dock);
+    app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::Digit9);
+    app.update();
+    assert_eq!(footing(&mut app).surface, dock, "the loading bay is gone");
+    assert_eq!(flaw_of_active_floor(&mut app), None);
+}
+
+#[test]
+fn a_rebuilt_projection_draws_the_active_floor_on_its_first_frame() {
+    let mut app = app();
+    place(&mut app, "great-bridge", 3.0, -3.0);
+    let sections: Vec<Entity> = {
+        let mut query = app.world_mut().query_filtered::<Entity, With<Section>>();
+        query.iter(app.world()).collect()
+    };
+    for entity in sections {
+        app.world_mut().despawn(entity);
+    }
+    *app.world_mut().resource_mut::<Shown>() = Shown::default();
+    app.world_mut().resource_mut::<LogicalWorld>().set_changed();
+    assert_floor_stays_drawn(&mut app, "rebuilt projection");
+}
+
+/// Every portal of the district, both ways, with the far side hidden beforehand.
+#[test]
+fn walking_through_any_portal_shows_the_next_floor_at_once() {
+    let mut app = app();
+    let crossings: Vec<_> = {
+        let map = &app.world().resource::<LogicalWorld>().0.map;
+        let both =
+            map.portals().iter().flat_map(|p| [(p.clone(), p.a, p.b), (p.clone(), p.b, p.a)]);
+        both.map(|(portal, from, to)| {
+            let [a, b] = [from, to].map(|id| map.surface(id).unwrap());
+            let toward = (b.boundary.center() - a.boundary.center()).normalize();
+            let middle = Vec2::new(portal.middle().x, portal.middle().z);
+            (a.name.clone(), middle - toward * 0.2, toward, to)
+        })
+        .collect()
+    };
+    let mut crossed = 0;
+    for (name, start, toward, to) in crossings {
+        stand(&mut app, &name, start.x, start.y);
+        app.update();
+        conceal(&mut app, to);
+        app.world_mut().insert_resource(Autopilot);
+        app.world_mut().resource_mut::<Intent>().direction = toward;
+        for _ in 0..8 {
+            app.update();
+            assert_eq!(flaw_of_active_floor(&mut app), None, "from {name}");
+            if footing(&mut app).surface == to {
+                crossed += 1;
+                break;
+            }
+        }
+        app.world_mut().resource_mut::<Intent>().direction = Vec2::ZERO;
+    }
+    let portals = app.world().resource::<LogicalWorld>().0.map.portals().len();
+    assert!(crossed > portals * 3 / 2, "{crossed} crossings of {portals} portals");
+}
+
+/// Straddling a joint, the next floor is drawn under the feet but not over its whole length.
+#[test]
+fn a_joint_keeps_the_floor_on_both_sides() {
+    let mut app = app();
+    let bridge = strate_core::id::SurfaceId::from_name("great-bridge");
+    let world = &app.world().resource::<LogicalWorld>().0;
+    let (portal, dock) = world
+        .map
+        .exits(bridge)
+        .map(|p| (p.middle(), p.other(bridge)))
+        .find(|(_, side)| world.map.surface(*side).unwrap().name == "east-dock")
+        .unwrap();
+    let dock = world.map.surface(dock).unwrap().clone();
+    let inward = (dock.boundary.center() - Vec2::new(portal.x, portal.z)).normalize();
+    let at = Vec2::new(portal.x, portal.z) + inward * 0.2;
+    conceal(&mut app, bridge);
+    let all = hidden_sections_of(&mut app, "great-bridge");
+    stand(&mut app, "east-dock", at.x, at.y);
+    app.update();
+    assert_eq!(flaw_of_active_floor(&mut app), None);
+    let left = hidden_sections_of(&mut app, "great-bridge");
+    assert!((1..all).contains(&left), "{left} of {all} sections still hidden");
+}
+
+/// The lane passes below the bridge without touching it.
+#[test]
+fn a_deck_overhead_is_not_ground() {
+    let mut app = app();
+    place(&mut app, "lane/underpass", 3.0, -3.0);
+    conceal(&mut app, strate_core::id::SurfaceId::from_name("great-bridge"));
+    let before = hidden_sections_of(&mut app, "great-bridge");
+    app.update();
+    assert_eq!(hidden_sections_of(&mut app, "great-bridge"), before);
+}
+
+#[test]
+fn layers_set_by_other_features_survive_the_restoration() {
+    let mut app = app();
+    let dock = strate_core::id::SurfaceId::from_name("east-dock");
+    conceal(&mut app, dock);
+    let own = RenderLayers::layer(0).with(5);
+    let mut query = app.world_mut().query::<(Entity, &Section)>();
+    let tagged = query.iter(app.world()).find(|(_, s)| s.surface == Some(dock)).unwrap().0;
+    app.world_mut().entity_mut(tagged).insert(own.clone());
+    stand(&mut app, "east-dock", 22.0, -22.0);
+    app.update();
+    assert_eq!(app.world().get::<RenderLayers>(tagged), Some(&own));
 }
