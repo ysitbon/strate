@@ -42,7 +42,7 @@ Accept only after checking real motion. A visible center pixel, a passing ray te
 
 ## P1.6 — Prove scale with one inhabited section
 
-**Implemented and awaiting human acceptance.** See the [results](p1-6-results.md). Launch it with `cargo run --release -- --layout scale`.
+**Implemented and played by hand. Final acceptance waits for the correction review.** See the [results](p1-6-results.md). Launch it with `cargo run --release -- --layout scale`.
 
 ### Diagnose the existing proportions
 

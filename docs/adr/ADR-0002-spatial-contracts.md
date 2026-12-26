@@ -52,6 +52,12 @@ Count each region once per level using a documented boundary convention. Subtrac
 | S5 | A change validates the final solids against affected routes, including cut fragments and previously existing solids beside newly opened routes. | Add a column in a lane and cut off its top in the same edit. The remaining column still blocks the lane. |
 | S6 | Regenerating a shell, entering a room or switching detail preserves world-space connections, access and IDs within the declared tolerances. | Loading a stair moves its upper threshold or reopens a closed gate. |
 
+### How the checks decide
+
+- **Validation is exact.** A pass or a failure comes from clipped shapes, never from sample points, because anything thinner than a grid slips through. The joint tolerance decides whether there is a fault. It does not change the areas and heights that are reported.
+- **A protected volume names its occupants.** A shaft or a void lists the walkways and parts that belong in it. Everything else that crosses it is a fault, whatever its role, and even if it can be walked on. A void may cover a walkway along its foot.
+- **S6 applies to a world that nobody meant to change.** It compares what each threshold joins and which passage closes it, not only its shape. Additions pass. An edit that means to change a connection expects exactly that report.
+
 Use the controller on real passages as well as graph checks. A reserved future room only promises fit. Report it separately from rooms already reachable on foot.
 
 ## Transformations and cost

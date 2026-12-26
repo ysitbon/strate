@@ -2,7 +2,7 @@
 
 One section of a denser district, built at human scale in plain gray. The player starts in a lower street, enters a building, climbs through it, and leaves by another facade onto a street 17 m higher.
 
-**Status: implemented and awaiting human acceptance.** Every image, clip, and figure below comes from a script or a test. Nobody has played this section yet. [What a person has to judge](#what-a-person-has-to-judge) lists the open questions.
+**Status: played by hand, final acceptance pending.** The project owner played the section and found it useful for scale, with clear limits on verticality, variety, and visibility. The [playtest](#manual-playtest) records what they said. A technical review then found five gaps in the checks. The [correction review](#correction-review) describes them, and final acceptance waits for it. Every image, clip, and figure below comes from a script or a test.
 
 ```sh
 cargo run --release -- --layout scale   # the new section
@@ -47,7 +47,7 @@ flowchart LR
     Catwalk --> Upper
 ```
 
-Every link works both ways. The works stairs are the second way back, so both streets stay joined when the upper door of the residence is closed with F6.
+Every link works both ways. The works stairs are the second way back, so both streets stay joined when the upper door of the residence is closed with F6. A test walks that detour on foot.
 
 ## Plans and sections
 
@@ -74,24 +74,50 @@ These drawings are computed from the solids and floors that the player walks on.
 | Private door | 1.0 × 2.2 m | 1.0 × 2.2 m |
 | Parapet | 1.0 m | 1.0 m |
 | Public width and headroom | 2.2 m and 2.6 m | 2.20 m at the narrowest door, 2.70 m at the lowest point |
-| Residential flight | 10 risers of 0.17 m, run of 2.7 m | Same, 2.30 m wide, at least 2.76 m of headroom |
+| Residential flight | 10 risers of 0.17 m, run of 2.7 m | Same, 2.30 m wide, at least 2.97 m of headroom |
 | Playable relief | 15 to 25 m | 18.70 m, from −1.70 to +17.00 |
 | Occupied extent | 80 to 120 m | About 87 × 63 m on foot, beyond which the works and the skyline continue |
 
-**Deviations.** The works stairs use treads of 0.28 m and flights of 25 risers. They are industrial stairs, 4.25 m per flight. The large hall is one volume: its intermediate levels are the gantry at 8.5 m and the catwalk at 17 m, above the 5 to 8 m asked for a workshop floor.
+**Deviations.** The works stairs use treads of 0.28 m and flights of 25 risers, 2.34 m wide. They are industrial stairs, 4.25 m per flight. The large hall is one volume: its intermediate levels are the gantry at 8.5 m and the catwalk at 17 m, above the 5 to 8 m asked for a workshop floor.
 
 ### Areas
 
-Each square meter of a floor is counted once.
+Each square meter of a floor is counted once, in the first column that applies from left to right.
 
-| Visitable building | Gross m² | Structure | Walkable | Reserved | Shafts | Voids | Unassigned |
+| Visitable building | Gross m² | Walkable | Structure | Reserved | Shafts | Voids | Unassigned |
 |---|---|---|---|---|---|---|---|
-| Residence, 8 floors | 4,987 | 567 | 502 | 3,445 | 136 | 73 | 264 |
-| Infill, 5 floors | 626 | 66 | 60 | 473 | 0 | 0 | 26 |
-| Works, ground floor | 6,001 | 287 | 525 | 4,933 | 0 | 0 | 255 |
-| **All 17 buildings with measured floors** | 14,290 | 1,551 | 1,308 | 10,375 | 136 | 119 | 801 |
+| Residence, 8 floors | 4,987 | 514 | 510 | 3,551 | 187 | 74 | 150 |
+| Infill, 5 floors | 626 | 63 | 61 | 483 | 0 | 0 | 20 |
+| Works, ground floor | 6,000 | 526 | 288 | 4,932 | 0 | 0 | 254 |
+| **All 17 buildings with measured floors** | 14,290 | 1,461 | 1,314 | 10,539 | 187 | 120 | 668 |
 
-"Unassigned" is mostly the space between a wall and the room behind it. The open ground of the streets is not in this table. All walkways together cover 2,820 m².
+The residence, floor by floor:
+
+| Floor | Gross m² | Walkable | Structure | Reserved | Shafts | Voids | Unassigned |
+|---|---|---|---|---|---|---|---|
+| +0.00 m | 720 | 164 | 79 | 465 | 0 | 0 | 13 |
+| +3.40 m | 720 | 157 | 68 | 386 | 0 | 74 | 36 |
+| +6.80 m | 720 | 34 | 69 | 598 | 0 | 0 | 19 |
+| +10.20 m | 720 | 110 | 69 | 497 | 24 | 0 | 20 |
+| +13.60 m | 720 | 34 | 73 | 561 | 35 | 0 | 17 |
+| +17.00 m | 720 | 12 | 68 | 561 | 59 | 0 | 21 |
+| +20.40 m | 436 | 0 | 57 | 329 | 35 | 0 | 15 |
+| +23.80 m | 231 | 0 | 31 | 155 | 35 | 0 | 10 |
+
+The open ground of the streets is not in these tables. All walkways together cover 2,820 m².
+
+| Term | Meaning |
+|---|---|
+| Gross | Outline of the building at the level of the cut, up to the outer faces of its walls |
+| Walkable | Walkways between this floor and the next one, with flights and landings |
+| Structure | Walls, columns, and solid masses at the level of the cut |
+| Reserved footprint | Whole outline of the reserved rooms, whatever stands in them: 10,552 m² |
+| Usable reserved interior | The same without anything that rises more than 10 cm from the floor: 10,539 m² |
+| Reserved, in the tables | Reserved rooms at the level of the cut, without solids and walkways |
+| Shafts, voids | Declared volumes, without the walkways and solids in them |
+| Unassigned | Neither used nor promised, mostly the space between a wall and the room behind it |
+
+**Method.** Each floor is cut 1.2 m above its finished level. Shapes are clipped as polygons, so no sampling resolution is involved. What remains is rounding, less than 0.05 m² on the largest floor. Usable area and the reserved column answer different questions: a low bench counts only in the first. They agree here because nothing in a reserved room ends below the cut. The survey prints both for each building.
 
 ### What can be entered
 
@@ -99,8 +125,8 @@ Each square meter of a floor is counted once.
 |---|---|---|
 | Visitable buildings | 3 | Residence, infill, works |
 | Accessible rooms, stairs aside | 12 | Entrance, hall, corridor, rear room, gallery, two rooms of a flat, wash house, shop, works nave, gantry, catwalk |
-| Reserved interiors | 94 | 10,543 m² that fit, with at least 2.60 m clear. **No walkway leads into them yet.** |
-| Reserved shafts | 1 | Above the first stair |
+| Reserved interiors | 94 | 10,539 m² usable, with at least 2.60 m clear. **No walkway leads into them yet.** |
+| Reserved shafts | 3 | Both stairs of the residence, and the shaft above the first one |
 | Protected voids | 11 | Streets, courts, and future connections |
 | Closed volumes | 101 | Upper storeys of neighbors, service blocks, and skyline. Solid, no interior promised. |
 
@@ -114,6 +140,8 @@ Each square meter of a floor is counted once.
 | ![Wash house](captures/p1-6/wash-house.jpg) Wash house, between the two stairs | ![Upper street](captures/p1-6/08-upper-street.jpg) Upper street, in front of the residence |
 | ![Works hall](captures/p1-6/04-works-hall.jpg) Works hall, from its floor | ![Works catwalk](captures/p1-6/works-catwalk.jpg) The same hall from the catwalk, 17 m up |
 | ![View back](captures/p1-6/09-belvedere.jpg) The view back from the belvedere | ![Section](captures/p1-6/section.jpg) Cutaway of the residence and the works, colored by era |
+
+The clips were recorded before the [corrections](#correction-review), which are barely visible in them.
 
 | Clip | Shows |
 |---|---|
@@ -159,11 +187,13 @@ The seven poses give the same figures, at 16:9 and at 16:10. Each strip shows 30
 
 | | Checked on this section | Result |
 |---|---|---|
-| S1 | Rooms and reserves fit in their envelope, do not overlap, and have their clear height | Pass |
+| S1 | Rooms and reserves fit in their envelope, do not overlap, and have their clear height. Only declared occupants stand in shafts and voids. | Pass |
 | S2 | Entrances are reachable and wide enough. Windows light the room they belong to. | Pass |
 | S3 | Risers, treads, landings, slab openings, and headroom of every flight | Pass, 15 flights |
-| S6 | A rebuild gives the same IDs, floors, connections, and closed gates | Pass |
+| S6 | A rebuild gives the same IDs, floors, and thresholds, joined in the same way, and each door still closes the same ones | Pass |
 | S4, S5 | Transformations | Not started, they belong to P1.7 |
+
+The checks cut shapes instead of sampling points. An intrusion counts once it reaches 2 cm into a volume, the tolerance of a joint, however thin it is.
 
 All 73 walkways can be reached. Every link is walked both ways, and every floor is pushed against from all sides without escaping or entering a solid.
 
@@ -173,14 +203,16 @@ The view of [P1.5](p1-5-results.md) is reused. Inside an eight-storey building, 
 
 - **Checked everywhere.** On a grid over every walkway: no shown floor gives way, nothing floats, no building is left in front of the figure.
 - **In motion.** Five walks are judged frame by frame at 30, 60, and 120 Hz.
-- **At rest.** In 22 places at 1600 × 900, 8 pixels change in total, at most 2 in one place.
-- **P1.** Of 48 captures, 28 are identical to those of `main`. Most others differ by at most 54 color values. The exceptions are the diagnostic views that color parts arbitrarily, and *leaving the sump*, where 131 pixels of grain change in the soft edge of one opening.
+- **At rest.** In 22 places at 1600 × 900, 9 pixels change in total, at most 2 in one place.
+- **P1.** Its 48 captures match those of `main`, apart from isolated pixels that also change between two runs of one build, and the diagnostic views that color parts arbitrarily. In *leaving the sump*, about 700 pixels of grain differ in the soft edge of one opening, which keeps its shape.
 
 **Two defects fixed on the way.** The view reported the figure as hidden on the first frame of a session, because the pass of the older modes also judged it. A walker turning on a landing cut the corner of the flight. The route now goes through the middle of the landing.
 
 ## Performance
 
 One fast desktop computer, 1600 × 900, no frame limit, nothing else running. Walks differ in length and content, so compare the columns with care. "P1 on `main`" is the build before this work.
+
+These figures come from the first version. The corrections change no system that runs during a frame, only how the area of a polygon is rounded, and remove 22 sections from the 16,503. A new run on the same computer was held at 60 Hz by the desktop, for this build and for `main` alike, so it neither confirms nor replaces them.
 
 | | P1 on `main` | P1, this build | P1.6 section |
 |---|---|---|---|
@@ -198,7 +230,7 @@ One fast desktop computer, 1600 × 900, no frame limit, nothing else running. Wa
 | Meshes / materials | 132 / 17 | 132 / 17 | 150 / 17 |
 | Process memory, walking | 0.48 GiB | 0.48–0.52 GiB | 0.51–0.55 GiB |
 
-The section has 4,129 logical parts, and 2,798 of them are trim. P1 takes longer to build because it replays its history. Triangle counts were not measured.
+The section has 4,107 logical parts, and 2,798 of them are trim. P1 takes longer to build because it replays its history. Triangle counts were not measured.
 
 **For P1.8 and P2**
 
@@ -207,13 +239,86 @@ The section has 4,129 logical parts, and 2,798 of them are trim. P1 takes longer
 - **Draw calls do not grow.** Neither GPU time nor materials call for a change.
 - No streaming was added.
 
+## Correction review
+
+A technical review of the first version raised five points. All five were confirmed. For A, B, C, and E, fixtures first failed on the original code. D was a missing test: the way around the closed door worked as soon as it was walked.
+
+| Finding | Cause | Now |
+|---|---|---|
+| **A.** Thin intrusions passed the checks | Volumes, headroom, openings, and overhangs were sampled at points. Ten of eleven adversarial fixtures passed unseen, such as a 10 cm beam between two rows. | Shapes are clipped exactly |
+| **B.** Foreign floors in shafts passed | Every walkable part and every trim was exempt | A shaft or a void names its occupants, and nothing else may cross it |
+| **C.** A rebuild could rewire a door | Only the position of thresholds and the state of passages were compared. A closed door could move to another route without a report. | Joined floors, thresholds and floors of a passage, and the state of each threshold are compared too |
+| **D.** The closed door was only tested on the graph | The walking test ran with all doors open. This page claimed more than that. | The detour is walked with the real movement function |
+| **E.** 10,375 m² against 10,543 m² | Both figures were sampled, each on a grid of its own | Both are cut exactly, and give 10,539 m² |
+
+**What stronger checks found in the section**
+
+- Remnants of each storey slab stood in both stairs of the residence, under the flights and inside the wall between them. They are cut away. Five flights had 2.70 m of headroom under them, and now have at least 2.97 m.
+- The last flight of the works left 2.18 m between its rail posts, where 2.20 m are required. All four flights of the works are now 4 cm wider.
+- Three street voids claimed the depth of the cornices and pilasters beside them. They are now measured between these.
+- The allowance for landings was 5 cm, to absorb sampling. It is now 1 mm. The 2 cm allowance on openings is gone too.
+
+**Where the 168 m² came from.** No area was lost, unowned, or counted twice. The cells of 25 cm were laid over each building, and made many of its walls of 40 cm two cells thick.
+
+| Source, measured on the original code | m² |
+|---|---|
+| Grid laid over each building, against the exact area | 148.1 |
+| Walls thickened by 1 cm on each face | 16.2 |
+| Grid laid over each room, in the other figure | 3.3 |
+| **Difference** | **167.6** |
+
+With cells of 3 cm and a probe of 1 mm, the original code gives 10,540 m², which confirms the exact result. Tests now require that the categories of every floor add up to its gross area, that exactly one floor cuts each reserved room, and that both figures agree for every building.
+
+**Tests.** The fixtures are in [`intrusions.rs`](../../crates/strate-core/tests/intrusions.rs) for A, [`protected.rs`](../../crates/strate-core/tests/protected.rs) for B, [`continuity.rs`](../../crates/strate-core/tests/continuity.rs) for C, and [`areas.rs`](../../crates/strate-core/tests/areas.rs) for E. The walk of D and the checks on the real section are in [`scale.rs`](../../demos/district/tests/acceptance/scale.rs).
+
+**What remains**
+
+- Solids are boxes and outlines are convex. A curved or concave shape has to be split first.
+- Portals have no direction, so S6 cannot compare one. One-way passages would need that first.
+- S6 compares thresholds and passages. It does not report a floor that changes shape away from its thresholds.
+
+### Cost of the checks
+
+They run in tests and tools, never during a frame. Median of seven runs, in milliseconds.
+
+| | Original, sampled | Now, exact |
+|---|---|---|
+| Building the whole district | 129 | 128 |
+| S1, reserved volumes | 349 | 15 |
+| S1, occupants of shafts and voids | Not measured | 0.1 |
+| S2, all thresholds | 7.7 | 3.4 |
+| S3, all flights | 1.5 | 0.6 |
+| Free space over all walkways | 0.4 | 0.4 |
+| S6, overhangs | 15 | 10 |
+| S6, comparison of two maps | Not measured | Less than 0.01 |
+
+Copies of the section side by side show the growth:
+
+| Copies | 1 | 2 | 4 | 8 |
+|---|---|---|---|---|
+| Parts | 4,107 | 8,214 | 16,428 | 32,856 |
+| Reserved volumes | 108 | 216 | 432 | 864 |
+| Solids handed to the exact test of S1 | 2,714 | 6,372 | 12,321 | 22,794 |
+| Most for a single volume | 116 | 179 | 179 | 179 |
+| S1, reserved volumes | 15 ms | 35 ms | 71 ms | 141 ms |
+| Heap allocations of S1 | 132,000 | 302,000 | 584,000 | 1,114,000 |
+| S6, overhangs | 10 ms | 26 ms | 54 ms | 179 ms |
+| Index and supports of the structure | 41 ms | 85 ms | 190 ms | 383 ms |
+
+The index hands over 0.6 % of the pairs of volume and part at one copy, and 0.08 % at eight. Three points matter for a larger district:
+
+- **Volumes are compared in pairs**, as are volumes and walkways. Their bounds settle most pairs without an allocation, so this does not show yet. Thousands of volumes will need an index.
+- **Overhangs look through all parts for each building**, and grow faster than the district.
+- **The index has no levels.** Its cells are 4 m wide in plan and reach from the ground to the sky, so every query near a tall tower looks at all of its storeys.
+
 ## Checks
 
 | Automated | Result |
 |---|---|
-| `cargo test --workspace` | 215 tests pass: 57 in the core, 47 in the district, 111 in the headless application |
+| `cargo test --workspace` | 262 tests pass: 99 in the core, 52 in the district, 111 in the headless application |
 | `cargo fmt --all --check` and `cargo clippy --workspace --all-targets -- -D warnings` | Clean |
-| Scripted walk from the lower to the upper street, and back | Pass, with the residence door open and closed |
+| Scripted walk from the lower to the upper street and back, all doors open | Pass |
+| Scripted walk with the upper door closed: against the door from both sides, up and back through the works, then through the residence once the door is open again | Pass |
 
 ```sh
 cargo run --release -- --layout scale --size 1600x900 --capture <directory>   # images and figures.csv
@@ -221,15 +326,8 @@ cargo run --release -- --layout scale --size 1280x720 --record <directory>    # 
 cargo run --release -- --layout scale --size 1600x900 --still <directory>     # pixels that change at rest
 cargo run --release -- --layout scale --size 1600x900 --bench                 # frame and system times
 cargo run --release -p district-demo --example survey -- <directory>          # drawings, and tables on standard output
+cargo run --release -p district-demo --example contract_cost                  # cost of the spatial checks
 ```
-
-### What a person has to judge
-
-1. Does the figure feel small, and still easy to read and to steer?
-2. Is it clear, without instructions, where the entrance is and how to go on after the wash house?
-3. Is the first street recognized from the belvedere?
-4. Does the section feel like part of a larger city?
-5. Is 40 m the right distance?
 
 ### Recommended walkthrough
 
@@ -247,6 +345,37 @@ About five minutes. W walks up the screen, which is north-west.
 
 Keys 1 to 6 jump to the lower street, the residence door, the works hall, the courtyard, the upper street, and the belvedere.
 
+## Manual playtest
+
+The project owner played the section after the first version. What follows is their assessment. Nothing in it is implemented here. It is input for P1.6.1 and for a later revision of the roadmap.
+
+The human scale is a useful improvement. The section does not yet feel like part of a megacity.
+
+**Visibility and camera, for P1.6.1**
+
+- The local halo adds little in several situations.
+- The view sometimes removes too much, and at other times leaves foreground elements that should go.
+- Stairs are still confusing. The flight in use, the landing just left, and the next destination are hard to grasp together.
+- Removing so much of the surrounding architecture weakens the sense of density and height.
+
+**City and architecture, for later districts**
+
+- Verticality is very insufficient.
+- The architecture repeats itself, and looks deliberately arranged instead of accumulated.
+- Organic construction is very limited, and there is little of a labyrinth to explore.
+- The lower and upper streets are too regular and too consistently horizontal.
+- The scale of a megacity is absent.
+
+**Direction for future districts**
+
+A district should show centuries of construction by its inhabitants. The reference is the spatial form of historic Jerusalem, its streets and its circulation, read through a futuristic industrial city. The layered rhythm of exploration in *The Ascent* is a second one. The city keeps an architectural identity of its own.
+
+- **Ground:** irregular terrain, streets that climb and descend continuously, short stair flights within them, irregular intermediate levels, and terraced public spaces.
+- **Streets:** narrow winding alleys, successive changes of direction, covered streets through existing buildings, and routes through courtyards and over rooftops.
+- **Buildings:** older infrastructure absorbed by newer buildings, and entrances at different heights along a single facade.
+- **Connections:** dense and sometimes chaotic, with unexpected shortcuts.
+- **Circulation:** elevators, freight lifts, mechanical platforms, maintenance ladders, spiral staircases, emergency stairways, rooftop connections, service galleries, and one-way shortcuts, with another way whenever a machine is unavailable.
+
 ## Known limitations
 
 - **The view back is partial.** The belvedere shows the yard, its entrance, and a strip of the first street of at least 10 m². The bridge itself and the roofs in front cover the rest.
@@ -255,12 +384,14 @@ Keys 1 to 6 jump to the lower street, the residence door, the works hall, the co
 - **Neighbors are closed.** Their ground floors and some upper floors hold reserved rooms. The rest is solid.
 - **Shadows stay.** Interiors keep the shadow of a hidden roof, as in P1.5.
 - **Spaces and envelopes are declared by hand.**
+- **Thin parts over a walkway.** The check of the walking space ignores less than 100 cm² of overlap, as in P1. Declared rooms and flights have an exact check of their own. On flights, it leaves out 8 cm along the rails.
+- **An admitted part is trusted.** If it grows inside its shaft, only the headroom of the flights can object.
 - **Contacts, not loads.** Supports are checked for contact. Strength is not modeled.
 - **One computer** was measured.
 
 ## Next, for P1.7
 
-1. Play the section and settle the camera distance.
+1. Revise the visibility in a dedicated P1.6.1, from the [playtest](#manual-playtest).
 2. Implement S4 and S5 before any transformation of these buildings.
 3. Start with the viaduct: its bays, the gatehouse, and the high door of the works already tell its history.
 4. Open one reserved interior in a neighbor, to test that a reserve can become a room without moving its shell.

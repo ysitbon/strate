@@ -7,7 +7,7 @@ STRATE is a Rust engine project for generating and transforming 3D worlds. The f
 P1 is the playable reference. [Plan V5](docs/demo/plan-v5.md) defines the next experiments.
 
 - **P1.5** makes the figure and the space around it readable: roofs and foreground buildings leave the view, and walls on the camera side are cut. The project owner accepted it for this iteration. See its [results](docs/demo/p1-5-results.md).
-- **P1.6** adds a second layout at human scale. A lower street leads into a building, up its stairs, and out onto a street 17 m higher. It is implemented and awaits human acceptance. See its [results](docs/demo/p1-6-results.md).
+- **P1.6** adds a second layout at human scale. A lower street leads into a building, up its stairs, and out onto a street 17 m higher. The project owner has played it. Final acceptance waits for a correction review. See its [results](docs/demo/p1-6-results.md).
 
 The building history and navigation studies follow, then P2.
 
