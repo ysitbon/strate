@@ -173,6 +173,52 @@ impl ConvexPolygon {
         Some(out)
     }
 
+    /// What is left once `hole` is taken out, as convex pieces that do not overlap.
+    #[must_use]
+    pub fn without(&self, hole: &Self) -> Vec<Self> {
+        if self.intersection(hole).is_none() {
+            return vec![self.clone()];
+        }
+        let mut rest = self.clone();
+        let mut out = Vec::new();
+        for (a, b) in hole.edges() {
+            let n = perp((b - a).normalize());
+            let offset = n.dot(a);
+            out.extend(rest.clip(-n, -offset));
+            match rest.clip(n, offset) {
+                Some(inside) => rest = inside,
+                None => break,
+            }
+        }
+        out
+    }
+
+    /// Moves every edge outward by `distance`, or inward when it is negative. Returns `None`
+    /// when nothing remains.
+    ///
+    /// Sharp corners are cut back, so that no point of the result lies farther than
+    /// `distance * 2.0.sqrt()` from the original.
+    #[must_use]
+    pub fn offset(&self, distance: f32) -> Option<Self> {
+        let (min, max) = self.bounds();
+        let room = Vec2::splat(distance.max(0.0) * 2.0 + 0.1);
+        let mut out = Self::rect(min - room, max + room);
+        for (a, b) in self.edges() {
+            let n = perp((b - a).normalize());
+            out = out.clip(n, n.dot(a) - distance)?;
+        }
+        let n = self.points.len();
+        for i in 0..n {
+            let (a, b, c) = (self.points[i], self.points[(i + 1) % n], self.points[(i + 2) % n]);
+            let (before, after) = (perp((b - a).normalize()), perp((c - b).normalize()));
+            if distance > 0.0 && before.dot(after) < -1e-3 {
+                let middle = (before + after).normalize();
+                out = out.clip(middle, middle.dot(b) - distance)?;
+            }
+        }
+        Some(out)
+    }
+
     /// Displacement that moves a disk clear of the polygon, or `None` if it already is.
     #[must_use]
     pub fn push_out(&self, p: Vec2, radius: f32) -> Option<Vec2> {
@@ -197,9 +243,11 @@ impl ConvexPolygon {
     }
 }
 
+/// Measured from the first point. From the origin, the area of a small polygon far away would
+/// drown in rounding.
 fn signed_area(points: &[Vec2]) -> f32 {
-    let n = points.len();
-    (0..n).map(|i| points[i].perp_dot(points[(i + 1) % n])).sum::<f32>() * 0.5
+    let Some((&first, rest)) = points.split_first() else { return 0.0 };
+    rest.windows(2).map(|w| (w[0] - first).perp_dot(w[1] - first)).sum::<f32>() * 0.5
 }
 
 /// Axis-aligned bounds.
@@ -489,6 +537,36 @@ mod tests {
         let low = beam.footprint_between(0.0, 2.0).unwrap().bounds();
         assert!(low.1.x < 2.5, "the slice must not cover the whole beam: {low:?}");
         assert!(beam.footprint_between(12.0, 14.0).is_none());
+    }
+
+    #[test]
+    fn a_hole_leaves_pieces_that_add_up() {
+        // Far from the origin, where rounding is at its worst.
+        let at = Vec2::new(900.0, -700.0);
+        let floor = ConvexPolygon::rect(at, at + Vec2::splat(6.0));
+        let turned = [(3.0, 1.0), (5.0, 3.0), (3.0, 5.0), (1.0, 3.0)];
+        let hole = ConvexPolygon::new(turned.map(|(x, z)| at + Vec2::new(x, z)).to_vec()).unwrap();
+        let pieces = floor.without(&hole);
+        let area: f32 = pieces.iter().map(ConvexPolygon::area).sum();
+        assert!((area - 28.0).abs() < 1e-2, "{area}");
+        assert!(pieces.iter().all(|p| p.intersection(&hole).is_none_or(|s| s.area() < 1e-2)));
+        let away = ConvexPolygon::rect(at + Vec2::splat(7.0), at + Vec2::splat(8.0));
+        assert_eq!(floor.without(&away).len(), 1, "not cut for nothing");
+        assert!(hole.without(&floor).is_empty());
+    }
+
+    #[test]
+    fn an_offset_moves_edges_without_growing_spikes() {
+        let square = ConvexPolygon::rect(Vec2::ZERO, Vec2::splat(2.0));
+        assert!((square.offset(0.5).unwrap().area() - 9.0).abs() < 1e-4);
+        assert!((square.offset(-0.5).unwrap().area() - 1.0).abs() < 1e-4);
+        assert!(square.offset(-1.1).is_none());
+        // A plain miter would send the sharp corner ten times farther.
+        let blade = vec![Vec2::ZERO, Vec2::new(10.0, -1.0), Vec2::new(10.0, 1.0)];
+        let blade = ConvexPolygon::new(blade).unwrap();
+        let grown = blade.offset(0.1).unwrap();
+        assert!(blade.points().iter().all(|p| grown.contains(*p, -0.09)));
+        assert!(grown.points().iter().all(|p| blade.distance(*p) < 0.1415), "{grown:?}");
     }
 
     #[test]

@@ -1,57 +1,53 @@
-//! Free height above a point, counted down to the lowest solid of any kind.
+//! Free height above a floor, down to the lowest solid of any kind.
 
-use glam::{Vec2, Vec3};
+use glam::{Vec2, Vec3Swizzles};
 
-use crate::geometry::{Bounds, ConvexPolygon};
-use crate::solids::SolidIndex;
+use crate::contract::cover::{lowest_over, parts_over, remove};
+use crate::geometry::{ConvexPolygon, perp};
 use crate::structure::Structure;
-use crate::surface::Surface;
+use crate::surface::{Surface, WalkMap};
 
-/// What stands or hangs over a point of a floor.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Above {
-    /// A solid rises from the floor or passes through the height of a step.
-    Occupied,
-    /// Height of the lowest solid above the floor. Infinite under the sky.
-    Free(f32),
-}
+/// Higher than anything built.
+pub(super) const SKY: f32 = 1e5;
 
-/// Looks up from a floor. Solids that end below `step` are walked over.
+/// Lowest free height over a surface, measured from the walking line. Zero when something
+/// rises from the floor.
+///
+/// Exact for any solid and any slope. Only a strip of width `edging` along the closed edges is
+/// left out, for the rails and jambs that stand there. Open portals have no such strip.
 #[must_use]
-pub fn above(solids: &SolidIndex, p: Vec2, floor: f32, step: f32) -> Above {
-    const REACH: f32 = 1000.0;
-    let request =
-        Bounds { min: Vec3::new(p.x, floor + step, p.y), max: Vec3::new(p.x, floor + REACH, p.y) };
+pub fn headroom(
+    structure: &Structure,
+    map: &WalkMap,
+    surface: &Surface,
+    step: f32,
+    edging: f32,
+) -> f32 {
+    let mut pieces = vec![surface.boundary.clone()];
+    for barrier in map.barriers(surface.id) {
+        let [a, b] = barrier.ends.map(|e| e.xz());
+        remove(&mut pieces, &strip(a, b, surface.boundary.center(), edging));
+    }
+    let floor = surface.plane();
+    let low = surface.elevation_range().0;
+    let near: Vec<_> = parts_over(structure, &surface.boundary, (low + step, SKY)).collect();
     let mut lowest = f32::INFINITY;
-    let mut occupied = false;
-    solids.for_each_near(&request, 1e-3, |solid| {
-        let Some((low, high)) = solid.shape.span_over(p) else { return };
-        if high > floor + step {
-            occupied |= low < floor + step;
-            lowest = lowest.min(low - floor);
+    for part in near {
+        for piece in &pieces {
+            if let Some(found) = lowest_over(&part.shape, piece, floor, step) {
+                lowest = lowest.min(found);
+            }
         }
-    });
-    if occupied { Above::Occupied } else { Above::Free(lowest) }
+    }
+    if lowest <= step + 1e-3 { 0.0 } else { lowest }
 }
 
-/// Centers of the cells of a grid that covers an outline from edge to edge.
-pub(super) fn cells(outline: &ConvexPolygon, spacing: f32) -> Vec<Vec2> {
-    let (min, max) = outline.bounds();
-    let count = ((max - min) / spacing).ceil().max(Vec2::ONE);
-    let size = (max - min) / count;
-    let at = |x: u32, z: u32| min + size * (Vec2::new(x as f32, z as f32) + 0.5);
-    (0..count.y as u32)
-        .flat_map(|z| (0..count.x as u32).map(move |x| at(x, z)))
-        .filter(|p| outline.contains(*p, 0.0))
-        .collect()
-}
-
-/// Lowest free height over a surface, measured from the walking line. Zero when occupied.
-#[must_use]
-pub fn headroom(structure: &Structure, surface: &Surface, step: f32, spacing: f32) -> f32 {
-    let free = |p: Vec2| match above(structure.solids(), p, surface.height_at(p), step) {
-        Above::Occupied => 0.0,
-        Above::Free(height) => height,
-    };
-    cells(&surface.boundary, spacing).into_iter().map(free).fold(f32::INFINITY, f32::min)
+/// The band of a given width along one edge, on the side of `inside`.
+fn strip(a: Vec2, b: Vec2, inside: Vec2, width: f32) -> ConvexPolygon {
+    let normal = perp((b - a).normalize());
+    let normal = if normal.dot(inside - a) < 0.0 { -normal } else { normal };
+    let outward = normal * -0.01;
+    let inward = normal * width;
+    ConvexPolygon::new(vec![a + outward, b + outward, b + inward, a + inward])
+        .expect("a barrier has a length")
 }

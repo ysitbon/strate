@@ -2,9 +2,11 @@
 
 use glam::{Vec2, Vec3, Vec3Swizzles};
 
-use crate::contract::clearance::{Above, above};
+use crate::contract::clearance::SKY;
+use crate::contract::cover::{core, lowest_over, parts_over};
 use crate::contract::envelope::Reserve;
-use crate::geometry::{Bounds, OrientedBox};
+use crate::convex::Plane;
+use crate::geometry::{Bounds, ConvexPolygon, OrientedBox, perp};
 use crate::id::{PartId, SurfaceId};
 use crate::routes::reachable;
 use crate::space::Spaces;
@@ -41,38 +43,44 @@ pub enum EntranceFault {
 /// Widest stretch of a portal that stays free up to `height`, and the free height above it.
 ///
 /// Solids are looked for a little on each side of the line, so a column that stands just
-/// behind a door is found.
+/// behind a door is found. Exact for any solid: the width is what remains between them.
 #[must_use]
 pub fn clear_opening(structure: &Structure, portal: &Portal, height: f32, step: f32) -> Doorway {
-    const SPACING: f32 = 0.05;
     const DEPTH: f32 = 0.35;
     let [a, b] = portal.ends.map(|e| e.xz());
     let along = (b - a).normalize();
-    let across = Vec2::new(-along.y, along.x) * DEPTH / 4.0;
-    let floor = portal.middle().y;
-    let count = (portal.width() / SPACING).round().max(1.0);
-    let free = |i: u32| {
-        let p = a.lerp(b, (i as f32 + 0.5) / count);
-        (-4..=4).map(|k| p + across * k as f32).try_fold(f32::INFINITY, |lowest, p| {
-            match above(structure.solids(), p, floor, step) {
-                Above::Free(found) if found >= height => Some(lowest.min(found)),
-                _ => None,
-            }
-        })
+    let band = |from: f32, to: f32| {
+        let (p, q) = (a + along * from, a + along * to);
+        let across = perp(along) * DEPTH;
+        ConvexPolygon::new(vec![p - across, q - across, q + across, p + across])
     };
-    let (mut best, mut run, mut lowest) = (Doorway { width: 0.0, height: 0.0 }, 0_u32, f32::MAX);
-    for i in 0..count as u32 {
-        let Some(found) = free(i) else {
-            (run, lowest) = (0, f32::MAX);
-            continue;
-        };
-        (run, lowest) = (run + 1, lowest.min(found));
-        let width = run as f32 * portal.width() / count;
-        if width > best.width {
-            best = Doorway { width, height: lowest };
+    let floor = Plane { normal: Vec3::Y, offset: portal.middle().y };
+    let nothing = Doorway { width: 0.0, height: 0.0 };
+    // What only touches the band stands beside the way.
+    let Some(whole) = band(0.0, portal.width()).and_then(|b| core(&b)) else { return nothing };
+    let level = floor.offset;
+    let near: Vec<_> = parts_over(structure, &whole, (level + step, SKY)).collect();
+    let mut blocked: Vec<(f32, f32)> = near
+        .iter()
+        .filter_map(|part| part.shape.footprint_between(level + step, level + height))
+        .filter_map(|foot| foot.intersection(&whole))
+        .map(|foot| {
+            let offsets = foot.points().iter().map(|p| along.dot(*p - a));
+            offsets.fold((f32::MAX, f32::MIN), |(l, h), v| (l.min(v), h.max(v)))
+        })
+        .collect();
+    blocked.sort_by(|x, y| x.0.total_cmp(&y.0));
+    blocked.push((portal.width(), portal.width()));
+    let (mut cursor, mut best) = (0.0_f32, (0.0, 0.0));
+    for (from, to) in blocked {
+        if from - cursor > best.1 - best.0 {
+            best = (cursor, from);
         }
+        cursor = cursor.max(to);
     }
-    best
+    let Some(free) = band(best.0, best.1).and_then(|b| core(&b)) else { return nothing };
+    let above = near.iter().filter_map(|part| lowest_over(&part.shape, &free, floor, step));
+    Doorway { width: best.1 - best.0, height: above.fold(f32::INFINITY, f32::min) }
 }
 
 /// The first reason why an entrance cannot be used, if any.

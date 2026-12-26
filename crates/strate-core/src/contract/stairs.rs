@@ -6,7 +6,7 @@ use glam::{Vec2, Vec3Swizzles};
 
 use crate::contract::clearance::headroom;
 use crate::contract::envelope::Reserve;
-use crate::geometry::OrientedBox;
+use crate::geometry::{OrientedBox, perp};
 use crate::id::PartId;
 use crate::structure::{Role, Structure};
 use crate::surface::{Portal, Surface, WalkMap};
@@ -24,6 +24,9 @@ pub struct StairRule {
     pub landing: f32,
     /// Solids below this height above the walking line do not count as obstacles.
     pub step: f32,
+    /// Width along the closed edges left to rails and jambs. Nothing is checked there, so it
+    /// has to stay smaller than what a flight can spare.
+    pub edging: f32,
 }
 
 /// Measurements of one flight.
@@ -79,7 +82,7 @@ fn flight(structure: &Structure, map: &WalkMap, rule: &StairRule, surface: &Surf
         width: extent(Vec2::new(-uphill.y, uphill.x)),
         risers,
         tread: run / (risers - 1).max(1) as f32,
-        headroom: headroom(structure, surface, rule.step, 0.15),
+        headroom: headroom(structure, map, surface, rule.step, rule.edging),
         landings: [landing(low, -uphill), landing(high, uphill)],
     }
 }
@@ -88,9 +91,13 @@ fn flight(structure: &Structure, map: &WalkMap, rule: &StairRule, surface: &Surf
 fn depth(map: &WalkMap, from: &Surface, portal: &Portal, away: Vec2) -> Option<f32> {
     let floor = map.surface(portal.other(from.id)).filter(|s| s.is_flat())?;
     let start = portal.middle().xz();
-    let steps = (0..400).map(|i| i as f32 * 0.05);
-    let inside = steps.take_while(|d| floor.boundary.contains(start + away * *d, 0.01));
-    Some(inside.last().unwrap_or(0.0))
+    // Distance along `away` to the first edge that faces it.
+    let exits = floor.boundary.edges().filter_map(|(a, b)| {
+        let inward = perp((b - a).normalize());
+        let closing = -inward.dot(away);
+        (closing > 1e-4).then(|| inward.dot(start - a) / closing)
+    });
+    Some(exits.fold(f32::INFINITY, f32::min).max(0.0))
 }
 
 #[must_use]
@@ -102,7 +109,7 @@ pub fn stair_faults(flights: &[Flight], rule: &StairRule) -> Vec<StairFault> {
             out.push(StairFault::Steep { flight: flight(), tread: found.tread });
         }
         let depth = found.landings.map(|d| d.unwrap_or(0.0)).into_iter().fold(f32::MAX, f32::min);
-        if depth < rule.landing - 0.051 {
+        if depth < rule.landing - 1e-3 {
             out.push(StairFault::Landing { flight: flight(), depth });
         }
         if found.headroom < rule.headroom {

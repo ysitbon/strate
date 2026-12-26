@@ -1,9 +1,10 @@
 //! S6: thresholds, access, and shells agree before and after a rebuild.
 
-use glam::Vec3Swizzles;
+use glam::Vec2;
 
-use crate::contract::clearance::cells;
+use crate::contract::cover::{remove, stretches};
 use crate::contract::envelope::Envelope;
+use crate::geometry::OrientedBox;
 use crate::id::{PartId, PassageId, PortalId, SurfaceId};
 use crate::structure::Structure;
 use crate::surface::{Access, WalkMap};
@@ -62,28 +63,38 @@ pub struct Overhang {
 #[must_use]
 pub fn overhangs(structure: &Structure, envelope: &Envelope, projection: f32) -> Vec<Overhang> {
     let owned = structure.parts().filter(|p| p.group == envelope.owner() && p.surface.is_none());
-    let reach = |part: &crate::structure::Part| {
-        let bounds = part.shape.bounds();
-        let middle = bounds.min.lerp(bounds.max, 0.5);
-        let levels = [bounds.min.y + 0.05, middle.y, bounds.max.y - 0.05];
-        let mut points = part.shape.footprint().map_or(Vec::new(), |f| {
-            let mut points = cells(&f, 1.0);
-            points.extend(f.points());
-            points
-        });
-        points.push(middle.xz());
-        let distance = |p: glam::Vec2, y: f32| {
-            let level = envelope
-                .tiers
-                .iter()
-                .filter(|t| t.base - projection <= y && y <= t.top + projection);
-            level.map(|t| t.outline.distance(p)).fold(f32::INFINITY, f32::min)
-        };
-        let all = points.iter().flat_map(|p| levels.map(|y| distance(*p, y)));
-        all.fold(0.0, f32::max)
-    };
     owned
-        .map(|part| Overhang { part: part.id, reach: reach(part) })
-        .filter(|o| o.reach > projection + 1e-3)
+        .filter_map(|part| {
+            Some(Overhang { part: part.id, reach: reach(&part.shape, envelope, projection)? })
+        })
         .collect()
+}
+
+/// How far a solid leaves an envelope, if that is more than `projection`.
+fn reach(shape: &OrientedBox, envelope: &Envelope, projection: f32) -> Option<f32> {
+    /// Less than a millimeter is rounding.
+    const HAIR: f32 = 1e-3;
+    let bounds = shape.bounds();
+    let spans = envelope.tiers.iter().map(|t| (t.base - projection, t.top + projection, t));
+    let levels = spans.clone().flat_map(|(base, top, _)| [base, top]).collect();
+    let mut farthest: Option<f32> = None;
+    for (low, high) in stretches(levels, (bounds.min.y, bounds.max.y)) {
+        let Some(slice) = shape.footprint_between(low, high) else { continue };
+        let middle = (low + high) * 0.5;
+        let tiers = spans.clone().filter(|(base, top, _)| *base <= middle && middle <= *top);
+        let tiers: Vec<_> = tiers.map(|(.., tier)| &tier.outline).collect();
+        let away = |p: Vec2| tiers.iter().map(|t| t.distance(p)).fold(f32::INFINITY, f32::min);
+        let corners = slice.points().iter().map(|p| away(*p)).fold(0.0, f32::max);
+        // Both ends of a part may lie inside while its middle crosses a missing corner.
+        let mut left = vec![slice];
+        for tier in tiers.iter().filter_map(|t| t.offset(projection + HAIR)) {
+            remove(&mut left, &tier);
+        }
+        let across = left.iter().map(|p| away(p.center())).fold(0.0, f32::max);
+        let found = corners.max(across);
+        if found > projection + HAIR {
+            farthest = Some(farthest.unwrap_or(0.0).max(found));
+        }
+    }
+    farthest
 }

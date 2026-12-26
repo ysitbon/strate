@@ -1,7 +1,9 @@
 //! Where the area of a storey goes. Every point is counted once.
 
-use crate::contract::clearance::cells;
+use crate::contract::capacity::{between, section, total};
+use crate::contract::cover::{parts_over, remove};
 use crate::contract::envelope::{Envelope, Purpose, Reserve};
+use crate::geometry::ConvexPolygon;
 use crate::structure::Structure;
 use crate::surface::WalkMap;
 
@@ -22,9 +24,12 @@ pub struct Account {
     pub unassigned: f32,
 }
 
-/// Counts the area of a storey between two finished floors. A point belongs to what is found
-/// at `cut` above its floor, as in an architect's plan: solids first, then walkways, then
+/// Divides the area of a storey between two finished floors. A place belongs to what is found
+/// at `cut` above its floor, as in an architect's plan: walkways first, then solids, then
 /// reserved volumes.
+///
+/// Shapes are cut out of the outline one after the other, so nothing is counted twice and the
+/// result depends on no grid.
 #[must_use]
 pub fn account(
     envelope: &Envelope,
@@ -33,34 +38,31 @@ pub fn account(
     structure: &Structure,
     map: &WalkMap,
     reserves: &[Reserve],
-    spacing: f32,
 ) -> Account {
     let mut out = Account::default();
     let level = floor + cut;
     for outline in envelope.plan_at(level) {
-        let points = cells(outline, spacing);
-        let share = outline.area() / points.len().max(1) as f32;
-        for p in points {
-            out.gross += share;
-            let walked = map.surfaces().iter().any(|s| {
-                let y = s.height_at(p);
-                (floor - 0.05..next - 0.05).contains(&y) && s.boundary.contains(p, 0.0)
-            });
-            let solid = structure.solids().blocks_body(p, 0.01, level - 0.01, level + 0.01);
-            let kept = reserves
-                .iter()
-                .find(|r| r.base <= level && level < r.top() && r.outline.contains(p, 0.0));
-            // A flight that passes the level of the cut is a stair, not a wall.
-            let bin = match (walked, solid, kept.map(|r| r.purpose)) {
-                (true, ..) => &mut out.walkable,
-                (_, true, _) => &mut out.structure,
-                (_, _, Some(Purpose::Interior)) => &mut out.reserved,
-                (_, _, Some(Purpose::Shaft)) => &mut out.shafts,
-                (_, _, Some(Purpose::Void)) => &mut out.voids,
-                _ => &mut out.unassigned,
-            };
-            *bin += share;
-        }
+        out.gross += outline.area();
+        let mut left = vec![outline.clone()];
+        let mut take = |shapes: &mut dyn Iterator<Item = ConvexPolygon>| {
+            let before = total(&left);
+            shapes.for_each(|shape| remove(&mut left, &shape));
+            before - total(&left)
+        };
+        // A flight that passes the level of the cut is a stair, not a wall.
+        let storey = (floor - 0.05, next - 0.05);
+        let walked = map.surfaces().iter();
+        out.walkable += take(&mut walked.filter_map(|s| between(s, s.boundary.clone(), storey)));
+        let near = parts_over(structure, outline, (level - 0.01, level + 0.01));
+        out.structure += take(&mut near.filter_map(|p| section(p, level)));
+        let kept = |purpose: Purpose| {
+            let here = reserves.iter().filter(move |r| r.purpose == purpose);
+            here.filter(|r| r.base <= level && level < r.top()).map(|r| r.outline.clone())
+        };
+        out.reserved += take(&mut kept(Purpose::Interior));
+        out.shafts += take(&mut kept(Purpose::Shaft));
+        out.voids += take(&mut kept(Purpose::Void));
+        out.unassigned += total(&left);
     }
     out
 }

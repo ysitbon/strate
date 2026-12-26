@@ -6,6 +6,7 @@
 pub mod assembly;
 pub mod building;
 pub mod contract;
+pub mod convex;
 pub mod geometry;
 pub mod id;
 pub mod routes;

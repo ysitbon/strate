@@ -22,6 +22,7 @@ const RULE: StairRule = StairRule {
     headroom: HEADROOM,
     landing: 1.2,
     step: STEP,
+    edging: 0.02,
 };
 
 fn rect(x: [f32; 2], z: [f32; 2]) -> ConvexPolygon {
@@ -88,7 +89,7 @@ fn room(name: &str, x: [f32; 2], z: [f32; 2], base: f32, height: f32) -> Reserve
 }
 
 fn check(reserves: &[Reserve], structure: &Structure) -> Vec<Misfit> {
-    misfits(&[envelope()], reserves, structure, &build().0, HEADROOM, 0.25)
+    misfits(&[envelope()], reserves, structure, &build().0, HEADROOM)
 }
 
 // S1
@@ -102,7 +103,7 @@ fn a_room_that_fits_is_measured_net_of_what_stands_in_it() {
         part("column", Role::Column, [2.0, 3.0], [2.0, 3.0], [0.0, 3.0]),
         part("beam", Role::Beam, [0.0, 8.4], [4.0, 4.5], [2.6, 3.0]),
     ]);
-    let found = measure(&crowded, &west, 0.1);
+    let found = measure(&crowded, &west);
     assert!((found.gross - 33.6).abs() < 1e-3);
     assert!((found.usable - 32.6).abs() < 0.2, "the column takes a square meter: {found:?}");
     assert!((found.clear_height - 2.6).abs() < 1e-3, "down to the beam: {found:?}");
@@ -149,7 +150,7 @@ fn the_area_of_a_storey_adds_up() {
     let (map, structure) = build();
     let rooms = [room("west", [0.4, 6.0], [0.0, 6.0], 0.0, 3.0)];
     let storey = (0.0, 3.4);
-    let found = account(&envelope(), storey, 1.2, &structure, &map, &rooms, 0.1);
+    let found = account(&envelope(), storey, 1.2, &structure, &map, &rooms);
     assert!((found.gross - 135.2).abs() < 0.1, "{found:?}");
     let sum = found.structure + found.walkable + found.reserved + found.shafts + found.voids;
     assert!((sum + found.unassigned - found.gross).abs() < 0.01);
@@ -283,7 +284,7 @@ fn the_next_slab_must_be_cut_over_the_last_steps() {
     let low = |f: &StairFault| matches!(f, StairFault::Low { headroom, .. } if *headroom < 1.5);
     assert!(faults.iter().any(low), "it fits in plan only: {faults:?}");
     let landing = map.surface_named("landing").unwrap();
-    assert!(headroom(&uncut, landing, STEP, 0.2) < 1.31);
+    assert!(headroom(&uncut, &map, landing, STEP, 0.02) < 1.31);
 }
 
 #[test]

@@ -13,8 +13,6 @@ use strate_core::surface::Surface;
 
 use crate::drawing::CUT;
 
-const SPACING: f32 = 0.25;
-
 /// Finished floors of a building: its reserved rooms, and every flat room one can enter.
 fn floors(district: &District, envelope: &Envelope) -> Vec<f32> {
     let kept = district.program.reserves.iter().filter(|r| {
@@ -79,8 +77,8 @@ pub fn write(district: &District) -> String {
         .collect();
     let interiors: Vec<_> =
         program.reserves.iter().filter(|r| r.purpose == Purpose::Interior).collect();
-    let usable: f32 = interiors.iter().map(|r| measure(structure, r, SPACING).usable).sum();
-    let lowest = interiors.iter().map(|r| measure(structure, r, SPACING).clear_height);
+    let usable: f32 = interiors.iter().map(|r| measure(structure, r).usable).sum();
+    let lowest = interiors.iter().map(|r| measure(structure, r).clear_height);
     let lowest = lowest.fold(f32::INFINITY, f32::min);
     let stairs = |name: &str| name.contains("/first/") || name.contains("/second/");
     let stairs = |name: &str| stairs(name) || name.contains("/stairs/");
@@ -141,7 +139,7 @@ pub fn write(district: &District) -> String {
             .enumerate()
             .map(|(i, floor)| {
                 let next = levels.get(i + 1).copied().unwrap_or(top);
-                account(envelope, (*floor, next), CUT, structure, map, &program.reserves, SPACING)
+                account(envelope, (*floor, next), CUT, structure, map, &program.reserves)
             })
             .collect();
         let total = sum(&accounts);
@@ -180,7 +178,8 @@ pub fn write(district: &District) -> String {
         let (value, name) = values.into_iter().min_by(|a, b| a.0.total_cmp(&b.0)).unwrap();
         format!("{value:.2} m, {name}")
     };
-    let room = |s: &Surface| (headroom(structure, s, BODY.step, 0.2), s.name.clone());
+    let room =
+        |s: &Surface| (headroom(structure, map, s, BODY.step, STAIRS.edging), s.name.clone());
     let tall = map.surfaces().iter().filter(public).map(room).collect();
     let _ = writeln!(out, "- lowest public headroom: {}", least(tall));
     let wide = map.portals().iter().filter(|p| !private.contains(&p.a) && !private.contains(&p.b));

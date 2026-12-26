@@ -8,13 +8,14 @@ mod account;
 mod capacity;
 mod clearance;
 mod continuity;
+mod cover;
 mod envelope;
 mod opening;
 mod stairs;
 
 pub use account::{Account, account};
 pub use capacity::{Capacity, Misfit, measure, misfits};
-pub use clearance::{Above, above, headroom};
+pub use clearance::headroom;
 pub use continuity::{Drift, Overhang, drifts, overhangs};
 pub use envelope::{Envelope, Purpose, Reserve, Tier};
 pub use opening::{

@@ -9,10 +9,11 @@ use strate_core::contract::{
     Purpose, StairRule, clear_opening, drifts, entrance_fault, flights, headroom, misfits,
     overhangs, shaft_blockers, stair_faults, window_fault,
 };
+use strate_core::convex::ConvexSolid;
 use strate_core::id::{PassageId, SurfaceId};
 use strate_core::routes::{reachable, shortest_route};
-use strate_core::structure::all_obstructions;
-use strate_core::surface::Access;
+use strate_core::structure::{Part, all_obstructions};
+use strate_core::surface::{Access, Surface};
 
 fn district() -> District {
     District::of(Layout::Scale)
@@ -55,8 +56,7 @@ fn walking_space_is_free_of_solids() {
 fn volumes_fit_and_keep_their_promise() {
     let district = district();
     let District { map, structure, program, .. } = &district;
-    let found =
-        misfits(&program.envelopes, &program.reserves, structure, map, CLEARANCE.headroom, 0.25);
+    let found = misfits(&program.envelopes, &program.reserves, structure, map, CLEARANCE.headroom);
     assert!(found.is_empty(), "{} misfits: {found:#?}", found.len());
     for reserve in program.reserves.iter().filter(|r| r.purpose != Purpose::Interior) {
         let blockers: Vec<_> = shaft_blockers(structure, reserve)
@@ -136,9 +136,19 @@ fn every_floor_is_at_least_as_high_as_its_door() {
     let doors = private(&district);
     for surface in district.map.surfaces() {
         let least = if doors.contains(&surface.id) { PRIVATE.height } else { PUBLIC.height };
-        let found = headroom(&district.structure, surface, BODY.step, 0.2);
+        let found = headroom(&district.structure, &district.map, surface, BODY.step, STAIRS.edging);
         assert!(found >= least - 1e-3, "{}: {found}", surface.name);
     }
+}
+
+/// Parts over an open floor that reach farther in than eaves or the edge of a deck.
+fn eaves_beyond<'a>(district: &'a District, floor: &Surface, width: f32) -> Vec<&'a str> {
+    let middle = floor.boundary.offset(-width).unwrap();
+    let over = |part: &&Part| {
+        let solid = ConvexSolid::from(&part.shape).within(&middle);
+        solid.and_then(|s| s.clip(floor.plane().raised(BODY.step))).is_some()
+    };
+    district.structure.parts().filter(over).map(|p| p.name.as_str()).collect()
 }
 
 #[test]
@@ -147,15 +157,14 @@ fn nothing_hangs_below_the_declared_height() {
     for space in district.spaces.iter() {
         for id in &space.floors {
             let floor = district.map.surface(*id).unwrap();
-            // The eaves of a neighbor do not close the sky.
-            let spacing = if space.height.is_finite() { 0.2 } else { 100.0 };
-            let found = headroom(&district.structure, floor, BODY.step, spacing);
-            assert!(
-                found >= space.height.min(40.0) - 0.02,
-                "{} on {}: {found}",
-                space.name,
-                floor.name
-            );
+            if space.height.is_infinite() {
+                let over = eaves_beyond(&district, floor, 0.35);
+                assert!(over.is_empty(), "{} is not open to the sky: {over:?}", floor.name);
+                continue;
+            }
+            let found =
+                headroom(&district.structure, &district.map, floor, BODY.step, STAIRS.edging);
+            assert!(found >= space.height - 0.02, "{} on {}: {found}", space.name, floor.name);
         }
     }
 }
