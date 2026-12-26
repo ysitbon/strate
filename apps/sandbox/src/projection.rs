@@ -6,6 +6,7 @@
 use std::collections::HashMap;
 use std::time::Instant;
 
+use bevy::mesh::MeshTag;
 use bevy::prelude::*;
 use strate_core::geometry::OrientedBox;
 use strate_core::id::{PartId, SurfaceId};
@@ -13,9 +14,13 @@ use strate_core::structure::Part;
 
 use crate::LogicalWorld;
 use crate::display::Opacity;
+use crate::dissolve::SectionMaterial;
+use crate::joints::{Joints, Steps, dress};
 use crate::measure::Costs;
 use crate::meshes::{floor_sections, solid_sections};
+use crate::reveal::Slot;
 use crate::schedule::Phase;
+use crate::veil::Veil;
 
 /// Longest side of a hideable section, in meters.
 const SECTION: f32 = 5.0;
@@ -27,14 +32,32 @@ const NEVER_HIDDEN_BELOW: f32 = -4.0;
 pub struct Section {
     pub part: PartId,
     pub surface: Option<SurfaceId>,
+    /// Exact shape, for every question about space.
     pub bounds: OrientedBox,
+    /// Shape on screen. It differs by a few millimeters where parts are flush.
+    pub drawn: OrientedBox,
+}
+
+/// What is drawn for a part.
+struct Shown {
+    part: Part,
+    steps: Steps,
+    entities: Vec<Entity>,
 }
 
 /// Bindings from logical identities to disposable entities.
 #[derive(Resource, Default)]
 pub struct Projection {
-    shown: HashMap<PartId, (Part, Vec<Entity>)>,
+    shown: HashMap<PartId, Shown>,
+    joints: Joints,
     cube: Handle<Mesh>,
+}
+
+impl Projection {
+    /// Entities that show a part. Empty when it is not drawn.
+    pub fn entities(&self, part: PartId) -> &[Entity] {
+        self.shown.get(&part).map_or(&[], |shown| &shown.entities)
+    }
 }
 
 pub fn plugin(app: &mut App) {
@@ -57,27 +80,38 @@ pub fn reconcile(
     if projection.cube == Handle::default() {
         projection.cube = meshes.add(Cuboid::default());
     }
-    projection.shown.retain(|id, (shown, entities)| {
-        let current = structure.part(*id).is_some_and(|p| looks_like(p, shown));
+    let Projection { shown, joints, cube } = &mut *projection;
+    // Closing a gate changes the world, not what stands in it.
+    let same = |part: &Part| shown.get(&part.id).is_some_and(|s| looks_like(part, &s.part));
+    if shown.len() != structure.parts().count() || !structure.parts().all(same) {
+        *joints = Joints::of(structure);
+    }
+    shown.retain(|id, shown| {
+        let current = structure
+            .part(*id)
+            .is_some_and(|p| looks_like(p, &shown.part) && shown.steps == joints.steps(*id));
         if !current {
-            for entity in entities.drain(..) {
+            for entity in shown.entities.drain(..) {
                 commands.entity(entity).despawn();
             }
         }
         current
     });
     for part in structure.parts() {
-        if projection.shown.contains_key(&part.id) {
+        if shown.contains_key(&part.id) {
             continue;
         }
-        let mut spawn = |mesh: Handle<Mesh>, transform: Transform, bounds: OrientedBox| {
+        let steps = joints.steps(part.id);
+        let mut spawn = |mesh: Handle<Mesh>, transform: Transform, bounds, drawn| {
             commands
                 .spawn((
-                    Section { part: part.id, surface: part.surface, bounds },
+                    Section { part: part.id, surface: part.surface, bounds, drawn },
                     Mesh3d(mesh),
                     Opacity::FULL,
                     Visibility::Inherited,
-                    MeshMaterial3d::<StandardMaterial>::default(),
+                    (Veil::default(), Slot::default()),
+                    MeshTag::default(),
+                    MeshMaterial3d::<SectionMaterial>::default(),
                     transform,
                 ))
                 .id()
@@ -86,25 +120,34 @@ pub fn reconcile(
         let entities: Vec<Entity> = if let Some(surface) = surface {
             floor_sections(surface, 0.5, SECTION)
                 .into_iter()
-                .map(|s| spawn(meshes.add(s.mesh), Transform::IDENTITY, s.bounds))
+                .map(|s| spawn(meshes.add(s.mesh), Transform::IDENTITY, s.bounds, s.bounds))
                 .collect()
         } else {
-            solid_sections(&part.shape, SECTION, NEVER_HIDDEN_BELOW)
+            pieces(part)
                 .into_iter()
                 .map(|piece| {
-                    let transform = Transform {
-                        translation: piece.center,
-                        rotation: piece.rotation,
-                        scale: piece.half * 2.0,
-                    };
-                    spawn(projection.cube.clone(), transform, piece)
+                    let drawn = dress(&part.shape, &piece, steps);
+                    spawn(cube.clone(), unit_box(&drawn), piece, drawn)
                 })
                 .collect()
         };
-        projection.shown.insert(part.id, (part.clone(), entities));
+        shown.insert(part.id, Shown { part: part.clone(), steps, entities });
         costs.rebuilt += 1;
     }
     costs.projection = start.elapsed();
+}
+
+/// Places a unit cube where a box stands.
+pub fn unit_box(shape: &OrientedBox) -> Transform {
+    Transform { translation: shape.center, rotation: shape.rotation, scale: shape.half * 2.0 }
+}
+
+/// The boxes a part is drawn with. A walkable part has its own mesh and counts as one.
+pub fn pieces(part: &Part) -> Vec<OrientedBox> {
+    if part.surface.is_some() {
+        return vec![part.shape];
+    }
+    solid_sections(&part.shape, SECTION, NEVER_HIDDEN_BELOW)
 }
 
 /// Whether two states of a part share the same entities. Supports are not drawn.

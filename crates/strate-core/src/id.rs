@@ -61,6 +61,10 @@ stable_id!(
     PartId
 );
 stable_id!(
+    /// A volume that people occupy.
+    SpaceId
+);
+stable_id!(
     /// The building or site that originally owned a part.
     GroupId
 );

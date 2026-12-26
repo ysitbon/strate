@@ -6,7 +6,7 @@ use strate_core::geometry::OrientedBox;
 use strate_core::id::GroupId;
 
 use crate::LogicalWorld;
-use crate::projection::Section;
+use crate::projection::{Section, unit_box};
 use crate::schedule::Phase;
 
 /// Everything on the camera side of this plane is removed from view.
@@ -44,17 +44,13 @@ fn cut(
         };
         // Where volumes interlock, the later one shows on the cut.
         let plane = PLANE_Z + 0.02 * f32::from(part.era.0);
-        let kept = if cutaway.on { behind(&section.bounds, plane) } else { Some(section.bounds) };
+        let kept = if cutaway.on { behind(&section.drawn, plane) } else { Some(section.drawn) };
         visibility.set_if_neq(match kept {
             Some(_) => Visibility::Inherited,
             None => Visibility::Hidden,
         });
         if let Some(kept) = kept {
-            transform.set_if_neq(Transform {
-                translation: kept.center,
-                rotation: kept.rotation,
-                scale: kept.half * 2.0,
-            });
+            transform.set_if_neq(unit_box(&kept));
         }
     }
 }

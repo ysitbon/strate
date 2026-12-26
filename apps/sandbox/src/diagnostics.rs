@@ -6,13 +6,16 @@ use crate::LogicalWorld;
 use crate::camera::ViewMode;
 use crate::cutaway::Cutaway;
 use crate::display::DisplayMode;
+use crate::dissolve::Paint;
 use crate::edits::Notice;
 use crate::explorer::Explorer;
-use crate::occlusion::{Hidden, OcclusionSettings, Sight};
+use crate::occlusion::{Hidden, Masking, OcclusionSettings, Sight};
+use crate::reveal::Reveal;
 use crate::schedule::Phase;
+use crate::veil::Candidates;
 
 #[derive(Component)]
-struct Readout;
+pub struct Readout;
 
 pub fn plugin(app: &mut App) {
     app.add_systems(Startup, spawn).add_systems(Update, refresh.after(Phase::Occlude));
@@ -41,9 +44,11 @@ fn refresh(
     display: Res<DisplayMode>,
     cutaway: Res<Cutaway>,
     occlusion: Res<OcclusionSettings>,
+    paint: Res<Paint>,
     sight: Res<Sight>,
     notice: Res<Notice>,
     explorer: Single<&Explorer>,
+    (candidates, reveal): (Res<Candidates>, Res<Reveal>),
     hidden: Query<(), With<Hidden>>,
     mut readout: Single<&mut Text, With<Readout>>,
 ) {
@@ -52,14 +57,29 @@ fn refresh(
         ViewMode::Player => "player",
         ViewMode::Inspect => "inspection",
     };
-    let hiding = if occlusion.enabled { "on" } else { "off" };
+    let hiding = match occlusion.masking() {
+        Masking::Off => "off".into(),
+        Masking::Legacy => format!("legacy ({} hidden)", hidden.iter().count()),
+        Masking::Dissolve => format!("dissolve ({} candidates)", candidates.0),
+        Masking::Hybrid => {
+            format!(
+                "hybrid ({} parts give way, {} candidates)",
+                reveal.verdicts().len(),
+                candidates.0
+            )
+        }
+    };
+    let space = reveal.occupied().and_then(|id| world.0.spaces.get(id));
+    let space = space.map_or(String::new(), |s| format!("   in {}", s.name));
     let mut next = format!(
-        "{:+.1} m   {name}\nview: {camera}   occlusion: {hiding} ({} hidden)   colors: {:?}\nfoundry: {:?}",
+        "{:+.1} m   {name}{space}\nview: {camera}   occlusion: {hiding}   colors: {:?}\nfoundry: {:?}",
         explorer.footing.position.y,
-        hidden.iter().count(),
         *display,
         world.0.stage(),
     );
+    if *paint != Paint::Nothing {
+        next.push_str(&format!("   showing: {:?}", *paint));
+    }
     if cutaway.on {
         next.push_str("   cutaway");
     }

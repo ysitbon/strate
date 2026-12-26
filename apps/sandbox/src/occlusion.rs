@@ -1,16 +1,21 @@
-//! Hides the sections that stand between the player camera and the figure.
+//! Keeps the figure and its surroundings in sight, by one of three techniques.
 //!
-//! Only visibility changes. Floors, collisions, and routes are untouched.
+//! The first one, from P1, hides whole sections that meet a line of sight. The second one
+//! opens them locally, see `veil` and `dissolve`. The third one also removes or cuts whole
+//! masses, see `verdict` and `reveal`. The older ones stay available for comparison. Only the
+//! view changes. Floors, collisions, and routes are untouched.
 
 use std::time::Instant;
 
 use bevy::camera::visibility::RenderLayers;
 use bevy::prelude::*;
+use strate_core::geometry::OrientedBox;
 
 use crate::LogicalWorld;
 use crate::camera::ViewMode;
 use crate::display::Opacity;
 use crate::explorer::Explorer;
+use crate::ground::Ground;
 use crate::measure::Costs;
 use crate::projection::Section;
 use crate::schedule::Phase;
@@ -37,9 +42,61 @@ pub struct Hidden {
     level: f32,
 }
 
+#[cfg(test)]
+impl Hidden {
+    /// A section that has finished fading.
+    pub fn gone() -> Self {
+        Self { clear_for: 0.0, level: 0.0 }
+    }
+}
+
+/// How obstructions give way.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Masking {
+    Off,
+    /// Whole sections fade, as in P1.
+    Legacy,
+    /// The shader opens a region around the body and the way ahead.
+    Dissolve,
+    /// Masses that hide the surroundings are removed or cut, then the shader opens the rest.
+    Hybrid,
+}
+
+impl Masking {
+    /// Whether the shader opens what stands right in front of the figure.
+    pub fn opens_locally(self) -> bool {
+        matches!(self, Self::Dissolve | Self::Hybrid)
+    }
+
+    /// Order of the comparison key.
+    fn next(self) -> Self {
+        match self {
+            Self::Hybrid => Self::Dissolve,
+            Self::Dissolve => Self::Legacy,
+            Self::Legacy | Self::Off => Self::Hybrid,
+        }
+    }
+}
+
 #[derive(Resource)]
 pub struct OcclusionSettings {
     pub enabled: bool,
+    /// Used while enabled.
+    pub technique: Masking,
+}
+
+impl OcclusionSettings {
+    /// `Off` keeps the new technique ready for the first toggle.
+    pub fn starting_with(masking: Masking) -> Self {
+        match masking {
+            Masking::Off => Self { enabled: false, technique: Masking::Hybrid },
+            technique => Self { enabled: true, technique },
+        }
+    }
+
+    pub fn masking(&self) -> Masking {
+        if self.enabled { self.technique } else { Masking::Off }
+    }
 }
 
 /// What the player camera sees of the figure.
@@ -56,24 +113,34 @@ pub struct Sight {
 struct Marker;
 
 pub fn plugin(app: &mut App) {
-    app.insert_resource(OcclusionSettings { enabled: true })
+    app.insert_resource(OcclusionSettings::starting_with(Masking::Hybrid))
         .init_resource::<Sight>()
         .add_systems(Startup, spawn_marker)
         .add_systems(Update, toggle)
         .add_systems(
             Update,
-            (hide_occluders, (record_defect, place_marker)).chain().in_set(Phase::Occlude),
-        );
+            hide_occluders
+                .run_if(|settings: Res<OcclusionSettings>| {
+                    // One last pass after a switch restores what is still hidden.
+                    !settings.masking().opens_locally() || settings.is_changed()
+                })
+                .before(record_defect)
+                .in_set(Phase::Occlude),
+        )
+        .add_systems(Update, (record_defect, place_marker).after(Phase::Occlude));
 }
 
 fn toggle(keys: Res<ButtonInput<KeyCode>>, mut settings: ResMut<OcclusionSettings>) {
     if keys.just_pressed(KeyCode::F4) {
         settings.enabled = !settings.enabled;
     }
+    if keys.just_pressed(KeyCode::F9) {
+        settings.technique = settings.technique.next();
+    }
 }
 
 /// Feet, torso, and head, then the ground just ahead.
-fn sight_targets(explorer: &Explorer) -> [Vec3; 4] {
+pub fn sight_targets(explorer: &Explorer) -> [Vec3; 4] {
     let feet = explorer.footing.position;
     let ahead = Vec3::new(explorer.heading.x, 0.0, explorer.heading.y) * 1.5;
     [
@@ -84,51 +151,80 @@ fn sight_targets(explorer: &Explorer) -> [Vec3; 4] {
     ]
 }
 
-/// Room to open around the figure, or `None` for sections that are never hidden.
-fn margin(section: &Section) -> Option<f32> {
-    let half = section.bounds.half.to_array();
+/// How much a section can get in the way.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Bulk {
+    /// Rails and wires. The figure shows through them.
+    Thin,
+    /// Beams and posts. They only matter right in front of the figure.
+    Slender,
+    Massive,
+}
+
+pub fn bulk(shape: &OrientedBox) -> Bulk {
+    let half = shape.half.to_array();
     let thinner = |limit: f32| half.into_iter().filter(|h| *h < limit).count() >= 2;
-    match section.surface {
-        _ if thinner(THIN) => None,
-        // Keep floors right up to the figure.
-        Some(_) => Some(STRICT),
-        None if thinner(SLENDER) => Some(STRICT),
-        None => Some(GENEROUS),
+    match () {
+        () if thinner(THIN) => Bulk::Thin,
+        () if thinner(SLENDER) => Bulk::Slender,
+        () => Bulk::Massive,
     }
 }
+
+/// Room to open around the figure, or `None` for sections that are never hidden.
+fn margin(section: &Section) -> Option<f32> {
+    match (bulk(&section.bounds), section.surface) {
+        (Bulk::Thin, _) => None,
+        // Keep floors right up to the figure.
+        (_, Some(_)) | (Bulk::Slender, _) => Some(STRICT),
+        (Bulk::Massive, None) => Some(GENEROUS),
+    }
+}
+
+type Fading<'a> =
+    (Entity, &'a Section, &'a mut Opacity, Option<&'a mut Hidden>, Option<&'a RenderLayers>);
 
 fn hide_occluders(
     mut commands: Commands,
     time: Res<Time>,
+    world: Res<LogicalWorld>,
     mode: Res<ViewMode>,
     settings: Res<OcclusionSettings>,
     explorer: Single<&Explorer>,
     camera: Single<&Transform, With<Camera3d>>,
     mut sight: ResMut<Sight>,
     mut costs: ResMut<Costs>,
-    mut sections: Query<(Entity, &Section, &mut Opacity, Option<&mut Hidden>)>,
+    mut sections: Query<Fading>,
 ) {
     let start = Instant::now();
     let playing = *mode == ViewMode::Player;
-    let active = settings.enabled && playing;
+    let active = settings.masking() == Masking::Legacy && playing;
     let eye = camera.translation;
     let targets = sight_targets(&explorer);
     let middle = targets[1];
     let (axis, reach) = ((eye - middle).normalize(), eye.distance(middle));
+    let ground = Ground::under(&world.0.map, explorer.footing);
     let mut covered = [false; 3];
-    for (entity, section, mut opacity, hidden) in &mut sections {
+    for (entity, section, mut opacity, hidden, layers) in &mut sections {
+        if ground.holds(section) {
+            // Footing outranks any delay or fade in progress. The commands apply before
+            // visibility is computed, so this frame already shows the floor.
+            opacity.set_if_neq(Opacity::FULL);
+            if hidden.is_some() {
+                commands.entity(entity).remove::<Hidden>();
+                show(&mut commands, entity, layers);
+            }
+            continue;
+        }
         // Cheap rejection: distance from the section to the line of sight.
         let offset = section.bounds.center - middle;
         let along = offset.dot(axis).clamp(0.0, reach);
         let range = section.bounds.half.length() + 3.0;
         let near = playing && offset.distance_squared(axis * along) < range * range;
         let meets = |target: Vec3, margin| section.bounds.meets_segment(target, eye, margin);
-        let own_floor = section.surface == Some(explorer.footing.surface);
-        let obstructing = near
-            && active
-            && !own_floor
-            && margin(section).is_some_and(|m| targets.iter().any(|t| meets(*t, m)));
-        if near && !obstructing && !own_floor {
+        let obstructing =
+            near && active && margin(section).is_some_and(|m| targets.iter().any(|t| meets(*t, m)));
+        if near && !obstructing {
             for (covered, target) in covered.iter_mut().zip(targets) {
                 *covered |= meets(target, 0.0);
             }
@@ -141,10 +237,11 @@ fn hide_occluders(
                     commands.entity(entity).insert_if_new(SHADOW_ONLY);
                 }
                 Shown::Partly => {
-                    commands.entity(entity).remove::<RenderLayers>();
+                    show(&mut commands, entity, layers);
                 }
                 Shown::Fully => {
-                    commands.entity(entity).remove::<(Hidden, RenderLayers)>();
+                    commands.entity(entity).remove::<Hidden>();
+                    show(&mut commands, entity, layers);
                 }
             }
         } else if obstructing {
@@ -156,6 +253,13 @@ fn hide_occluders(
         sight.lost = lost;
     }
     costs.occlusion = start.elapsed();
+}
+
+/// Brings a section back in front of the camera. Layers set by anything else are kept.
+fn show(commands: &mut Commands, entity: Entity, layers: Option<&RenderLayers>) {
+    if layers == Some(&SHADOW_ONLY) {
+        commands.entity(entity).remove::<RenderLayers>();
+    }
 }
 
 enum Shown {

@@ -1,6 +1,6 @@
 # ADR-0003 — Player visibility in layered spaces
 
-**Status** — Proposed for P1.5. Extends A02, A04, A05 and A10 of [ADR-0001](ADR-0001-STRATE.md). Applies to the player camera in the sandbox. Inspection and explicit diagnostic cutaways have their own controls.
+**Status** — V1–V6 implemented in P1.5, pending acceptance by the project owner. See [Outcome](#outcome) and the [P1.5 results](../demo/p1-5-results.md). Extends A02, A04, A05 and A10 of [ADR-0001](ADR-0001-STRATE.md). Applies to the player camera in the sandbox. Inspection and explicit diagnostic cutaways have their own controls.
 
 ## Problem observed in P1
 
@@ -12,7 +12,44 @@ A floor can remain transparent just as the player steps onto it. Large roofs som
 
 ## Decision
 
-Movement owns the active surface. The renderer protects it immediately, then reveals only the foreground obscuring the body and the next walkable space. The temporal transition controls how quickly the opening changes. Its spatial falloff controls the edge. Tune the two independently.
+Movement owns the active surface. The renderer protects it immediately. It then shows the **space** around the figure: the room it stands in, the rooms it is about to enter, and the ground nearby. Whole masses that hide this space leave the view or are cut. A local dissolve opens what remains.
+
+**Revised after the first review.** V3 favored a local dissolve everywhere. It kept the figure in sight, but a player saw a room through a hole in its roof and could not read its shape, its exits, or its size. A wider hole has the same flaw. The dissolve is now the last resort, for bridges, docks, beams, and edges.
+
+### Priorities
+
+Each rule outranks the ones below it.
+
+| | Rule | Applied by |
+|---|---|---|
+| 1 | The floor in use is drawn in full, at once | `veil`, which ignores every other decision for that floor |
+| 2 | Closed gates stay visible, and count among the points to reveal | `focus`, `verdict` |
+| 3 | The occupied space is shown whole, and the next one near its doorway | `focus` |
+| 4 | Masses that hide it are removed or cut | `verdict`, `reveal` |
+| 5 | What still hides the body or the way ahead opens locally | `region`, `evidence`, `veil` |
+| 6 | Everything else stays | default |
+
+```mermaid
+flowchart LR
+    Feet["Feet"] --> Focus["Focus: areas to show"]
+    Spaces["Spaces"] --> Focus
+    Focus --> Verdict["Verdict: what gives way"]
+    Assembly["Supports and hosts"] --> Verdict
+    Eye["Camera"] --> Verdict
+    Verdict --> Reveal["Reveal: transitions"]
+    Path["Way ahead"] --> Region["Region: local opening"]
+    Region --> Evidence["Evidence: what is in the way"]
+    Eye --> Evidence
+    Evidence --> Veil
+    Reveal --> Veil["Veil: one tag per section"]
+    Region --> Veil
+    Floor["Floor in use"] --> Veil
+    Veil --> Shader["Shader"]
+```
+
+`veil` is the only writer of the tag that the shader reads, so two systems cannot overwrite each other.
+
+The steps below follow the order in which they were built.
 
 ```mermaid
 flowchart TD
@@ -72,12 +109,88 @@ These are starting experiments. Keep the baseline available for the same pose an
 
 If a wall sweeps across the player faster than it fades, anticipate its entry or accelerate the small inner opening. Keep peripheral changes gradual. Never delay restoration of active ground to smooth the image.
 
+### V5. Describe spaces and supports
+
+Two generic relations live in `strate-core`. Neither knows about a camera.
+
+- **Space.** A named set of floors, an outline in plan, and a clear height. Openings come from the portals. This is the smallest description that answers "what is this room". It is also the volume that a later interior generator would fill. The district declares its spaces in [spaces.rs](../../demos/district/src/spaces.rs). A large or bent place is several spaces side by side.
+- **Assembly.** Which parts rest on which, and which mass each rail, pilaster, or bracket belongs to. It is derived from the structure and answers one question for the view: what would be left in the air?
+
+Both serve other uses, such as finding the room under a point or listing what a demolition affects.
+
+### V6. Remove and cut masses
+
+**What to show.** The occupied space counts whole. The space behind an open doorway joins it from 3.5 m away and leaves at 4.5 m. Open ground counts up to 8 m along connected floors. Each area becomes at most 64 points: its floor, its walls, the stout columns around it, its doorways, and its closed gates.
+
+**What gives way.** Each mass is tested against those points.
+
+| Situation | Treatment | Example |
+|---|---|---|
+| Roof or upper floor over the space | Hidden | Roof of the nave |
+| Beside the space, on the camera side | Cut 0.8 m above the nearest floor | Front wall of the toll hall |
+| Further in front | Hidden with what stands on it | Building between the camera and the street |
+| Same, but its foot is more than 12 m below | Cut at the level of the ground shown | Tower that rises from the harbor |
+| Would float without the others | Hidden | Mast on a removed roof |
+| Bridge, dock, or its truss | Kept, opens locally | Footbridge over the lane |
+
+A mass gives way when its owner hides at least 6 % of an area. Beside a room, a single part does so from 1.5 %, because a pillar hides little on its own. Far walls hide nothing from the camera, so they stay.
+
+**Groups.** The decision uses the owner to judge, the part to act, and the assembly to stay coherent. A tall building can lose the one volume in front and keep the rest. A detail ends where its wall ends. A truss goes or stays as one piece. A walkway in view keeps whatever carries it.
+
+**Cut plane.** Every cut follows the nearest floor that is shown. On a stair, the cut climbs with the steps. Two levels side by side get two cuts. The vertex stage lowers the top of each box to that plane. The mesh stays closed, so there is no hollow section, no extra geometry, and no work on the CPU. Cut faces have their own plain color.
+
+**Over time.** One row in a shared table describes one mass. All its sections read the same row, so a building moves as one. A mass comes back only when it hides less than half of the threshold. Transitions run both ways from wherever they stand: 0.35 s to leave, 0.35 s of delay, and 0.5 s to return.
+
+**Cost.** Decisions are taken again only after the eye or the feet move by 0.2 m, or when the world or a setting changes. The assembly is rebuilt only when parts change.
+
 ## Regression protocol
 
 1. **Previously hidden floor.** Start beneath a deck, let it reach shadow-only, then make it active without clearing history. Test the first update and the next 30 frames. Repeat with a partially faded deck, a normal portal crossing and a stage relocation. Assert full opacity, camera visibility and no stale hiding state on every active section.
 2. **Foreground coverage.** Walk under the bridge, through the gallery, under the second crossing and into the nave. Include two overlapping roofs, a diagonal beam and a thin rail. Record the player, next landing, closed gate and a background reference. Include a camera turn in inspection followed by F1.
 3. **Temporal stability.** Stop, reverse and move diagonally at 30, 60 and 120 Hz. Compare video or consecutive frames during transitions. Check for sudden whole-section changes, seams, sparkling and oscillation at rest. Test 16:9 and 16:10.
 4. **Independence.** Replay identical movement with masking off, legacy masking and the new mode. Compare active IDs, positions within tolerance, collision, passage states and revisions. Change view, reset and toggle F4. Verify that inspection and the deliberate foundry cutaway still work.
-5. **Cost.** Repeat the [reference measurements](../demo/p1-results.md) with the same build settings, hardware, route and resolution. Report candidates, CPU and GPU timings, frame p95/p99, materials and draw calls where available. Separate shader warm-up and stage edits from steady walking.
+5. **Masses.** Enter and leave each space. Hesitate at a threshold, turn back during a transition, change the foundry stage, and rebuild the projection. Assert that no shown floor gives way, that nothing is left floating, and that the decision does not depend on the order of the parts.
+6. **Walls behind.** Face, leave, and slide along a wall that hides nothing, at a dead end, beside a doorway, and at a closed gate. Assert that it stays whole, and that a wall crossing the line of sight still opens.
+7. **Every frame of a walk.** Replay walks at 30, 60, and 120 Hz and judge each frame, not only the pose at the end. Assert that the path shown is the one predicted, that no part opens without hiding the body or its way, and that real obstacles still open in time. The judge must not reuse the rule it checks.
+8. **Rest.** Stand still in many places and compare consecutive images pixel by pixel, with one rendering feature removed at a time. Report patches, not a share of the image.
+9. **Cost.** Repeat the [reference measurements](../demo/p1-results.md) with the same build settings, hardware, route and resolution. Report candidates, CPU and GPU timings, frame p95/p99, materials and draw calls where available. Separate shader warm-up and stage edits from steady walking.
 
 Headless tests cover state and ordering. The existing geometric visibility test can miss an opaque pixel in a newly fading section. Review actual frames before accepting V2–V4. If the shader path is unavailable, ship the independent V1 fix and record the remaining visual work explicitly.
+
+## Outcome
+
+V1–V4 and V6 live in the sandbox. V5 adds two modules to `strate-core` and a list of spaces to the district. No part, floor, or route moved. These choices refine the decision above.
+
+| Topic | Choice | Reason |
+|---|---|---|
+| Shape of the opening | A union of tapered capsules in world space around the body, the way ahead, and nearby thresholds | Radii in meters need no projection, bend around a landing, and never leave reachable ground |
+| "In front" | Closer to the camera **in plan** than the protected point, and at least 0.5 m above its ground | At a 40° pitch, the top of a wall behind the figure is nearer to the camera than its feet. Camera depth alone would open it. |
+| What cannot hide a target | A part with one face that has both the eye and the target in front | Depth in plan alone opened walls behind the figure, because the way ahead runs along them. This test is exact for a box and costs a few products per target. |
+| Path on screen | Exactly the predicted one. Only its openness changes over time. | A path shifted or blended to look smooth went through the wall that stops the body, and opened it. |
+| Right to open | A part within 0.45 m of a line of sight to the body, now or shortly, or to the way ahead. It keeps that right up to 0.75 m. | The soft rim of an opening reaches parts that hide nothing. The rim shapes an opening, it does not justify one. |
+| Shared planes | Found from the shapes, then one part is drawn a few millimeters proud | Bevy draws instances in an order that changes each frame, so flush faces flicker. The logical shapes stay exact. A fixed order costs 26 times more draw calls and leaves a still pattern. |
+| State of a section | One mask buffer for the scene, a few bits in the `MeshTag` of each section | No material per section and no extra draw state |
+| Depth prepass | Leaves out every fragment that is open at all. The color pass draws the grain. | Ambient occlusion would read near and far pixels side by side and darken the whole band. The grain uses its own normal and the occlusion of an open plane. |
+| Shadows | Shadow maps run no fragment stage for opaque sections | Whole buildings keep casting their shadow |
+| Slender parts | Rails never open. Beams and posts open for the body only. | A narrow beam hides no route. Opening parapets along the way ahead erased the edge of the bridge. |
+| Grain | Static blue noise in screen space, 64 × 64 | Even at every coverage and still when the view is still |
+| Section of a mass | Vertices clamped to a plane, instead of discarded fragments with caps | A discard shows the inside of a box, and a cap needs a second pass |
+| Shadows of removed masses | Kept | The light in a room does not change when its roof leaves the view. The interior stays as dark as it really is. |
+| Docks and bridges | Never removed | Hiding the East Dock exposed the structure below it and revealed nothing |
+
+F9 cycles through the hybrid mode, the dissolve alone, and the P1 hiding. F4 turns everything off. `--occlusion` selects a mode for scripted runs. The older modes stay until the project owner accepts the hybrid one.
+
+### Rejected options
+
+- **A wider dissolve.** It erases more of the building and still shows no edge to the room.
+- **One horizontal cut for the whole view.** It cannot follow stairs or two levels, and it opens unrelated rooms.
+- **A material or an entity for each building.** The table gives the same control with 17 materials in total.
+- **Hiding whole owners.** A megastructure would vanish because of one wing.
+- **A smaller radius or less noise.** It would weaken every justified opening and still touch parts that hide nothing.
+- **Smoothing the points of the path.** Any average of two valid paths can lie inside a wall.
+
+### Limits
+
+- Spaces are declared by hand. A place without one is treated as open ground.
+- The table holds 511 masses at once. Beyond that, a mass stays whole. The busiest place in the district is covered by a test.
+- The search is limited to what lies between the eye and the area, so its cost follows local density, not the size of the city. Only this district has been measured.

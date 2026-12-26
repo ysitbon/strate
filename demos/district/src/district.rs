@@ -2,6 +2,7 @@
 
 use glam::Vec3Swizzles;
 use strate_core::building::apply;
+use strate_core::space::Spaces;
 use strate_core::structure::{Clearance, Structure};
 use strate_core::surface::{Footing, WalkMap, WalkPlan};
 use strate_core::walk::Body;
@@ -9,7 +10,7 @@ use strate_core::walk::Body;
 use crate::foundry::Works;
 use crate::site::Site;
 use crate::ways::Ways;
-use crate::{docks, foundry, massing, three_thresholds};
+use crate::{docks, foundry, massing, spaces, three_thresholds};
 
 /// The explorer: 1.80 m tall with a 0.35 m movement radius.
 pub const BODY: Body = Body { radius: 0.35, height: 1.8, step: 0.35 };
@@ -61,11 +62,13 @@ impl Stage {
     pub const PRESENT: Self = Self::Rebuilding;
 }
 
-/// Logical state of the district: where one can walk, and what is built.
+/// Logical state of the district: where one can walk, what is built, and what it encloses.
 #[derive(Clone, Debug)]
 pub struct District {
     pub map: WalkMap,
     pub structure: Structure,
+    /// Rooms and covered places. Everything else is open ground.
+    pub spaces: Spaces,
     stage: Stage,
     origins: Origins,
 }
@@ -96,7 +99,8 @@ impl District {
         massing::build(&mut site);
         let (map, structure) = site.assemble(&ways, massing::owns);
         let origins = Origins { plan: ways.plan, structure: structure.clone() };
-        let mut district = Self { map, structure, stage: Stage::Origins, origins };
+        let spaces = spaces::of(&map);
+        let mut district = Self { map, structure, spaces, stage: Stage::Origins, origins };
         district.set_stage(Stage::PRESENT);
         district
     }
@@ -122,6 +126,7 @@ impl District {
         }
         let mut map = build(&plan);
         map.adopt_access(&self.map);
+        self.spaces = spaces::of(&map);
         (self.map, self.structure, self.stage) = (map, structure, stage);
     }
 

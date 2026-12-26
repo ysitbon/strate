@@ -6,19 +6,38 @@ mod capture;
 mod cutaway;
 mod diagnostics;
 mod display;
+mod dissolve;
+mod draws;
 mod edits;
+mod evidence;
 mod explorer;
+mod focus;
 mod gates;
+mod ground;
 #[cfg(test)]
 mod headless;
+mod joints;
 mod lighting;
 mod measure;
 mod meshes;
+#[cfg(test)]
+mod motion;
+mod noise;
 mod occlusion;
 mod options;
 mod overlays;
+mod preview;
 mod projection;
+mod record;
+mod region;
+mod reveal;
+mod route;
 mod schedule;
+mod still;
+mod trace;
+mod tuning;
+mod veil;
+mod verdict;
 
 use std::time::Instant;
 
@@ -26,7 +45,8 @@ use bevy::prelude::*;
 use bevy::window::{PresentMode, WindowResolution};
 use district_demo::District;
 
-use crate::options::Options;
+use crate::occlusion::OcclusionSettings;
+use crate::options::{Options, Run};
 
 /// The authoritative logical state. Presentation systems only read it.
 #[derive(Resource)]
@@ -41,9 +61,17 @@ fn main() -> AppExit {
             return AppExit::from_code(2);
         }
     };
-    let present_mode = match options {
-        Options::Play => PresentMode::AutoVsync,
-        Options::Capture(_) | Options::Bench => PresentMode::AutoNoVsync,
+    let present_mode = match options.run {
+        Run::Play => PresentMode::AutoVsync,
+        Run::Capture(_) | Run::Record(_) | Run::Still(_) | Run::Bench { .. } => {
+            PresentMode::AutoNoVsync
+        }
+    };
+    let resolution = match options.size {
+        Some([width, height]) => {
+            WindowResolution::new(width, height).with_scale_factor_override(1.0)
+        }
+        None => WindowResolution::new(1600, 900),
     };
     let district = District::reference();
     let district_ready = launched.elapsed();
@@ -51,7 +79,7 @@ fn main() -> AppExit {
     app.add_plugins(DefaultPlugins.set(WindowPlugin {
         primary_window: Some(Window {
             title: "STRATE sandbox".into(),
-            resolution: WindowResolution::new(1600, 900),
+            resolution,
             present_mode,
             ..default()
         }),
@@ -59,16 +87,31 @@ fn main() -> AppExit {
     }))
     .insert_resource(LogicalWorld(district))
     .add_plugins((schedule::plugin, measure::plugin, lighting::plugin, display::plugin))
+    .add_plugins((dissolve::render_plugin, dissolve::plugin, veil::plugin, reveal::plugin))
     .add_plugins((edits::plugin, explorer::plugin, camera::plugin, occlusion::plugin))
-    .add_plugins((projection::plugin, gates::plugin, cutaway::plugin))
-    .add_plugins((diagnostics::plugin, overlays::plugin));
-    match options {
-        Options::Play => {}
-        Options::Capture(directory) => {
+    .add_plugins((projection::plugin, gates::plugin, cutaway::plugin, region::plugin))
+    .add_plugins((
+        diagnostics::plugin,
+        overlays::plugin,
+        region::overlay_plugin,
+        evidence::overlay_plugin,
+        reveal::overlay_plugin,
+        tuning::plugin,
+    ));
+    app.insert_resource(OcclusionSettings::starting_with(options.masking));
+    match options.run {
+        Run::Play => {}
+        Run::Capture(directory) => {
             app.add_plugins(capture::plugin(directory));
         }
-        Options::Bench => {
-            app.add_plugins(bench::plugin(launched, district_ready));
+        Run::Record(directory) => {
+            app.add_plugins(record::plugin(directory));
+        }
+        Run::Still(directory) => {
+            app.add_plugins(still::plugin(directory));
+        }
+        Run::Bench { short } => {
+            app.add_plugins(bench::plugin(launched, district_ready, short));
         }
     }
     app.run()

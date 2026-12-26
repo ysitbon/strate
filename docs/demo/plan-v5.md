@@ -2,13 +2,13 @@
 
 **Decision after playing P1** — Keep the current district as a regression fixture. Fix visibility there first. Then author a second, larger block whose interior capacity, entrances and historical layers can be checked on foot. Evaluate those results before generating variants.
 
-[ADR-0001](../adr/ADR-0001-STRATE.md) governs engine design. [ADR-0002](../adr/ADR-0002-spatial-contracts.md) defines spatial checks S1–S6. [ADR-0003](../adr/ADR-0003-player-visibility.md) defines player visibility V1–V4. [V4](plan-v4.md) remains the reference for the existing district, controls and route tests. V5 supersedes its proposed sequence after P1. The [P1 report](p1-results.md) and its images are historical measurements. The HTML tour illustrates the original design.
+[ADR-0001](../adr/ADR-0001-STRATE.md) governs engine design. [ADR-0002](../adr/ADR-0002-spatial-contracts.md) defines spatial checks S1–S6. [ADR-0003](../adr/ADR-0003-player-visibility.md) defines player visibility V1–V6. [V4](plan-v4.md) remains the reference for the existing district, controls and route tests. V5 supersedes its proposed sequence after P1. The [P1 report](p1-results.md) and its images are historical measurements. The HTML tour illustrates the original design.
 
 ## Delivery order
 
 | Slice | Playable result | Evidence for review |
 |---|---|---|
-| P1.5 | Walk P1 without losing the floor or the next turn | First-frame regression, before/after motion clips, timing comparison |
+| P1.5 | Walk P1 without losing the floor, the next turn, or the shape of the room | First-frame regression, before/after motion clips, timing comparison |
 | P1.6 | Enter one building, climb inside and exit onto an upper street at human scale | Measured floor plan, section, route and camera comparison |
 | P1.7 | Recognize the original street in several eras of an interdependent block | Matched views, support paths, rejected edits and replay checks |
 | P1.8 | Navigate a second district with loops at several heights | Controller traces, closures, first-time player walkthrough |
@@ -18,12 +18,18 @@ Deliver each slice as a runnable increment. Keep the existing default launch and
 
 ## P1.5 — See where the next step lands
 
+**Implemented, pending acceptance by the project owner.** See the [results](p1-5-results.md).
+
 Start here. Reproduce in the current district at the original 45° azimuth, 40° pitch, 28° vertical field of view and 30.7 m distance. Keep the 1.80 m walker and its 0.35 m movement radius.
 
 1. **Restore the floor.** Commit V1 and its regression test independently. Walk and jump from a lower route to a deck that was just occluding the camera. Include normal transitions across stairs and landings. Verify the very first frame after the surface change.
 2. **Reveal the route.** Implement V2. Make the next reachable landing, doorway and turn readable. Test both directions under the bridge, the gallery exit, the nave and the closed upper stair. A closed gate must stay legible. Never reveal a shortcut through a wall.
 3. **Dissolve locally.** Compare legacy hiding with V3 at the same camera pose. Show the mask, depth rejection and protected surface in diagnostics. Smooth the contour in space and time. Keep distant city silhouettes and supporting edges outside the opening.
 4. **Review in motion.** Use V4. Record a stop, a reversal and a transition beneath two structures. Compare the same input trace with the effect off, legacy and new. Preserve F4 as an off switch. Document the comparison control and repeat the P1 measurements.
+
+5. **Show the space.** The first review found the local dissolve insufficient: a room seen through a hole is not understood. V5 describes the rooms and what each part carries. V6 removes roofs and foreground masses, and cuts the walls on the camera side. The dissolve only handles what remains.
+
+The nave is the main acceptance view. Its floor, its four supports, its rear walls, and both ways out must be readable, without any rule written for the nave.
 
 | Reference frame | What the next build must show |
 |---|---|
@@ -61,7 +67,7 @@ Validate S1–S3 and S6 on the test bay. Supply a dimensioned plan and section w
 
 ### Separate lens choice from physical scale
 
-Compare identical views at 30.7, 40 and 50 m with pitch and field of view fixed. An upright 1.80 m segment centered on the target should span roughly 9%, 6.9% and 5.5% of the viewport height. Measure projected feet and head in each capture. Then vary one parameter at a time if necessary. Test both 16:9 and 16:10. Choose the closest view that lets the player recognize the next decision and judge a doorway. Recheck V1–V4 with the chosen framing.
+Compare identical views at 30.7, 40 and 50 m with pitch and field of view fixed. An upright 1.80 m segment centered on the target should span roughly 9%, 6.9% and 5.5% of the viewport height. Measure projected feet and head in each capture. Then vary one parameter at a time if necessary. Test both 16:9 and 16:10. Choose the closest view that lets the player recognize the next decision and judge a doorway. Recheck V1–V6 with the chosen framing. Declare a space for each new room.
 
 ## P1.7 — Make the block grow around its streets
 
