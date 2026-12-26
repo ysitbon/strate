@@ -14,7 +14,7 @@ use strate_core::geometry::{Bounds, OrientedBox};
 use strate_core::id::{PassageId, SurfaceId};
 use strate_core::routes::{reachable, shortest_route};
 use strate_core::structure::{Era, Part, Role, Structure, all_obstructions};
-use strate_core::surface::{Access, Surface};
+use strate_core::surface::{Access, Footing, Surface};
 
 fn district() -> District {
     District::of(Layout::Scale)
@@ -256,6 +256,68 @@ fn both_streets_stay_joined_when_the_upper_door_is_closed() {
     println!("{through:.0} m through the residence, {around:.0} m through the works");
     let all = reachable(&district.map, low, |_| true);
     assert_eq!(all.len(), district.map.surfaces().len());
+}
+
+/// The whole detour on foot. A door is only ever closed or opened from where the body stands,
+/// and the body keeps that place: nothing puts it anywhere else.
+#[test]
+fn the_works_lead_up_and_back_on_foot_while_the_upper_door_is_closed() {
+    let mut district = district();
+    let [inside, outside] = ["residence/exit", "high/forecourt"].map(SurfaceId::from_name);
+    let [low, works] = [ASCENT[0], "works/gantry"].map(SurfaceId::from_name);
+    let gate = PassageId::from_name(district.closable().0);
+    let threshold = district.map.exits(inside).find(|p| p.other(inside) == outside).unwrap().id;
+    let turn = |district: &mut District, access: Access, footing: Footing| {
+        assert_eq!(district.map.set_access(gate, access, &[footing], BODY.radius), Ok(true));
+    };
+    // Leans on the door at several angles and with steps of any length, then steps back.
+    let lean = |explorer: &mut Explorer, touching: SurfaceId| {
+        let side = explorer.footing.surface;
+        let door = explorer.district.map.portals().iter().find(|p| p.id == threshold).unwrap();
+        for turn in -4..=4 {
+            for length in [0.07, 0.6, 1.7] {
+                let heading = door.middle().xz() - explorer.footing.position.xz();
+                let heading = Vec2::from_angle(turn as f32 * 0.2).rotate(heading.normalize());
+                explorer.push(heading * length);
+                // A long step could pass a narrow floor unseen, so the floor itself counts.
+                let floor = explorer.footing.surface;
+                assert!([side, touching].contains(&floor), "went through the closed door");
+            }
+        }
+        assert!(explorer.visited.contains(&touching), "never reached the door");
+        explorer.travel(side, |_| true);
+    };
+
+    let start = Explorer::on(&district, ASCENT[0]).footing;
+    turn(&mut district, Access::Closed, start);
+
+    // Through the residence, up to the closed door, and all the way down again.
+    let mut explorer = Explorer::resume(&district, start);
+    explorer.follow(&ASCENT[1..15]);
+    lean(&mut explorer, inside);
+    explorer.follow(&["residence/second/3", "residence/first/0", ASCENT[0]]);
+
+    // The way that is left leads through the works.
+    let route = shortest_route(&district.map, low, outside, |_| true).unwrap();
+    assert!(route.surfaces.contains(&works) && !route.surfaces.contains(&inside));
+    explorer.travel(outside, |_| true);
+    assert!(explorer.visited.contains(&works));
+    assert!(explorer.elevation() >= 15.0, "{}", explorer.elevation());
+    let door = district.map.surface(inside).unwrap().center();
+    explorer.walk_to(door.x - 1.0, door.z);
+    lean(&mut explorer, outside);
+    explorer.visited.clear();
+    explorer.travel(low, |_| true);
+    assert!(explorer.visited.contains(&works) && !explorer.visited.contains(&inside));
+    assert!(!explorer.crossed(inside, outside));
+
+    let footing = explorer.footing;
+    turn(&mut district, Access::Open, footing);
+    let mut explorer = Explorer::resume(&district, footing);
+    explorer.travel(outside, |_| true);
+    assert!(explorer.crossed(inside, outside), "the residence is the short way again");
+    assert!(!explorer.visited.contains(&works));
+    explorer.travel(low, |_| true);
 }
 
 /// A closed door is part of what a rebuild has to bring back.
