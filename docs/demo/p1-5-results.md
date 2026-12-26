@@ -2,7 +2,7 @@
 
 This page records what P1.5 changed, how it was checked, and what is still open. It covers steps V1–V6 of [ADR-0003](../adr/ADR-0003-player-visibility.md) on the unchanged P1 district. P1.6 and later slices are not started.
 
-**The project owner has not yet judged the hybrid view in motion.** Every image and clip below comes from a scripted run.
+**The project owner has played the hybrid view twice and reported four defects, all fixed below. They have not yet played the last two fixes.** Every image and clip below comes from a scripted run.
 
 ## The hybrid view
 
@@ -45,7 +45,7 @@ Same layout, identical movement.
 | [Overlapping structures](clips/hybrid/overlapping-structures.mp4) | Second crossing, then the back stairs |
 | [Under the bridge](clips/hybrid/under-the-bridge.mp4) | Walking below a deck, then stopping |
 
-## Two defects found by playing
+## First playtest: two defects
 
 The project owner played the hybrid build and reported two defects. Both were older than the hybrid view. Both were reproduced before any change.
 
@@ -107,6 +107,79 @@ The view **targets**, reached with V, colors each opening by its cause: body (or
 3. **Cause of an opening.** Press V until the readout shows `Targets`.
 4. **Scripted.** `cargo run --release -- --size 1600x900 --still <directory>` prints the changing pixels of each place and saves heat maps, in under two minutes. `--capture <directory>` saves the poses above as `facing-*.png`.
 
+## Second playtest: two defects while moving
+
+The project owner played again and reported two more openings that nothing justified, both on the terrace beside the foundry. They were reproduced with the same movements before any change.
+
+### A wall behind the figure dissolves while walking to it
+
+**What happened.** Walking to the rear wall of the recess opened a large hole in the lining beside the figure. It closed once the figure stood still, so the captures at rest never showed it.
+
+**Cause.** The predicted way ahead was right: it stops 0.35 m before the wall, like the body. The path on screen was not that prediction. To look smooth, it was shifted along with the body, then blended back. At a wall, the shift kept pushing its end forward, up to 0.30 m too far at 60 images per second. The test that keeps walls behind a target whole lets go within the last 0.30 m. The wall then opened fully.
+
+![Room at the end of the way ahead and strongest opening, before and after](captures/motion/rear-wall-trace.svg)
+
+**Fix.** The path is now shown exactly as predicted. Only its openness changes over time. When the figure turns, the new path opens in its own place while the former one closes in its own place. Nothing moves between the two, so no point can cross a wall. Over 544 walks, the prediction moved smoothly by itself in 99.9 % of frames. The rest are real changes of route.
+
+![Before, targets, and after, toward the rear wall](captures/motion/rear-wall.jpg)
+
+Three moments of the walk. Top, before. Middle, the same build in the **Targets** view: the way ahead (blue) opens the wall, and the body (orange) opens the cornice. Bottom, after.
+
+### Noise on a cornice beside the figure
+
+**What happened.** The corner of a cornice and the post below it dissolved, although neither hid the figure or its way.
+
+**Cause.** An opening is fully clear up to 1.5 m and fades out at 3.5 m. That soft rim was enough to open any part it reached. The cornice stands 1.5 to 1.8 m away from every line of sight. This was common: among 272 poses at rest, 152 had such an opening in the hybrid view and 219 in the dissolve.
+
+**Fix.** A part now has to be in the way before it can open. [evidence.rs](../../apps/sandbox/src/evidence.rs) measures how close it comes to the lines of sight to the body and to the way ahead.
+
+- It starts to open within 0.45 m, half the width of the figure. It closes again beyond 0.75 m, so it does not hesitate at the limit.
+- The body is also tested where it will stand once the part has faded, with the camera it will have then. Obstacles still open early.
+- A path or a doorway on its way out keeps open what it opened, and nothing more.
+- A detail follows the wall it belongs to.
+
+Radii, noise, and durations are unchanged. A justified opening keeps its soft rim.
+
+![Before, targets, and after, beside the cornice](captures/motion/cornice.jpg)
+
+Same layout. The former way ahead is purple.
+
+The **Region** view, reached with V, now outlines both kinds of parts. Orange parts are in the way. Pale ones are within reach of the opening but stay whole.
+
+![Parts in the way and parts left whole](captures/motion/evidence.jpg)
+
+### In motion
+
+Before on the left, after on the right, with identical movement.
+
+| Clip | Shows |
+|---|---|
+| [Toward a rear wall](clips/motion/toward-a-rear-wall.mp4) | Short and long steps toward the wall, hybrid view |
+| [Toward a rear wall, dissolve](clips/motion/toward-a-rear-wall-dissolve.mp4) | The same walk in the dissolve |
+| [Beside a cornice](clips/motion/beside-a-cornice.mp4) | Along the terrace, hybrid view |
+
+### Every frame of 13 walks
+
+The walks go to a wall and stop, push against it, approach it slowly or at an angle, slide along it, reverse, enter a dead end, pass a cornice, cross a doorway, and go behind and below buildings. Each runs at 30, 60, and 120 images per second in both views. A judge that shares no code with the new rule casts rays from the camera to the room taken by the body.
+
+| Frames with a needless opening, of 5,409 | Before | After |
+|---|---|---|
+| Hybrid | 4,761 | 0 |
+| Dissolve | 5,364 | 0 |
+
+A frame counts as soon as one part loses more than 1 % without hiding anything in the last 1.1 s, the time an opening may take to close. The same walks require every part that does hide the figure to be open. The walks were chosen near such parts, so the first column is not an average of the district.
+
+Each fix is needed on its own. With the old smoothing and the new rule, the lining still opens. With the new path and no rule, the cornice still opens. The tests fail in both cases.
+
+### Reproduce by hand
+
+1. Run `cargo run --release` and climb to the terrace at +9 m, beside the foundry. The readout shows `foundry-street/terrace`.
+2. **Wall.** Enter the recess, `foundry/rebuilt-recess`. Walk to its rear wall in short steps, then keep pushing. The wall stays whole.
+3. **Cornice.** Step back onto the terrace and face left. The cornice and the post below it stay whole.
+4. **Real obstacles.** Walk under the second crossing and into the pump room. The deck and the walls still open around the figure.
+5. Press F9 to repeat in the dissolve. Commit `c3a1450` shows both defects.
+6. **Scripted.** `--record <directory>` saves each walk with a `trace.csv`: predicted and shown path, room around its end, part opened the most, target, and share removed.
+
 ## Compare by hand
 
 Start with `cargo run --release`.
@@ -150,10 +223,25 @@ Core i7-12700K, GeForce RTX 4080 SUPER, Vulkan, 2800 × 1575, release build, VSy
 - **Standing still.** 2.33–2.36 ms, against 2.29–2.38 ms for the dissolve and 2.29–2.32 ms with masking off.
 - **Changing stage.** Finding again what each part carries adds about 1.5 ms to an edit of 1 to 44 ms. Closing a gate adds 0.05 ms.
 - **Final build.** A last fix to attached details came after this session. The hybrid mode was measured again: 2.45–2.47 ms median, 3.13–3.19 ms p99, 1.60–1.62 ms GPU.
-- **After the two fixes.** Same walk, 26 December 2026. Hybrid: 2.45–2.47 ms median, 3.13–3.19 ms p99, 1.63–1.64 ms GPU. Dissolve: 2.62 ms median, 1.82–1.83 ms GPU. The joints cost about 0.02 ms, and the test of each target about 0.03 ms in the hybrid view and 0.06 ms in the dissolve. Finding the joints takes 27 ms at startup and at each change of stage.
+- **After the first playtest.** Same walk, 26 December 2026. Hybrid: 2.45–2.47 ms median, 3.13–3.19 ms p99, 1.63–1.64 ms GPU. Dissolve: 2.62 ms median, 1.82–1.83 ms GPU. The joints cost about 0.02 ms, and the test of each target about 0.03 ms in the hybrid view and 0.06 ms in the dissolve. Finding the joints takes 27 ms at startup and at each change of stage.
+- **After the second playtest.** Old and new builds one after the other, 26 December 2026. See the table below.
 - **Not measured.** A modest GPU, a laptop, and a larger city.
 
 Draw calls count the indirect calls of the depth, shadow, and color passes. Bevy draws many meshes with each.
+
+### Before and after the second playtest
+
+Same walk, three passes for each build. This session was noisier than the earlier ones, so compare the columns with each other only.
+
+| Walk | Hybrid before | Hybrid after | Dissolve before | Dissolve after |
+|---|---|---|---|---|
+| Frame, median ms | 2.60–3.17 | 2.68–2.73 | 2.91–3.27 | 2.95–3.03 |
+| Frame, p99 ms | 3.26–4.31 | 3.45–3.90 | 3.76–4.45 | 3.84–4.08 |
+| GPU, median ms | 1.62–1.63 | 1.29–1.30 | 1.84–1.88 | 1.51–1.52 |
+| Local opening, median / p99 µs | 134 / 243 | 156 / 272 | 146 / 283 | 190 / 362 |
+| Sections opened locally, median / p99 | 50 / 82 | 0 / 7 | 97 / 108 | 29 / 46 |
+
+Checking what is in the way costs 0.02 to 0.04 ms of CPU time. The GPU saves about 0.33 ms, because fewer sections open. Draw calls and materials do not change. A first pair of hybrid runs was discarded, because the system had capped the old build at 60 images per second. In it, the new build ran at 2.95–3.51 ms.
 
 ### Earlier baseline
 
@@ -161,7 +249,7 @@ The P1 build, measured the same day before the hybrid mode existed: 2.42–2.44 
 
 ## Stability in motion
 
-Measured before the two fixes above. Consecutive images at 30 Hz, 1600 × 900. A pixel counts as changed above 12 levels of 256. Moving the camera alone changes many pixels, so the first column is the reference.
+Measured before the fixes above. The last two fixes raise the largest change by less than 2 % in every clip. Consecutive images at 30 Hz, 1600 × 900. A pixel counts as changed above 12 levels of 256. Moving the camera alone changes many pixels, so the first column is the reference.
 
 | Largest change between two images | Off | Dissolve | Hybrid |
 |---|---|---|---|
@@ -178,7 +266,7 @@ The peak of "In and out" is the large roof in front of the gallery, which sinks 
 
 ## Checks
 
-- 163 automated tests pass, 95 of them in the sandbox. Formatting and Clippy are clean.
+- 171 automated tests pass, 103 of them in the sandbox. Formatting and Clippy are clean.
 - **Floor in use.** Every portal is crossed both ways with the far side hidden beforehand, in the three modes. The floor is whole on the first frame.
 - **Nothing floats.** At every foundry stage and from the center of every walkway, no shown floor gives way and every part left standing still has a support. Walkways and their rails are the exception: they stay drawn even if the terrain below them is removed.
 - **Stable decisions.** Hesitating anywhere settles. The order of the parts does not matter. Turning back reverses a transition from where it stands.
@@ -186,18 +274,20 @@ The peak of "In and out" is the large roof in front of the gallery, which sinks 
 - **Tests that can fail.** Ten rules were removed one at a time. Two removals went unnoticed at first, and tests were added for them. Each removal now makes a test fail.
 - **Shared planes.** At every stage, no two parts that look different are drawn in one plane, floors aside. The positions on screen are checked too, after stage changes and after the cutaway.
 - **Walls behind.** In the dissolve and in the hybrid view: a wall faced and left, a dead end, a doorway, a courtyard, a tall building, and the center of every walkway in three directions. In the dissolve: a closed gate, a climb, a descent, and the way under the bridge. Synthetic walls cover a route that turns a corner or passes behind.
-- **Rendering.** The nine places were examined at 16:9, and six of them at 16:10. With and without bindless resources, 38 images were compared. At most 627 pixels of 1.44 million differ by more than 8 levels. After the two fixes, at most 108 differ in 45 hybrid images.
+- **Walks, frame by frame.** See [Every frame of 13 walks](#every-frame-of-13-walks). Five rules were broken on purpose: the exact path, the need to be in the way, the opening of real obstacles, the limit on closing targets, and the camera ahead. Each makes a test fail.
+- **At rest again.** The 16 places still show 2 changing pixels in the hybrid view and 1 in each other mode.
+- **Rendering.** The nine places were examined at 16:9, and six of them at 16:10. With and without bindless resources, 38 images were compared. At most 627 pixels of 1.44 million differ by more than 8 levels. After the first playtest, at most 108 differ in 45 hybrid images.
 
 ## Known limitations
 
 - **Second crossing.** The bridge and the East Dock still cover much of the lane. Removing them would hide the route above, so only the local opening helps.
-- **Leftover opening.** Under the bridge, a soft patch remains on a block beside the cut wall.
+- **Straight edges.** A part that hides nothing stays whole, even next to one that opens. The opening can then stop at the joint between them instead of fading out. This shows mostly in the dissolve, for example under the bridge.
 - **Return of attached beams.** An entrance beam can fade back in while the pylons below it are still rising.
 - **Quick changes.** A large roof leaving the view is noticeable, as the table above shows. The durations can be tuned.
 - **Spaces are declared by hand.** A room without a declared space is treated as open ground and keeps its roof unless that roof hides the surroundings.
 - **Single pixels.** Where two solids cross, a pixel can land exactly on the line between them and still change at rest. Without shadows, smoothing spreads one such case to 11 pixels.
-- **Floors nearby.** The test of the side applies to boxes. A floor has its own outline and can still open slightly beside a route: 8 poses of 1,856, 3 m² at most.
-- **Beside the line of sight.** A pillar just in front of the figure still opens, even if it only covers the floor next to it.
+- **Floors nearby.** The test of the side applies to boxes. A floor has its own outline and can still open slightly beside a route: 8 poses of 1,856, 3 m² at most, counted before the second playtest.
+- **Beside the line of sight.** A pillar within 0.45 m of the line of sight still opens, even if it only covers the floor next to the figure.
 - **Fine joints between roof panels.** They are 2 cm wide, about one pixel. They are still at rest and may shimmer while walking.
 - **Foundry cutaway.** Two parts of the same era can share its cutting plane. This inspection view was not measured.
 - **Dark interiors.** The nave keeps the shadow of its roof.

@@ -47,7 +47,7 @@ Scripted modes ignore live input, then exit. `--occlusion off|legacy|dissolve|hy
 
 ```sh
 cargo run --release -- --capture <directory>  # saves the reference views as PNG files
-cargo run --release -- --record <directory>   # saves short scripted walks as numbered images
+cargo run --release -- --record <directory>   # saves scripted walks as images, with a trace of what opens
 cargo run --release -- --still <directory>    # finds pixels that change at rest, under 2 min
 cargo run --release -- --bench                # prints frame and system times, about 75 s
 cargo run --release -- --bench-walk           # the same, standing and walking only
