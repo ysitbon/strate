@@ -4,7 +4,12 @@ STRATE is a Rust engine project for generating and transforming 3D worlds. The f
 
 ## Current work
 
-P1 is the playable reference. [Plan V5](docs/demo/plan-v5.md) defines the next experiments. **P1.5** keeps the district as it is and makes the figure and the space around it readable: roofs and foreground buildings leave the view, and walls on the camera side are cut. See its [results](docs/demo/p1-5-results.md). It awaits acceptance. The following scale, building history and navigation studies precede P2.
+P1 is the playable reference. [Plan V5](docs/demo/plan-v5.md) defines the next experiments.
+
+- **P1.5** makes the figure and the space around it readable: roofs and foreground buildings leave the view, and walls on the camera side are cut. The project owner accepted it for this iteration. See its [results](docs/demo/p1-5-results.md).
+- **P1.6** adds a second layout at human scale. A lower street leads into a building, up its stairs, and out onto a street 17 m higher. It is implemented and awaits human acceptance. See its [results](docs/demo/p1-6-results.md).
+
+The building history and navigation studies follow, then P2.
 
 ## Explore the Docks
 
@@ -19,8 +24,11 @@ Open [the 3D model](docs/demo/district.html) in a browser from a local checkout.
 Install Rust with [rustup](https://rustup.rs) and the [Bevy prerequisites](https://bevy.org/learn/quick-start/getting-started/setup/) for your system. `rust-toolchain.toml` selects the compiler. The first build compiles Bevy.
 
 ```sh
-cargo run
+cargo run --release                     # the P1 district
+cargo run --release -- --layout scale   # the P1.6 section, at human scale
 ```
+
+Both layouts share the engine, the controls, and the view.
 
 | Input | Action |
 |---|---|
@@ -33,17 +41,17 @@ cargo run
 | F9 | Cycle through the hybrid view, the local dissolve alone, and the P1 section hiding |
 | F5 | Toggle routes and surface IDs |
 | V | Cycle through diagnostic views: region to keep in view, mask, protected floor, candidate sections, targets, reasons, masses, spaces |
-| C | Change the player framing: P1, raised, then the last custom one |
+| C | Change the player framing: P1, raised, then the last custom one. In the scale layout: 40, 50, then 30.7 m |
 | T | Open or close the tuning panel. `[` and `]` select, `-` and `=` adjust, R resets one value, Delete resets all |
-| F6 | Close or reopen the upper street stairs |
+| F6 | Close or reopen the upper street stairs. In the scale layout: the door to the upper street |
 | F7 / F8 | Construction eras / foundry cutaway |
-| 1, 2, 3, 4 | Jump to the Lower Plaza, West Dock, Upper Nave, or East Dock |
-| 7, 8, 9, 0 | Foundry stages 01 through 04 |
-| Backspace | Return to the Lower Plaza and restore the initial camera |
+| 1, 2, 3, 4 | Jump to the Lower Plaza, West Dock, Upper Nave, or East Dock. In the scale layout, 1 to 6 follow the walk |
+| 7, 8, 9, 0 | Foundry stages 01 through 04, in the P1 district |
+| Backspace | Return to the start and restore the initial camera |
 
 Three routes lead from the Lower Plaza to the East Dock. [Results for P0 and P1](docs/demo/p1-results.md) include captures, a five-minute walkthrough, measurements, and known limitations.
 
-Scripted modes ignore live input, then exit. `--occlusion off|legacy|dissolve|hybrid` and `--size 1600x900` apply to any mode.
+Scripted modes ignore live input, then exit. `--layout reference|scale`, `--occlusion off|legacy|dissolve|hybrid`, and `--size 1600x900` apply to any mode.
 
 ```sh
 cargo run --release -- --capture <directory>  # saves the reference views as PNG files
@@ -51,6 +59,12 @@ cargo run --release -- --record <directory>   # saves scripted walks as images, 
 cargo run --release -- --still <directory>    # finds pixels that change at rest, under 2 min
 cargo run --release -- --bench                # prints frame and system times, about 75 s
 cargo run --release -- --bench-walk           # the same, standing and walking only
+```
+
+The survey draws plans and sections of the scale layout from its model, and prints its areas and clearances.
+
+```sh
+cargo run --release -p district-demo --example survey -- <directory>
 ```
 
 ## Test
@@ -70,6 +84,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 - [ADR-0003 — Player visibility](docs/adr/ADR-0003-player-visibility.md) defines floor protection, removed and cut masses, the local dissolve, and visual tests.
 - [V5 district study](docs/demo/plan-v5.md) sequences P1.5–P1.8 and sets the review criteria for P2.
 - [V4 prototype plan — Docks of the Absent](docs/demo/plan-v4.md) records the original P0–P1 specification and regression fixtures.
+- [P1.6 results](docs/demo/p1-6-results.md) give the plans, areas, clearances, camera distances, and measurements of the scale layout.
 - [P1.5 results](docs/demo/p1-5-results.md) compare the P1 view, the local dissolve, and the hybrid view, in images, clips, and measurements.
 - [P0 and P1 results](docs/demo/p1-results.md) record captures, measurements, and differences from the plan.
 - [Architecture skill](.claude/skills/strate-architecture/SKILL.md) covers design and review. Invoke `/strate-architecture` in Claude Code.

@@ -18,7 +18,7 @@ Deliver each slice as a runnable increment. Keep the existing default launch and
 
 ## P1.5 — See where the next step lands
 
-**Implemented, pending acceptance by the project owner.** See the [results](p1-5-results.md).
+**Accepted.** The project owner reviewed it by hand and accepted it for this iteration. The hybrid view is the reference implementation. Its known limitations stay listed in the [results](p1-5-results.md).
 
 Start here. Reproduce in the current district at the original 45° azimuth, 40° pitch, 28° vertical field of view and 30.7 m distance. Keep the 1.80 m walker and its 0.35 m movement radius.
 
@@ -41,6 +41,8 @@ The nave is the main acceptance view. Its floor, its four supports, its rear wal
 Accept only after checking real motion. A visible center pixel, a passing ray test or a single still cannot show whether a floor flashed or the next turn disappeared. Record remaining failures by route, camera mode and surface ID. Do not lower foreground buildings to solve occlusion.
 
 ## P1.6 — Prove scale with one inhabited section
+
+**Implemented and awaiting human acceptance.** See the [results](p1-6-results.md). Launch it with `cargo run --release -- --layout scale`.
 
 ### Diagnose the existing proportions
 

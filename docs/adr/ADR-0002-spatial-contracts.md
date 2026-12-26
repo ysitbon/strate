@@ -1,6 +1,6 @@
 # ADR-0002 — Building envelopes and usable space
 
-**Status** — Proposed after the P1 walkthrough. Applies to buildings intended for entry. Extends A02, A03, A06, A09 and A10 of [ADR-0001](ADR-0001-STRATE.md). The [district plan](../demo/plan-v5.md) supplies example dimensions and milestones.
+**Status** — Proposed after the P1 walkthrough. S1, S2, S3 and S6 are implemented in [`strate-core::contract`](../../crates/strate-core/src/contract/mod.rs) and checked on the [P1.6 section](../demo/p1-6-results.md). S4 and S5 belong to P1.7. Applies to buildings intended for entry. Extends A02, A03, A06, A09 and A10 of [ADR-0001](ADR-0001-STRATE.md). The [district plan](../demo/plan-v5.md) supplies example dimensions and milestones.
 
 ## Decision
 
