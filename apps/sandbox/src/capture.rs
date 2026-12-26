@@ -49,6 +49,9 @@ const AWAY: Vec2 = Vec2::NEG_ONE;
 
 const UNDER_THE_DECK: View = walk("lane/undercroft", 12.0, -20.0, NORTH);
 
+/// Facing left on the screen, with a cornice near the way ahead and nothing hidden.
+const BESIDE_A_CORNICE: View = walk("foundry-street/terrace", -27.4, -1.5, Vec2::new(-1.0, 1.0));
+
 const IN_THE_HALL: View = walk("house/hall", 35.0, 18.0, NORTH);
 
 const SHOTS: &[Shot] = &[
@@ -81,8 +84,11 @@ const SHOTS: &[Shot] = &[
     shot("facing-arcade", &[], walk("house/rear-arcade", 33.0, -12.0, AWAY)),
     shot("facing-court", &[], walk("house/courtyard", 33.0, -3.0, AWAY)),
     shot("facing-workshop", &[], walk("upper-nave", -27.0, -18.0, AWAY)),
+    shot("facing-recess", &[], walk("foundry/rebuilt-recess", -30.0, -2.0, WEST)),
+    shot("beside-cornice", &[], BESIDE_A_CORNICE),
     shot("tuning", &[KeyCode::KeyC, KeyCode::KeyT], UNDER_THE_DECK),
     shot("view-region", &[KeyCode::KeyT, KeyCode::KeyV], UNDER_THE_DECK),
+    shot("view-region-cornice", &[], BESIDE_A_CORNICE),
     shot("view-mask", &[KeyCode::KeyV], UNDER_THE_DECK),
     shot("view-protected", &[KeyCode::KeyV], UNDER_THE_DECK),
     shot("view-candidates", &[KeyCode::KeyV], UNDER_THE_DECK),

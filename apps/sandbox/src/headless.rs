@@ -40,7 +40,7 @@ fn legacy_app() -> App {
     app_with(Masking::Legacy)
 }
 
-fn app_with(masking: Masking) -> App {
+pub fn app_with(masking: Masking) -> App {
     let mut app = App::new();
     app.add_plugins(MinimalPlugins)
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(16)))
@@ -111,7 +111,7 @@ fn hidden_parts(app: &mut App) -> Vec<String> {
     ids.iter().map(|id| structure.part(*id).unwrap().name.clone()).collect()
 }
 
-fn camera_view(app: &mut App) -> Transform {
+pub fn camera_view(app: &mut App) -> Transform {
     let mut query = app.world_mut().query_filtered::<&Transform, With<Camera3d>>();
     *query.single(app.world()).unwrap()
 }
@@ -724,30 +724,35 @@ fn opening(app: &App, eye: Vec3, section: &Section, veil: &Veil) -> f32 {
     all.fold(0.0, f32::max)
 }
 
-/// Sections that the opening reaches although they are not ready, which would show their
-/// outline.
+/// Sections in front of the figure that are not ready when the opening reaches them, and parts
+/// whose sections differ, which would show an outline.
 fn unready_sections(app: &mut App) -> Vec<String> {
     let eye = camera_view(app).translation;
     let feet = footing(app);
+    let explorer = app.world_mut().query::<&Explorer>().single(app.world()).unwrap();
+    let targets = sight_targets(explorer);
     let mut query = app.world_mut().query::<(&Section, &Veil)>();
     let world = &app.world().resource::<LogicalWorld>().0;
     let ground = Ground::under(&world.map, feet);
-    // Nothing further than this from the sight line can matter, by a wide margin.
-    let sight = eye - feet.position;
-    let close = |section: &Section| {
-        let offset = section.bounds.center - feet.position;
-        let along = (offset.dot(sight) / sight.length_squared()).clamp(0.0, 1.0);
-        offset.distance(sight * along) < section.bounds.half.length() + 10.0
-    };
-    let idle = query.iter(app.world()).filter(|(section, veil)| {
-        close(section)
-            && veil.strength() < 1.0
-            && bulk(&section.bounds) != Bulk::Thin
-            && !ground.holds(section)
+    let concerned = query.iter(app.world()).filter(|(section, _)| {
+        let near = section.bounds.center.distance(feet.position) < 25.0;
+        near && bulk(&section.bounds) != Bulk::Thin && !ground.holds(section)
     });
-    let reached = idle.filter(|(section, veil)| opening(app, eye, section, veil) > 0.02);
-    let name = |s: &Section| world.structure.part(s.part).unwrap().name.clone();
-    reached.map(|(section, veil)| format!("{} at {}", name(section), veil.strength())).collect()
+    let concerned: Vec<_> = concerned.collect();
+    let strongest = |section: &Section| {
+        let same = concerned.iter().filter(|(s, _)| s.part == section.part);
+        same.map(|(_, veil)| veil.strength()).fold(0.0, f32::max)
+    };
+    let mut unready = Vec::new();
+    for (section, veil) in &concerned {
+        let part = world.structure.part(section.part).unwrap();
+        let hides = targets[..3].iter().any(|t| part.shape.meets_segment(*t, eye, 0.0));
+        let expected = if hides { 1.0 } else { strongest(section) };
+        if veil.strength() < expected - 1e-3 && opening(app, eye, section, veil) > 0.02 {
+            unready.push(format!("{} at {} of {expected}", part.name, veil.strength()));
+        }
+    }
+    unready
 }
 
 fn centers(app: &App) -> Vec<(String, Vec2)> {
@@ -1143,7 +1148,7 @@ fn openings(app: &mut App) -> Openings {
 }
 
 /// Whether a plane through one side of a solid leaves the eye and every target in front of it.
-fn stands_behind(solid: &OrientedBox, eye: Vec3, targets: &[Vec3]) -> bool {
+pub fn stands_behind(solid: &OrientedBox, eye: Vec3, targets: &[Vec3]) -> bool {
     let corners = solid.corners();
     solid.axes().into_iter().flat_map(|axis| [axis, -axis]).any(|out| {
         let front = corners.iter().map(|c| c.dot(out)).fold(f32::MIN, f32::max);
@@ -1151,7 +1156,7 @@ fn stands_behind(solid: &OrientedBox, eye: Vec3, targets: &[Vec3]) -> bool {
     })
 }
 
-fn face(app: &mut App, surface: &str, at: [f32; 2], heading: Vec2) {
+pub fn face(app: &mut App, surface: &str, at: [f32; 2], heading: Vec2) {
     app.world_mut().query::<&mut Explorer>().single_mut(app.world_mut()).unwrap().heading = heading;
     place(app, surface, at[0], at[1]);
 }

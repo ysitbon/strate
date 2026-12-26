@@ -92,6 +92,7 @@ fn main() -> AppExit {
         diagnostics::plugin,
         overlays::plugin,
         region::overlay_plugin,
+        evidence::overlay_plugin,
         reveal::overlay_plugin,
         tuning::plugin,
     ));

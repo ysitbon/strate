@@ -106,6 +106,8 @@ pub struct Lobe {
     pub lift: [f32; 2],
     /// From 0, closed, to 1, fully open.
     pub weight: f32,
+    /// Still asked for. Otherwise it is closing, and may not open anything new.
+    pub wanted: bool,
 }
 
 /// An openness that rises at once, waits, then falls.
@@ -129,6 +131,11 @@ impl Ease {
             let late = self.idle - before.max(timing.return_delay);
             self.value = (self.value - late.max(0.0) / timing.fade_in.max(1e-3)).max(0.0);
         }
+    }
+
+    /// Whether the last frame asked for it.
+    pub fn is_wanted(self) -> bool {
+        self.idle == 0.0
     }
 
     pub fn is_closed(self) -> bool {
@@ -260,6 +267,19 @@ impl Region {
         self.trails.get(self.current).map(|t| t.path.nodes[NODES - 1])
     }
 
+    /// Where the feet are about to be: each point of the way ahead, then the one at exactly this
+    /// distance.
+    pub fn steps(&self, within: f32) -> impl Iterator<Item = Vec3> + '_ {
+        let nodes = self.trails.get(self.current).map_or(&[][..], |t| &t.path.nodes);
+        let mut left = within;
+        nodes.windows(2).map_while(move |pair| {
+            let length = pair[0].distance(pair[1]);
+            let share = left / length.max(1e-3);
+            left -= length;
+            (share > 0.0).then(|| pair[0].lerp(pair[1], share.min(1.0)))
+        })
+    }
+
     /// Whether a floor is one the figure is about to walk, rather than a roof over it.
     pub fn connects(&self, floor: SurfaceId) -> bool {
         self.floors.binary_search(&floor).is_ok()
@@ -288,6 +308,7 @@ impl Region {
             scale: [1.0; 2],
             lift: [0.2, BODY.height - 0.1],
             weight: 1.0,
+            wanted: true,
         });
         let open = self.trails.iter().enumerate().filter(|(_, t)| t.ease.value > 0.0);
         let paths = open.flat_map(move |(i, trail)| {
@@ -305,6 +326,7 @@ impl Region {
                     scale: [size(start), size(start + share)],
                     lift: [PATH_LIFT; 2],
                     weight: trail.ease.weight(),
+                    wanted: target == Target::Path,
                 })
             })
         });
@@ -314,6 +336,7 @@ impl Region {
             scale: [CHOICE; 2],
             lift: [PATH_LIFT; 2],
             weight: ease.weight(),
+            wanted: ease.is_wanted(),
         });
         body.into_iter().chain(paths).chain(choices)
     }
@@ -614,7 +637,7 @@ mod tests {
 
     fn way(ends: [Vec3; 2]) -> Lobe {
         let lift = [PATH_LIFT; 2];
-        Lobe { target: Target::Path, ends, scale: [1.0; 2], lift, weight: 1.0 }
+        Lobe { target: Target::Path, ends, scale: [1.0; 2], lift, weight: 1.0, wanted: true }
     }
 
     /// Largest opening over the faces of a wall seen from the player camera.
@@ -679,6 +702,7 @@ mod tests {
             scale: [1.0; 2],
             lift: [0.2, 1.7],
             weight: 1.0,
+            wanted: true,
         };
         let eye = Vec3::new(0.0, 20.0, 20.0);
         let open = |point: Vec3| body.opening(eye, point, None, [1.5, 3.5]);

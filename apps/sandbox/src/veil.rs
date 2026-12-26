@@ -1,8 +1,8 @@
 //! Chooses the sections that the shader may open, and how firmly.
 //!
-//! The choice is conservative: a section becomes a candidate before the opening reaches it,
-//! so it has finished easing in by the time anything shows. Which pixels disappear is decided
-//! by the shader alone.
+//! Two questions come first. Can the opening reach the section? The answer is conservative, so
+//! that a section has finished easing in by the time anything shows. Is its part in the way? See
+//! `evidence`. Only then does the shader decide which pixels disappear.
 
 use std::time::Instant;
 
@@ -12,6 +12,7 @@ use bevy::prelude::*;
 use crate::LogicalWorld;
 use crate::camera::ViewMode;
 use crate::dissolve::DissolveSettings;
+use crate::evidence::{Evidence, Targets, View};
 use crate::explorer::{Explorer, SPEED};
 use crate::ground::Ground;
 use crate::measure::Costs;
@@ -20,6 +21,7 @@ use crate::projection::Section;
 use crate::region::{Ease, Region, RegionSettings, depth_inside};
 use crate::reveal::Slot;
 use crate::schedule::Phase;
+use crate::verdict::Masses;
 
 /// Room to spare beyond the distance walked while a section eases in, in meters.
 const EARLY: f32 = 0.25;
@@ -76,7 +78,7 @@ impl Veil {
 pub struct Candidates(pub usize);
 
 pub fn plugin(app: &mut App) {
-    app.init_resource::<Candidates>().add_systems(
+    app.init_resource::<Candidates>().init_resource::<Evidence>().add_systems(
         Update,
         veil.run_if(|settings: Res<OcclusionSettings>| {
             settings.masking().opens_locally() || settings.is_changed()
@@ -87,7 +89,7 @@ pub fn plugin(app: &mut App) {
 
 fn veil(
     time: Res<Time>,
-    world: Res<LogicalWorld>,
+    (world, masses, mut evidence): (Res<LogicalWorld>, Res<Masses>, ResMut<Evidence>),
     mode: Res<ViewMode>,
     masking: Res<OcclusionSettings>,
     easing: Res<RegionSettings>,
@@ -111,6 +113,7 @@ fn veil(
             tag.set_if_neq(MeshTag::default());
         }
         candidates.0 = 0;
+        evidence.clear();
         if sight.lost {
             sight.lost = false;
         }
@@ -118,12 +121,16 @@ fn veil(
     }
     let eye = camera.translation;
     let [_, outer] = shape.radii();
-    let scope = region.scope(eye, outer + SPEED * easing.timing.fade_out + EARLY);
+    let lead = SPEED * easing.timing.fade_out + EARLY;
+    let scope = region.scope(eye, outer + lead);
     let ground = Ground::under(&world.0.map, explorer.footing);
     let targets = sight_targets(&explorer);
     let seconds = time.delta_secs();
     // Nothing on screen to blend from.
     let cut = region.is_cut() || mode.is_changed();
+    evidence.renew(cut);
+    let shown = Targets::of(&region, eye, lead);
+    let view = View { targets: &shown, structure: &world.0.structure, assembly: &masses.assembly };
     let mut covered = [false; 3];
     let mut count = 0;
     for (section, slot, mut veil, mut tag) in &mut sections {
@@ -140,7 +147,8 @@ fn veil(
             && whole
             && !protected
             && bulk != Bulk::Thin
-            && scope.reaches(&section.bounds, bulk);
+            && scope.reaches(&section.bounds, bulk)
+            && evidence.justifies(&view, section.part);
         // The body is wider than any thin part, which cannot hide it.
         if near && !open && bulk != Bulk::Thin && whole {
             for (covered, target) in covered.iter_mut().zip(targets) {
