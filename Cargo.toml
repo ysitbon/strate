@@ -1,0 +1,58 @@
+[workspace]
+members = ["crates/strate-core", "demos/district", "apps/sandbox"]
+default-members = ["apps/sandbox"]
+resolver = "3"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97.1"
+license = "Apache-2.0"
+publish = false
+
+[workspace.dependencies]
+strate-core = { path = "crates/strate-core" }
+district-demo = { path = "demos/district" }
+# Must match the glam version used by the pinned Bevy so vectors need no conversion.
+glam = "0.33"
+
+# Only what a graybox needs: no glTF, audio, animation, picking, or scenes.
+[workspace.dependencies.bevy]
+version = "0.20"
+default-features = false
+features = [
+    "std",
+    "async_executor",
+    "multi_threaded",
+    "bevy_anti_alias",
+    "bevy_asset",
+    "bevy_camera",
+    "bevy_color",
+    "bevy_core_pipeline",
+    "bevy_gizmos",
+    "bevy_gizmos_render",
+    "bevy_log",
+    "bevy_mesh",
+    "bevy_pbr",
+    "bevy_render",
+    "bevy_text",
+    "bevy_ui",
+    "bevy_ui_render",
+    "bevy_window",
+    "bevy_winit",
+    "default_font",
+    "png",
+    "smaa_luts",
+    "sysinfo_plugin",
+    "wayland",
+    "x11",
+    "zstd_rust",
+]
+
+# Keep the graphical prototype responsive under a plain `cargo run`.
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3
+debug = false

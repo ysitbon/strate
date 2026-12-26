@@ -1,0 +1,96 @@
+//! Unobtrusive readout of the logical and visual state.
+
+use bevy::prelude::*;
+
+use crate::LogicalWorld;
+use crate::camera::ViewMode;
+use crate::cutaway::Cutaway;
+use crate::display::DisplayMode;
+use crate::dissolve::Paint;
+use crate::edits::Notice;
+use crate::explorer::Explorer;
+use crate::occlusion::{Hidden, Masking, OcclusionSettings, Sight};
+use crate::reveal::Reveal;
+use crate::schedule::Phase;
+use crate::veil::Candidates;
+
+#[derive(Component)]
+pub struct Readout;
+
+pub fn plugin(app: &mut App) {
+    app.add_systems(Startup, spawn).add_systems(Update, refresh.after(Phase::Occlude));
+}
+
+fn spawn(mut commands: Commands) {
+    commands.spawn((
+        Readout,
+        Text::default(),
+        TextFont::from_font_size(13.0),
+        TextColor(Color::srgba(1.0, 1.0, 1.0, 0.8)),
+        Node {
+            position_type: PositionType::Absolute,
+            top: px(12),
+            left: px(14),
+            padding: UiRect::axes(px(10), px(6)),
+            ..default()
+        },
+        BackgroundColor(Color::srgba(0.06, 0.08, 0.1, 0.72)),
+    ));
+}
+
+fn refresh(
+    world: Res<LogicalWorld>,
+    mode: Res<ViewMode>,
+    display: Res<DisplayMode>,
+    cutaway: Res<Cutaway>,
+    occlusion: Res<OcclusionSettings>,
+    paint: Res<Paint>,
+    sight: Res<Sight>,
+    notice: Res<Notice>,
+    explorer: Single<&Explorer>,
+    (candidates, reveal): (Res<Candidates>, Res<Reveal>),
+    hidden: Query<(), With<Hidden>>,
+    mut readout: Single<&mut Text, With<Readout>>,
+) {
+    let name = world.0.map.surface(explorer.footing.surface).map_or("nowhere", |s| &s.name);
+    let camera = match *mode {
+        ViewMode::Player => "player",
+        ViewMode::Inspect => "inspection",
+    };
+    let hiding = match occlusion.masking() {
+        Masking::Off => "off".into(),
+        Masking::Legacy => format!("legacy ({} hidden)", hidden.iter().count()),
+        Masking::Dissolve => format!("dissolve ({} candidates)", candidates.0),
+        Masking::Hybrid => {
+            format!(
+                "hybrid ({} parts give way, {} candidates)",
+                reveal.verdicts().len(),
+                candidates.0
+            )
+        }
+    };
+    let space = reveal.occupied().and_then(|id| world.0.spaces.get(id));
+    let space = space.map_or(String::new(), |s| format!("   in {}", s.name));
+    let mut next = format!(
+        "{:+.1} m   {name}{space}\nview: {camera}   occlusion: {hiding}   colors: {:?}\nfoundry: {:?}",
+        explorer.footing.position.y,
+        *display,
+        world.0.stage(),
+    );
+    if *paint != Paint::Nothing {
+        next.push_str(&format!("   showing: {:?}", *paint));
+    }
+    if cutaway.on {
+        next.push_str("   cutaway");
+    }
+    if !sight.defects.is_empty() {
+        next.push_str(&format!("   sight defects: {}", sight.defects.len()));
+    }
+    if !notice.0.is_empty() {
+        next.push('\n');
+        next.push_str(&notice.0);
+    }
+    if readout.0 != next {
+        readout.0 = next;
+    }
+}
