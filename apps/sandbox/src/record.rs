@@ -1,8 +1,9 @@
 //! A scripted mode that saves short sequences as numbered images.
 //!
 //! Time advances by a fixed step per image, so two runs show the same movement whatever the
-//! speed of the machine.
+//! speed of the machine. Each sequence comes with a trace of what opened, and why.
 
+use std::f32::consts::FRAC_1_SQRT_2;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -19,6 +20,7 @@ use crate::camera::Tracking;
 use crate::explorer::{Autopilot, Explorer, Intent};
 use crate::route::Route;
 use crate::schedule::Phase;
+use crate::trace::{HEADER, Seen};
 
 const STEP: Duration = Duration::from_nanos(1_000_000_000 / 30);
 /// Real time given to pipelines before the first image.
@@ -44,6 +46,10 @@ const NORTH: Vec2 = Vec2::NEG_Y;
 const SOUTH: Vec2 = Vec2::Y;
 const EAST: Vec2 = Vec2::X;
 const WEST: Vec2 = Vec2::NEG_X;
+/// Straight up, then across the screen, at full speed.
+const AWAY: Vec2 = Vec2::new(-FRAC_1_SQRT_2, -FRAC_1_SQRT_2);
+const LEFT: Vec2 = Vec2::new(-FRAC_1_SQRT_2, FRAC_1_SQRT_2);
+const RIGHT: Vec2 = Vec2::new(FRAC_1_SQRT_2, -FRAC_1_SQRT_2);
 
 const CLIPS: &[Clip] = &[
     Clip {
@@ -111,6 +117,31 @@ const CLIPS: &[Clip] = &[
         ],
     },
     Clip {
+        // Taps toward the wall at the back, as a person does.
+        name: "toward-a-rear-wall",
+        actions: &[
+            Place("foundry/rebuilt-recess", -29.0, -2.0),
+            Walk(WEST, 0.4),
+            Wait(0.7),
+            Walk(EAST, 0.35),
+            Walk(WEST, 0.9),
+            Wait(0.7),
+            Walk(AWAY, 0.5),
+            Wait(0.5),
+        ],
+    },
+    Clip {
+        name: "beside-a-cornice",
+        actions: &[
+            Place("foundry-street/terrace", -26.2, -2.7),
+            Walk(LEFT, 0.35),
+            Wait(0.8),
+            Walk(RIGHT, 0.2),
+            Walk(WEST, 0.7),
+            Wait(0.8),
+        ],
+    },
+    Clip {
         name: "foundry-street",
         actions: &[
             Place("foundry-street/upper-flight", -22.0, -5.0),
@@ -157,6 +188,9 @@ struct Recording {
     clock: f32,
     route: Option<Route>,
     image: usize,
+    /// Sequence and image of the frame being drawn, until it is traced.
+    due: Option<(usize, usize)>,
+    trace: String,
     pending: Arc<AtomicUsize>,
 }
 
@@ -172,9 +206,11 @@ pub fn plugin(directory: PathBuf) -> impl Fn(&mut App) {
                 clock: 0.0,
                 route: None,
                 image: 0,
+                due: None,
+                trace: HEADER.into(),
                 pending: Arc::default(),
             })
-            .add_systems(Update, play.in_set(Phase::Edit));
+            .add_systems(Update, (play.in_set(Phase::Edit), trace.after(Phase::Occlude)));
     }
 }
 
@@ -227,6 +263,7 @@ fn play(
         Some(Place(..)) | None => true,
     };
     let path = recording.directory.join(clip.name).join(format!("{:04}.png", recording.image));
+    recording.due = Some((recording.clip, recording.image));
     recording.image += 1;
     recording.pending.fetch_add(1, Ordering::AcqRel);
     commands.spawn(Screenshot::primary_window()).observe(save(path, recording.pending.clone()));
@@ -236,6 +273,30 @@ fn play(
             info!("{}: {} images", clip.name, recording.image);
             (recording.clip, recording.action, recording.image) = (recording.clip + 1, 0, 0);
         }
+    }
+}
+
+/// Adds the frame to the trace, which is saved with the last image of its sequence.
+fn trace(
+    world: Res<LogicalWorld>,
+    explorer: Single<&Explorer>,
+    seen: Seen,
+    mut recording: ResMut<Recording>,
+) {
+    let Some((clip, image)) = recording.due.take() else {
+        return;
+    };
+    let line = seen.line(&world, &explorer, image, image as f32 * STEP.as_secs_f32());
+    recording.trace.push_str(&line);
+    if recording.clip == clip {
+        return;
+    }
+    let text = std::mem::replace(&mut recording.trace, HEADER.into());
+    let directory = recording.directory.join(CLIPS[clip].name);
+    let written = std::fs::create_dir_all(&directory)
+        .and_then(|()| std::fs::write(directory.join("trace.csv"), text));
+    if let Err(problem) = written {
+        error!("a trace was not saved: {problem}");
     }
 }
 

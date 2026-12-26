@@ -43,12 +43,10 @@ impl Veil {
     #[cfg(test)]
     pub const OPEN: Self = Self { strength: Ease::OPEN, tight: Ease::OPEN };
 
-    #[cfg(test)]
     pub fn strength(self) -> f32 {
         self.strength.weight()
     }
 
-    #[cfg(test)]
     pub fn tightness(self) -> f32 {
         self.tight.weight()
     }
@@ -135,7 +133,7 @@ fn veil(
         if !near && !protected && idle {
             continue;
         }
-        let bulk = bulk(section);
+        let bulk = bulk(&section.bounds);
         // A mass that gives way has nothing left to open. A cut one would show its hollow box.
         let whole = *slot == Slot::default();
         let open = near

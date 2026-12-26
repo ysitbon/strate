@@ -78,9 +78,20 @@ pub enum Target {
     Choice,
 }
 
+impl Target {
+    /// Hue in the diagnostic views, shared with the shader.
+    fn color(self) -> Color {
+        match self {
+            Self::Body => Color::linear_rgb(1.0, 0.35, 0.05),
+            Self::Path => Color::linear_rgb(0.1, 0.45, 1.0),
+            Self::FormerPath => Color::linear_rgb(0.65, 0.25, 0.9),
+            Self::Choice => Color::linear_rgb(0.15, 0.85, 0.35),
+        }
+    }
+}
+
 /// A solid that leaves a target this far on the near side cannot hide it, in meters. A body
 /// against a wall is 0.35 m away from it.
-#[cfg(test)]
 pub const CLEAR: [f32; 2] = [0.05, 0.3];
 
 /// A tapered capsule to keep in view.
@@ -248,6 +259,11 @@ impl Region {
         self.cut
     }
 
+    /// Where the way ahead ends, on the ground.
+    pub fn destination(&self) -> Option<Vec3> {
+        self.trails.get(self.current).map(|t| t.path.nodes[NODES - 1])
+    }
+
     /// Whether a floor is one the figure is about to walk, rather than a roof over it.
     pub fn connects(&self, floor: SurfaceId) -> bool {
         self.floors.binary_search(&floor).is_ok()
@@ -375,7 +391,6 @@ impl Lobe {
 
     /// How much of the geometry at `point` gives way, from 0 to 1. The shader evaluates the
     /// same expression for each pixel. `solid` is the part it belongs to, unless it is a floor.
-    #[cfg(test)]
     pub fn opening(
         &self,
         eye: Vec3,
@@ -404,7 +419,6 @@ impl Lobe {
 
 /// How far a target stands on the same side of a box as the eye. When it is positive, no line
 /// of sight to the target crosses the box, whatever the direction the figure faces.
-#[cfg(test)]
 pub fn clearance(solid: &OrientedBox, eye: Vec3, target: Vec3) -> f32 {
     let axes = solid.axes().into_iter().zip(solid.half.to_array());
     let beyond = axes.filter_map(|(axis, half)| {
@@ -461,7 +475,7 @@ fn draw(paint: Res<Paint>, region: Res<Region>, mut gizmos: Gizmos) {
         return;
     }
     for lobe in region.lobes() {
-        let color = Color::srgba(0.35, 0.8, 1.0, lobe.weight);
+        let color = lobe.target.color().with_alpha(lobe.weight);
         gizmos.line(lobe.ends[0], lobe.ends[1], color);
         let ground = lobe.ends[1] - Vec3::Y * lobe.lift[1];
         let flat = Quat::from_rotation_x(std::f32::consts::FRAC_PI_2);

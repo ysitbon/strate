@@ -9,6 +9,7 @@ use std::time::Instant;
 
 use bevy::camera::visibility::RenderLayers;
 use bevy::prelude::*;
+use strate_core::geometry::OrientedBox;
 
 use crate::LogicalWorld;
 use crate::camera::ViewMode;
@@ -160,8 +161,8 @@ pub enum Bulk {
     Massive,
 }
 
-pub fn bulk(section: &Section) -> Bulk {
-    let half = section.bounds.half.to_array();
+pub fn bulk(shape: &OrientedBox) -> Bulk {
+    let half = shape.half.to_array();
     let thinner = |limit: f32| half.into_iter().filter(|h| *h < limit).count() >= 2;
     match () {
         () if thinner(THIN) => Bulk::Thin,
@@ -172,7 +173,7 @@ pub fn bulk(section: &Section) -> Bulk {
 
 /// Room to open around the figure, or `None` for sections that are never hidden.
 fn margin(section: &Section) -> Option<f32> {
-    match (bulk(section), section.surface) {
+    match (bulk(&section.bounds), section.surface) {
         (Bulk::Thin, _) => None,
         // Keep floors right up to the figure.
         (_, Some(_)) | (Bulk::Slender, _) => Some(STRICT),

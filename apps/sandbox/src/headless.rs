@@ -24,6 +24,7 @@ use crate::preview::look_ahead;
 use crate::projection::{Projection as Shown, Section};
 use crate::region::{Lobe, Region, RegionSettings, served};
 use crate::reveal::{Reveal, Shown as Row, Slot};
+use crate::trace::skin;
 use crate::veil::{SLOT_SHIFT, Veil};
 use crate::{
     LogicalWorld, camera, cutaway, display, dissolve, edits, explorer, gates, measure, occlusion,
@@ -702,16 +703,6 @@ fn the_way_ahead_never_leaves_reachable_ground() {
     }
 }
 
-/// Points spread over the faces of a section.
-fn skin(section: &Section) -> Vec<Vec3> {
-    let b = &section.bounds;
-    let step = |i: usize| i as f32 * 0.5 - 1.0;
-    let cube = (0..125).map(|i| Vec3::new(step(i % 5), step(i / 5 % 5), step(i / 25)));
-    cube.filter(|p| p.abs().max_element() == 1.0)
-        .map(|p| b.center + b.rotation * (p * b.half))
-        .collect()
-}
-
 /// The part a section was cut from, unless it is a floor.
 fn solid(app: &App, section: &Section) -> Option<OrientedBox> {
     let structure = &app.world().resource::<LogicalWorld>().0.structure;
@@ -723,9 +714,9 @@ fn opening(app: &App, eye: Vec3, section: &Section, veil: &Veil) -> f32 {
     let radii = app.world().resource::<DissolveSettings>().radii();
     let radii = radii.map(|r| r * (1.0 + (TIGHT - 1.0) * veil.tightness()));
     let lobes: Vec<_> = app.world().resource::<Region>().lobes().collect();
-    let points = skin(section);
+    let points = skin(&section.bounds);
     let solid = solid(app, section);
-    let lobes = served(&lobes, bulk(section));
+    let lobes = served(&lobes, bulk(&section.bounds));
     let share = |(l, p): (&Lobe, &Vec3)| l.opening(eye, *p, solid.as_ref(), radii);
     let all = lobes.iter().flat_map(|l| points.iter().map(move |p| (l, p))).map(share);
     all.fold(0.0, f32::max)
@@ -749,7 +740,7 @@ fn unready_sections(app: &mut App) -> Vec<String> {
     let idle = query.iter(app.world()).filter(|(section, veil)| {
         close(section)
             && veil.strength() < 1.0
-            && bulk(section) != Bulk::Thin
+            && bulk(&section.bounds) != Bulk::Thin
             && !ground.holds(section)
     });
     let reached = idle.filter(|(section, veil)| opening(app, eye, section, veil) > 0.02);
@@ -825,7 +816,9 @@ fn the_shader_opens_everything_in_front_of_the_body() {
         let lobes: Vec<_> = app.world().resource::<Region>().lobes().collect();
         let mut query = app.world_mut().query::<(&Section, &Veil)>();
         for (section, veil) in query.iter(app.world()) {
-            if bulk(section) == Bulk::Thin || !section.bounds.meets_segment(target, eye, 0.0) {
+            if bulk(&section.bounds) == Bulk::Thin
+                || !section.bounds.meets_segment(target, eye, 0.0)
+            {
                 continue;
             }
             let radii = radii.map(|r| r * (1.0 + (TIGHT - 1.0) * veil.tightness()));
@@ -837,7 +830,7 @@ fn the_shader_opens_everything_in_front_of_the_body() {
                 });
             let Some(point) = enters else { continue };
             let solid = solid(&app, section);
-            let open = served(&lobes, bulk(section))
+            let open = served(&lobes, bulk(&section.bounds))
                 .iter()
                 .map(|l| l.opening(eye, point, solid.as_ref(), radii))
                 .fold(0.0, f32::max);
@@ -870,7 +863,10 @@ fn a_slender_parapet_never_opens_for_the_way_ahead() {
     let mut ahead: f32 = 0.0;
     for (section, veil) in query.iter(app.world()).filter(|(s, _)| parapet(s)) {
         let reached = |lobe: &Lobe| {
-            skin(section).iter().map(|p| lobe.opening(eye, *p, None, radii)).fold(0.0, f32::max)
+            skin(&section.bounds)
+                .iter()
+                .map(|p| lobe.opening(eye, *p, None, radii))
+                .fold(0.0, f32::max)
         };
         let (body, way) = (reached(&lobes[0]), lobes[1..].iter().map(reached).fold(0.0, f32::max));
         assert!(opening(&app, eye, section, veil) <= body + 1e-3, "only the body opens it");
@@ -1120,12 +1116,13 @@ fn openings(app: &mut App) -> Openings {
     let structure = &app.world().resource::<LogicalWorld>().0.structure;
     for (section, veil) in query.iter(app.world()) {
         let far = section.bounds.center.distance(targets[0]) > 14.0;
-        let Some(solid) = solid(app, section).filter(|_| !far && bulk(section) == Bulk::Massive)
+        let Some(solid) =
+            solid(app, section).filter(|_| !far && bulk(&section.bounds) == Bulk::Massive)
         else {
             continue;
         };
         let largest = |solid: Option<&OrientedBox>| {
-            let points = skin(section);
+            let points = skin(&section.bounds);
             let all = lobes.iter().flat_map(|l| points.iter().map(move |p| (l, p)));
             all.map(|(l, p)| l.opening(eye, *p, solid, radii)).fold(0.0, f32::max)
         };
