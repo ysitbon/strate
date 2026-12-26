@@ -17,16 +17,19 @@ use crate::ground::Ground;
 use crate::measure::Costs;
 use crate::occlusion::{Bulk, OcclusionSettings, Sight, bulk, sight_targets};
 use crate::projection::Section;
-use crate::region::{Ease, Region, RegionSettings};
+use crate::region::{Ease, Region, RegionSettings, depth_inside};
 use crate::reveal::Slot;
 use crate::schedule::Phase;
 
 /// Room to spare beyond the distance walked while a section eases in, in meters.
 const EARLY: f32 = 0.25;
 // Flags of the tag, shared with the shader.
-pub const PROTECTED: u32 = 1 << 16;
-pub const BODY_ONLY: u32 = 1 << 17;
-pub const SLOT_SHIFT: u32 = 18;
+pub const PROTECTED: u32 = 1 << 15;
+pub const BODY_ONLY: u32 = 1 << 16;
+/// Two bits for each axis: how deep the section lies inside its part, or `NOT_A_BOX`.
+pub const DEPTH_SHIFT: u32 = 17;
+pub const NOT_A_BOX: u32 = 3;
+pub const SLOT_SHIFT: u32 = 23;
 
 /// How far a section has been handed over to the shader.
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
@@ -50,21 +53,23 @@ impl Veil {
         self.tight.weight()
     }
 
-    /// Layout shared with the shader: strength, tightness, flags, then the row of the mass.
+    /// Layout shared with the shader: strength, tightness, flags, depth inside the part, then
+    /// the row of the mass.
     ///
     /// This is the only place where the decisions about a section meet. A protected floor
     /// ignores both the local opening and the mass it belongs to.
-    fn tag(self, slot: Slot, protected: bool, bulk: Bulk) -> u32 {
+    fn tag(self, slot: Slot, protected: bool, bulk: Bulk, depth: [u32; 3]) -> u32 {
         if protected {
             return PROTECTED;
         }
-        let byte = |ease: Ease| (ease.weight() * 255.0).round() as u32;
-        let strength = byte(self.strength);
+        let strength = (self.strength.weight() * 255.0).round() as u32;
+        let tight = (self.tight.weight() * 127.0).round() as u32;
         let flag = |on: bool, bit: u32| if on { bit } else { 0 };
         // An idle section keeps an empty tag, so nothing is sent to the renderer.
         let body_only = strength > 0 && bulk == Bulk::Slender;
         let row = u32::from(slot.0) << SLOT_SHIFT;
-        strength | byte(self.tight) << 8 | flag(body_only, BODY_ONLY) | row
+        let depth = if strength > 0 { depth[0] | depth[1] << 2 | depth[2] << 4 } else { 0 };
+        strength | tight << 8 | flag(body_only, BODY_ONLY) | depth << DEPTH_SHIFT | row
     }
 }
 
@@ -166,7 +171,12 @@ fn veil(
         }
         count += usize::from(!next.strength.is_closed());
         veil.set_if_neq(next);
-        tag.set_if_neq(MeshTag::new(next.tag(*slot, protected, bulk)));
+        // Only an opening asks where the outside of the part is.
+        let solid = !next.strength.is_closed() && section.surface.is_none();
+        let part = solid.then(|| world.0.structure.part(section.part)).flatten();
+        let depth =
+            part.map_or([NOT_A_BOX; 3], |part| depth_inside(&part.shape, &section.bounds, eye));
+        tag.set_if_neq(MeshTag::new(next.tag(*slot, protected, bulk, depth)));
     }
     let lost = covered == [true; 3];
     if sight.lost != lost {

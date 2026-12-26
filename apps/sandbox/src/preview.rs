@@ -18,6 +18,9 @@ const STRIDE: f32 = 0.5;
 const STALLED: f32 = 0.3;
 /// Corners followed in one preview.
 const TURNS: usize = 3;
+/// A choice is shown from this far on the near side of its threshold, in meters. The wall around
+/// a doorway then only gives way when it stands in front.
+pub const NEAR_SIDE: f32 = 0.6;
 /// A portal leading further back than this is a return, not a turn.
 const BEHIND: f32 = -0.5;
 
@@ -134,10 +137,22 @@ fn thresholds(
             && !crossed.contains(&portal.id)
             && portal.middle().distance(from.position) < reach
     };
-    let mut found: Vec<_> = map.portals().iter().filter(near).map(|p| (p.id, p.middle())).collect();
+    let mut found: Vec<_> =
+        map.portals().iter().filter(near).map(|p| (p.id, near_side(map, p, visited))).collect();
     let distance = |at: Vec3| at.distance_squared(from.position);
     found.sort_by(|a, b| distance(a.1).total_cmp(&distance(b.1)).then(a.0.cmp(&b.0)));
     found
+}
+
+/// Ground just before a portal, on the floor it is seen from.
+fn near_side(map: &WalkMap, portal: &Portal, visited: &[SurfaceId]) -> Vec3 {
+    let middle = portal.middle();
+    let first = visited.iter().find(|id| **id == portal.a || **id == portal.b);
+    let Some(floor) = first.and_then(|id| map.surface(*id)) else { return middle };
+    let across = (portal.ends[1] - portal.ends[0]).xz().perp().normalize_or_zero();
+    let inward = across * across.dot(floor.boundary.center() - middle.xz()).signum();
+    let at = middle.xz() + inward * NEAR_SIDE;
+    if floor.boundary.contains(at, 0.0) { floor.at(at) } else { middle }
 }
 
 fn resample(trail: &[(f32, Vec3)], reach: f32) -> Path {
@@ -217,7 +232,7 @@ mod tests {
         let preview = look(&map, ("corridor", 8.0, 1.0), Vec2::X, 7.0);
         assert!(preview.path.nodes.iter().all(|n| n.x <= 10.0), "{:?}", preview.path);
         assert_eq!(preview.thresholds.len(), 1);
-        assert_eq!(preview.thresholds[0].1.x, 10.0);
+        assert_eq!(preview.thresholds[0].1.x, 10.0 - NEAR_SIDE, "seen from the corridor");
     }
 
     #[test]

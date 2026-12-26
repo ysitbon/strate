@@ -66,9 +66,27 @@ impl Default for RegionSettings {
     }
 }
 
+/// What a lobe keeps in view. The shader paints an opening after the one that caused it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Target {
+    Body,
+    /// The way ahead.
+    Path,
+    /// A way ahead that was just given up and is closing.
+    FormerPath,
+    /// A threshold beside the way ahead.
+    Choice,
+}
+
+/// A solid that leaves a target this far on the near side cannot hide it, in meters. A body
+/// against a wall is 0.35 m away from it.
+#[cfg(test)]
+pub const CLEAR: [f32; 2] = [0.05, 0.3];
+
 /// A tapered capsule to keep in view.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Lobe {
+    pub target: Target,
     /// Ends of the axis.
     pub ends: [Vec3; 2],
     /// Multiplies both radii at each end.
@@ -253,12 +271,15 @@ impl Region {
     /// The same, for a given share of the way ahead.
     fn lobes_within(&self, stretch: f32) -> impl Iterator<Item = Lobe> + '_ {
         let body = self.feet.map(|feet| Lobe {
+            target: Target::Body,
             ends: [feet + Vec3::Y * 0.2, feet + Vec3::Y * (BODY.height - 0.1)],
             scale: [1.0; 2],
             lift: [0.2, BODY.height - 0.1],
             weight: 1.0,
         });
-        let paths = self.trails.iter().filter(|t| t.ease.value > 0.0).flat_map(move |trail| {
+        let open = self.trails.iter().enumerate().filter(|(_, t)| t.ease.value > 0.0);
+        let paths = open.flat_map(move |(i, trail)| {
+            let target = if i == self.current { Target::Path } else { Target::FormerPath };
             let used = stretch * (NODES - 1) as f32;
             (0..NODES - 1).filter_map(move |i| {
                 let start = i as f32;
@@ -267,6 +288,7 @@ impl Region {
                 let b = a.lerp(b, share.max(0.0));
                 let size = |at: f32| 1.0 + (FAR_END - 1.0) * (at / used).min(1.0);
                 (share > 0.0 && a.distance(b) > 1e-3).then(|| Lobe {
+                    target,
                     ends: [a + Vec3::Y * PATH_LIFT, b + Vec3::Y * PATH_LIFT],
                     scale: [size(start), size(start + share)],
                     lift: [PATH_LIFT; 2],
@@ -275,6 +297,7 @@ impl Region {
             })
         });
         let choices = self.choices.iter().map(|(_, at, ease)| Lobe {
+            target: Target::Choice,
             ends: [*at + Vec3::Y * PATH_LIFT, *at + Vec3::Y * (PATH_LIFT + 0.01)],
             scale: [CHOICE; 2],
             lift: [PATH_LIFT; 2],
@@ -351,9 +374,15 @@ impl Lobe {
     }
 
     /// How much of the geometry at `point` gives way, from 0 to 1. The shader evaluates the
-    /// same expression for each pixel.
+    /// same expression for each pixel. `solid` is the part it belongs to, unless it is a floor.
     #[cfg(test)]
-    pub fn opening(&self, eye: Vec3, point: Vec3, [inner, outer]: [f32; 2]) -> f32 {
+    pub fn opening(
+        &self,
+        eye: Vec3,
+        point: Vec3,
+        solid: Option<&OrientedBox>,
+        [inner, outer]: [f32; 2],
+    ) -> f32 {
         let ray = (point - eye).normalize();
         let (target, along, miss, s) = self.approach(eye, ray);
         if along <= 0.0 {
@@ -368,8 +397,33 @@ impl Lobe {
         let cover = 1.0 - smooth(inner * scale, outer * scale, miss);
         let nearer = (target - point).dot(Vec3::new(ray.x, 0.0, ray.z).normalize());
         let rise = point.y - (target.y - mix(self.lift));
-        self.weight * cover * smooth(0.15, 0.45, nearer) * smooth(0.5, 0.9, rise)
+        let clear = solid.map_or(0.0, |s| smooth(CLEAR[0], CLEAR[1], clearance(s, eye, target)));
+        self.weight * cover * smooth(0.15, 0.45, nearer) * smooth(0.5, 0.9, rise) * (1.0 - clear)
     }
+}
+
+/// How far a target stands on the same side of a box as the eye. When it is positive, no line
+/// of sight to the target crosses the box, whatever the direction the figure faces.
+#[cfg(test)]
+pub fn clearance(solid: &OrientedBox, eye: Vec3, target: Vec3) -> f32 {
+    let axes = solid.axes().into_iter().zip(solid.half.to_array());
+    let beyond = axes.filter_map(|(axis, half)| {
+        let toward = (eye - solid.center).dot(axis);
+        let side = axis * toward.signum();
+        (toward.abs() > half).then(|| (target - solid.center).dot(side) - half)
+    });
+    beyond.fold(f32::MIN, f32::max)
+}
+
+/// How many sections of a part stand between each face of this one that looks at the eye and
+/// the outside. From two on, the outside is further than any opening reaches.
+pub fn depth_inside(whole: &OrientedBox, piece: &OrientedBox, eye: Vec3) -> [u32; 3] {
+    let axes = piece.axes();
+    std::array::from_fn(|i| {
+        let side = axes[i] * (eye - piece.center).dot(axes[i]).signum();
+        let left = whole.half[i] - (piece.center - whole.center).dot(side) - piece.half[i];
+        (left / (2.0 * piece.half[i])).round().clamp(0.0, 2.0) as u32
+    })
 }
 
 pub fn plugin(app: &mut App) {
@@ -513,15 +567,97 @@ mod tests {
     }
 
     #[test]
+    fn a_section_reads_the_outside_of_its_part() {
+        let whole = OrientedBox::upright(Vec2::ZERO, Vec2::new(23.0, 9.0), 0.0, 12.0, 0.4);
+        let eye = Vec3::new(30.0, 25.0, 22.0);
+        for piece in crate::meshes::solid_sections(&whole, 5.0, -4.0) {
+            let mut outside = piece;
+            for (i, inside) in depth_inside(&whole, &piece, eye).into_iter().enumerate() {
+                let axis = piece.axes()[i];
+                let side = axis * (eye - piece.center).dot(axis).signum();
+                let shift = side * piece.half[i] * 2.0 * inside as f32;
+                outside.center += shift * 0.5;
+                outside.half[i] += shift.length() * 0.5;
+            }
+            // No opening reaches further than this from the section.
+            for at in piece.corners().map(|c| c + Vec3::new(1.5, 0.5, -1.5)) {
+                let exact = clearance(&whole, eye, at);
+                let read = clearance(&outside, eye, at);
+                assert!((exact - read).abs() < 1e-3 || exact.max(read) < 0.0, "{exact} {read}");
+            }
+        }
+    }
+
+    fn way(ends: [Vec3; 2]) -> Lobe {
+        let lift = [PATH_LIFT; 2];
+        Lobe { target: Target::Path, ends, scale: [1.0; 2], lift, weight: 1.0 }
+    }
+
+    /// Largest opening over the faces of a wall seen from the player camera.
+    fn widest(wall: &OrientedBox, eye: Vec3, lobe: &Lobe) -> f32 {
+        let step = |i: usize| i as f32 / 10.0 - 1.0;
+        let cube = (0..21usize.pow(3)).map(|i| [i % 21, i / 21 % 21, i / 441].map(step));
+        cube.map(Vec3::from)
+            .filter(|p| p.abs().max_element() == 1.0)
+            .map(|p| wall.center + wall.rotation * (p * wall.half))
+            .map(|p| lobe.opening(eye, p, Some(wall), [1.5, 3.5]))
+            .fold(0.0, f32::max)
+    }
+
+    #[test]
+    fn a_wall_only_opens_for_a_route_that_goes_behind_it() {
+        let wall = OrientedBox::upright(Vec2::new(0.0, 0.0), Vec2::new(0.4, 12.0), 0.0, 4.0, 0.0);
+        let eye = Vec3::new(16.0, 20.0, 16.0);
+        let route = |x: f32| way([Vec3::new(x, 0.5, 2.0), Vec3::new(x, 0.5, -3.0)]);
+        // The body slides along the wall, a radius away from its face.
+        let along = 0.2 + BODY.radius;
+        assert_eq!(widest(&wall, eye, &route(along)), 0.0);
+        assert_eq!(
+            widest(&wall, eye, &way([Vec3::new(4.0, 0.5, 0.0), Vec3::new(along, 0.5, 0.0)])),
+            0.0
+        );
+        assert_eq!(widest(&wall, eye, &route(-along)), 1.0, "the same route on the far side");
+        let around = way([Vec3::new(along, 0.5, -6.5), Vec3::new(-2.0, 0.5, -6.0)]);
+        assert!(widest(&wall, eye, &around) > 0.9, "a route that turns the corner");
+    }
+
+    #[test]
+    fn the_wall_around_a_doorway_opens_only_from_behind() {
+        let lintel = OrientedBox::upright(Vec2::ZERO, Vec2::new(0.4, 2.0), 2.4, 4.0, 0.0);
+        let eye = Vec3::new(16.0, 20.0, 16.0);
+        let choice = |x: f32| way([Vec3::new(x, 0.5, 0.0), Vec3::new(x, 0.51, 0.0)]);
+        let step = crate::preview::NEAR_SIDE;
+        assert_eq!(widest(&lintel, eye, &choice(step)), 0.0, "seen from the front");
+        assert!(widest(&lintel, eye, &choice(0.0)) > 0.9, "why the threshold itself is no target");
+        assert!(widest(&lintel, eye, &choice(-step)) > 0.9, "seen from behind");
+    }
+
+    #[test]
+    fn a_wall_opens_gradually_as_a_target_passes_behind_it() {
+        let wall = OrientedBox::upright(Vec2::new(0.0, 0.0), Vec2::new(0.4, 12.0), 0.0, 4.0, 0.0);
+        let eye = Vec3::new(16.0, 20.0, 16.0);
+        let mut before = 0.0;
+        for i in 0..=40 {
+            let x = 0.6 - i as f32 * 0.02;
+            let at = Vec3::new(x, 0.5, 0.0);
+            let open = widest(&wall, eye, &way([at, at + Vec3::Y * 0.01]));
+            assert!((-1e-3..0.2).contains(&(open - before)), "{x}: from {before} to {open}");
+            before = open;
+        }
+        assert_eq!(before, 1.0);
+    }
+
+    #[test]
     fn only_what_stands_in_front_and_above_the_ground_opens() {
         let body = Lobe {
+            target: Target::Body,
             ends: [Vec3::Y * 0.2, Vec3::Y * 1.7],
             scale: [1.0; 2],
             lift: [0.2, 1.7],
             weight: 1.0,
         };
         let eye = Vec3::new(0.0, 20.0, 20.0);
-        let open = |point: Vec3| body.opening(eye, point, [1.5, 3.5]);
+        let open = |point: Vec3| body.opening(eye, point, None, [1.5, 3.5]);
         assert_eq!(open(Vec3::new(0.0, 6.0, 5.0)), 1.0, "a roof on the sight line");
         assert_eq!(open(Vec3::new(0.0, 0.0, 1.0)), 0.0, "the floor in front of the feet");
         assert_eq!(open(Vec3::new(0.0, 2.0, -1.0)), 0.0, "the wall behind the head");

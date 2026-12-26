@@ -42,9 +42,14 @@ const NOISE_SIDE: u32 = 64u;
 // Ambient occlusion measured on a wide flat surface, so that the grain blends into it.
 const PLAIN_OCCLUSION: f32 = 0.87;
 
-const PROTECTED: u32 = 0x10000u;
-const BODY_ONLY: u32 = 0x20000u;
-const SLOT_SHIFT: u32 = 18u;
+const PROTECTED: u32 = 0x8000u;
+const BODY_ONLY: u32 = 0x10000u;
+const DEPTH_SHIFT: u32 = 17u;
+const NOT_A_BOX: u32 = 3u;
+const SLOT_SHIFT: u32 = 23u;
+
+// A solid that leaves a target this far on the near side cannot hide it.
+const CLEAR: vec2<f32> = vec2(0.05, 0.3);
 
 // Solid matter shown by a cut. Warm, so that it never passes for a floor or a roof.
 const SECTION_COLOR: vec3<f32> = vec3(0.3, 0.215, 0.16);
@@ -52,14 +57,15 @@ const SECTION_COLOR: vec3<f32> = vec3(0.3, 0.215, 0.16);
 const VIEW_MASK: u32 = 2u;
 const VIEW_PROTECTED: u32 = 3u;
 const VIEW_CANDIDATES: u32 = 4u;
-const VIEW_REASONS: u32 = 5u;
-const VIEW_MASSES: u32 = 6u;
+const VIEW_TARGETS: u32 = 5u;
+const VIEW_REASONS: u32 = 6u;
+const VIEW_MASSES: u32 = 7u;
 
 struct Lobe {
     // Ends of the axis, then the scale of both radii at that end.
     a: vec4<f32>,
     b: vec4<f32>,
-    // Height of each end above its ground, then the weight.
+    // Height of each end above its ground, the weight, then what the lobe keeps in view.
     more: vec4<f32>,
 }
 
@@ -123,6 +129,12 @@ fn mass_of(instance: u32) -> Mass {
 @if(!PREPASS_PIPELINE || PREPASS_FRAGMENT)
 fn elevation(plane: vec3<f32>, at: vec2<f32>) -> f32 {
     return dot(plane.xy, at) + plane.z;
+}
+
+// Views that paint an opening instead of making it.
+@if(!PREPASS_PIPELINE || PREPASS_FRAGMENT)
+fn is_painted(view: u32) -> bool {
+    return view == VIEW_MASK || view == VIEW_TARGETS;
 }
 
 // Diagnostic views show every mass whole.
@@ -192,10 +204,34 @@ struct Look {
     removal: f32,
     discarded: bool,
     view: u32,
+    // What the widest opening keeps in view.
+    cause: u32,
+}
+
+// How far a target stands on the same side of the part as the eye. When it is positive, no line
+// of sight to the target crosses the part. A section inside a part reads the outside of it: all
+// sections have the same size along an axis.
+@if(!PREPASS_PIPELINE || PREPASS_FRAGMENT)
+fn clearance(instance: u32, eye: vec3<f32>, target_point: vec3<f32>) -> f32 {
+    let world_from_local = mesh_functions::get_world_from_local(instance);
+    let depth = get_tag(instance) >> DEPTH_SHIFT;
+    let center = world_from_local[3].xyz;
+    var clear = -1e9;
+    for (var i = 0u; i < 3u; i++) {
+        let inside = (depth >> (2u * i)) & 3u;
+        let size = length(world_from_local[i].xyz);
+        let axis = world_from_local[i].xyz / size;
+        let toward = dot(eye - center, axis);
+        let half = size * (0.5 + f32(inside));
+        if inside != NOT_A_BOX && abs(toward) > half {
+            clear = max(clear, dot(target_point - center, axis) * sign(toward) - half);
+        }
+    }
+    return clear;
 }
 
 @if(!PREPASS_PIPELINE || PREPASS_FRAGMENT)
-fn opening(shape: vec4<f32>, lobe: Lobe, eye: vec3<f32>, ray: vec3<f32>, point: vec3<f32>, tight: f32) -> f32 {
+fn opening(instance: u32, shape: vec4<f32>, lobe: Lobe, eye: vec3<f32>, ray: vec3<f32>, point: vec3<f32>, tight: f32) -> f32 {
     // Closest approach between the view ray and the axis. The distance is in meters at the
     // depth of the target, whatever the field of view.
     let axis = lobe.b.xyz - lobe.a.xyz;
@@ -214,7 +250,11 @@ fn opening(shape: vec4<f32>, lobe: Lobe, eye: vec3<f32>, ray: vec3<f32>, point: 
     // Walls behind the target and floors at its level are not in the way.
     let nearer = dot(target_point.xz - point.xz, normalize(ray.xz));
     let rise = point.y - (target_point.y - mix(lobe.more.x, lobe.more.y, s));
-    return lobe.more.z * cover * smoothstep(0.15, 0.45, nearer) * smoothstep(0.5, 0.9, rise);
+    let open = lobe.more.z * cover * smoothstep(0.15, 0.45, nearer) * smoothstep(0.5, 0.9, rise);
+    if open <= 0.0 {
+        return 0.0;
+    }
+    return open * (1.0 - smoothstep(CLEAR.x, CLEAR.y, clearance(instance, eye, target_point)));
 }
 
 @if(!PREPASS_PIPELINE || PREPASS_FRAGMENT)
@@ -231,7 +271,7 @@ fn look(instance: u32, frag_coord: vec2<f32>, point: vec3<f32>) -> Look {
     let grain = masks[index].grain;
 @else
     let grain = mask.grain;
-    var out = Look(0.0, false, u32(grain.z));
+    var out = Look(0.0, false, u32(grain.z), 0u);
     let tag = get_tag(instance);
     let strength = f32(tag & 0xffu) / 255.0;
     // The body comes first.
@@ -246,13 +286,17 @@ fn look(instance: u32, frag_coord: vec2<f32>, point: vec3<f32>) -> Look {
     }
     let eye = view.world_position;
     let ray = normalize(point - eye);
-    let tight = f32((tag >> 8u) & 0xffu) / 255.0;
+    let tight = f32((tag >> 8u) & 0x7fu) / 127.0;
     for (var i = 0u; i < count; i++) {
 @if(BINDLESS)
         let lobe = masks[index].lobes[i];
 @else
         let lobe = mask.lobes[i];
-        out.removal = max(out.removal, opening(shape, lobe, eye, ray, point, tight));
+        let open = opening(instance, shape, lobe, eye, ray, point, tight);
+        if open > out.removal {
+            out.removal = open;
+            out.cause = u32(lobe.more.w);
+        }
         if out.removal >= 1.0 {
             break;
         }
@@ -265,7 +309,7 @@ fn look(instance: u32, frag_coord: vec2<f32>, point: vec3<f32>) -> Look {
 @else
     let sample = noise.cells[cell.y * NOISE_SIDE + cell.x];
     let threshold = mix(0.5, sample, grain.x);
-    out.discarded = out.view != VIEW_MASK && threshold < out.removal;
+    out.discarded = !is_painted(out.view) && threshold < out.removal;
     return out;
 }
 
@@ -273,7 +317,7 @@ fn look(instance: u32, frag_coord: vec2<f32>, point: vec3<f32>) -> Look {
 @fragment
 fn fragment(in: VertexOutput) -> FragmentOutput {
     let seen = look(in.instance_index, in.position.xy, in.world_position.xyz);
-    if seen.view != VIEW_MASK && seen.removal > 0.0 {
+    if !is_painted(seen.view) && seen.removal > 0.0 {
         discard;
     }
     var out: FragmentOutput;
@@ -282,6 +326,16 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
 @if(UNCLIPPED_DEPTH_ORTHO_EMULATION)
     out.frag_depth = in.unclipped_depth;
     return out;
+}
+
+@if(!PREPASS_PIPELINE)
+fn target_color(cause: u32) -> vec3<f32> {
+    switch cause {
+        case 0u: { return vec3(1.0, 0.35, 0.05); }
+        case 1u: { return vec3(0.1, 0.45, 1.0); }
+        case 2u: { return vec3(0.65, 0.25, 0.9); }
+        default: { return vec3(0.15, 0.85, 0.35); }
+    }
 }
 
 @if(!PREPASS_PIPELINE)
@@ -318,7 +372,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     if !is_whole(mass) && in.world_normal.y > 0.5 && in.world_position.y > level - 0.005 {
         pbr_input.material.base_color = vec4(SECTION_COLOR, 1.0);
     }
-    if seen.view != VIEW_MASK && seen.removal > 0.0 {
+    if !is_painted(seen.view) && seen.removal > 0.0 {
         pbr_input.N = normalize(pbr_input.world_normal);
         pbr_input.clearcoat_N = pbr_input.N;
         pbr_input.diffuse_occlusion = vec3(PLAIN_OCCLUSION);
@@ -330,10 +384,12 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     var tint = vec4(0.0);
     if seen.view == VIEW_MASK {
         tint = vec4(1.0, 0.1, 0.05, 0.85 * seen.removal);
+    } else if seen.view == VIEW_TARGETS {
+        tint = vec4(target_color(seen.cause), 0.85 * seen.removal);
     } else if seen.view == VIEW_PROTECTED && (tag & PROTECTED) != 0u {
         tint = vec4(0.1, 0.9, 0.3, 0.6);
     } else if seen.view == VIEW_CANDIDATES && (tag & 0xffu) != 0u {
-        tint = mix(vec4(1.0, 0.45, 0.05, 0.6), vec4(0.2, 0.5, 1.0, 0.6), f32((tag >> 8u) & 0xffu) / 255.0);
+        tint = mix(vec4(1.0, 0.45, 0.05, 0.6), vec4(0.2, 0.5, 1.0, 0.6), f32((tag >> 8u) & 0x7fu) / 127.0);
     }
     if mass.number != 0u && seen.view == VIEW_REASONS {
         tint = vec4(reason_color(mass.reason), 0.7);

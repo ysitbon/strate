@@ -88,6 +88,8 @@ pub enum Paint {
     Protected,
     /// Sections evaluated by the shader. Slender and nearby ones differ in color.
     Candidates,
+    /// Openings colored by the target behind them, without removing anything.
+    Targets,
     /// Every mass drawn whole, colored by the reason why it gives way.
     Reasons,
     /// The same, with one color for each mass.
@@ -103,7 +105,8 @@ impl Paint {
             Self::Region => Self::Mask,
             Self::Mask => Self::Protected,
             Self::Protected => Self::Candidates,
-            Self::Candidates => Self::Reasons,
+            Self::Candidates => Self::Targets,
+            Self::Targets => Self::Reasons,
             Self::Reasons => Self::Masses,
             Self::Masses => Self::Spaces,
             Self::Spaces => Self::Nothing,
@@ -187,7 +190,7 @@ fn encode(
         let [a, b] = lobe.ends;
         rows.push([a.x, a.y, a.z, lobe.scale[0]]);
         rows.push([b.x, b.y, b.z, lobe.scale[1]]);
-        rows.push([lobe.lift[0], lobe.lift[1], lobe.weight, 0.0]);
+        rows.push([lobe.lift[0], lobe.lift[1], lobe.weight, f32::from(lobe.target as u8)]);
     }
     rows.resize(ROWS, [0.0, 0.0, 0.0, f32::MAX]);
     for mass in masses {
@@ -202,7 +205,8 @@ fn encode(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::veil::{BODY_ONLY, PROTECTED, SLOT_SHIFT};
+    use crate::region::CLEAR;
+    use crate::veil::{BODY_ONLY, DEPTH_SHIFT, NOT_A_BOX, PROTECTED, SLOT_SHIFT};
 
     #[test]
     fn the_buffers_match_the_declarations_of_the_shader() {
@@ -215,6 +219,10 @@ mod tests {
             format!("const PROTECTED: u32 = {PROTECTED:#x}u;"),
             format!("const BODY_ONLY: u32 = {BODY_ONLY:#x}u;"),
             format!("const SLOT_SHIFT: u32 = {SLOT_SHIFT}u;"),
+            format!("const DEPTH_SHIFT: u32 = {DEPTH_SHIFT}u;"),
+            format!("const NOT_A_BOX: u32 = {NOT_A_BOX}u;"),
+            format!("const CLEAR: vec2<f32> = vec2({}, {});", CLEAR[0], CLEAR[1]),
+            format!("const VIEW_TARGETS: u32 = {}u;", Paint::Targets as u32),
             format!("slots: array<vec4<f32>, {SLOTS}>"),
             format!("const VIEW_REASONS: u32 = {}u;", Paint::Reasons as u32),
             format!("const VIEW_MASSES: u32 = {}u;", Paint::Masses as u32),

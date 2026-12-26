@@ -8,6 +8,7 @@ use bevy::prelude::*;
 use bevy::render::storage::ShaderBuffer;
 use bevy::time::TimeUpdateStrategy;
 use district_demo::{District, FOUNDRY_GROUPS, Landmark, Stage};
+use strate_core::geometry::OrientedBox;
 use strate_core::id::GroupId;
 
 use crate::camera::{Framing, Lens, OVERVIEW, Orbit, Tracking, ViewMode, player_view};
@@ -711,14 +712,22 @@ fn skin(section: &Section) -> Vec<Vec3> {
         .collect()
 }
 
+/// The part a section was cut from, unless it is a floor.
+fn solid(app: &App, section: &Section) -> Option<OrientedBox> {
+    let structure = &app.world().resource::<LogicalWorld>().0.structure;
+    structure.part(section.part).filter(|p| p.surface.is_none()).map(|p| p.shape)
+}
+
 /// The largest share the shader would remove from a section, before its own strength.
 fn opening(app: &App, eye: Vec3, section: &Section, veil: &Veil) -> f32 {
     let radii = app.world().resource::<DissolveSettings>().radii();
     let radii = radii.map(|r| r * (1.0 + (TIGHT - 1.0) * veil.tightness()));
     let lobes: Vec<_> = app.world().resource::<Region>().lobes().collect();
     let points = skin(section);
+    let solid = solid(app, section);
     let lobes = served(&lobes, bulk(section));
-    let all = points.iter().flat_map(|p| lobes.iter().map(move |l| l.opening(eye, *p, radii)));
+    let share = |(l, p): (&Lobe, &Vec3)| l.opening(eye, *p, solid.as_ref(), radii);
+    let all = lobes.iter().flat_map(|l| points.iter().map(move |p| (l, p))).map(share);
     all.fold(0.0, f32::max)
 }
 
@@ -827,9 +836,10 @@ fn the_shader_opens_everything_in_front_of_the_body() {
                     local.abs().cmple(section.bounds.half + 0.03).all()
                 });
             let Some(point) = enters else { continue };
+            let solid = solid(&app, section);
             let open = served(&lobes, bulk(section))
                 .iter()
-                .map(|l| l.opening(eye, point, radii))
+                .map(|l| l.opening(eye, point, solid.as_ref(), radii))
                 .fold(0.0, f32::max);
             if open * veil.strength() < 0.99 {
                 blocked.push(format!(
@@ -860,7 +870,7 @@ fn a_slender_parapet_never_opens_for_the_way_ahead() {
     let mut ahead: f32 = 0.0;
     for (section, veil) in query.iter(app.world()).filter(|(s, _)| parapet(s)) {
         let reached = |lobe: &Lobe| {
-            skin(section).iter().map(|p| lobe.opening(eye, *p, radii)).fold(0.0, f32::max)
+            skin(section).iter().map(|p| lobe.opening(eye, *p, None, radii)).fold(0.0, f32::max)
         };
         let (body, way) = (reached(&lobes[0]), lobes[1..].iter().map(reached).fold(0.0, f32::max));
         assert!(opening(&app, eye, section, veil) <= body + 1e-3, "only the body opens it");
@@ -1084,4 +1094,142 @@ fn the_table_has_room_for_every_place() {
         most = most.max(rows(&app));
     }
     assert!((20..reveal::SLOTS / 2).contains(&most), "room to spare: {most}");
+}
+
+/// What the shader makes of the solids around the figure.
+#[derive(Debug, Default)]
+struct Openings {
+    /// Solids opened although no line of sight to a target comes near them.
+    needless: Vec<String>,
+    /// The same, had the side of the wall on which a target stands been ignored.
+    tempting: usize,
+    /// Solids opened right where they cross a line of sight.
+    needed: usize,
+}
+
+fn openings(app: &mut App) -> Openings {
+    let eye = camera_view(app).translation;
+    let radii = app.world().resource::<DissolveSettings>().radii();
+    let lobes: Vec<Lobe> = app.world().resource::<Region>().lobes().collect();
+    let targets: Vec<Vec3> = lobes
+        .iter()
+        .flat_map(|l| (0..5).map(|i| l.ends[0].lerp(l.ends[1], i as f32 / 4.0)))
+        .collect();
+    let mut found = Openings::default();
+    let mut query = app.world_mut().query::<(&Section, &Veil)>();
+    let structure = &app.world().resource::<LogicalWorld>().0.structure;
+    for (section, veil) in query.iter(app.world()) {
+        let far = section.bounds.center.distance(targets[0]) > 14.0;
+        let Some(solid) = solid(app, section).filter(|_| !far && bulk(section) == Bulk::Massive)
+        else {
+            continue;
+        };
+        let largest = |solid: Option<&OrientedBox>| {
+            let points = skin(section);
+            let all = lobes.iter().flat_map(|l| points.iter().map(move |p| (l, p)));
+            all.map(|(l, p)| l.opening(eye, *p, solid, radii)).fold(0.0, f32::max)
+        };
+        let opened = largest(Some(&solid)) * veil.strength();
+        if targets.iter().any(|t| solid.meets_segment(*t, eye, 0.0)) {
+            found.needed += usize::from(opened > 0.9);
+        } else if stands_behind(&solid, eye, &targets) {
+            found.tempting += usize::from(largest(None) > 0.5);
+            if opened > 0.02 {
+                let name = &structure.part(section.part).unwrap().name;
+                found.needless.push(format!("{name}: {opened}"));
+            }
+        }
+    }
+    found
+}
+
+/// Whether a plane through one side of a solid leaves the eye and every target in front of it.
+fn stands_behind(solid: &OrientedBox, eye: Vec3, targets: &[Vec3]) -> bool {
+    let corners = solid.corners();
+    solid.axes().into_iter().flat_map(|axis| [axis, -axis]).any(|out| {
+        let front = corners.iter().map(|c| c.dot(out)).fold(f32::MIN, f32::max);
+        targets.iter().chain([&eye]).all(|p| p.dot(out) > front + 0.3)
+    })
+}
+
+fn face(app: &mut App, surface: &str, at: [f32; 2], heading: Vec2) {
+    app.world_mut().query::<&mut Explorer>().single_mut(app.world_mut()).unwrap().heading = heading;
+    place(app, surface, at[0], at[1]);
+}
+
+/// Straight up the screen, toward the walls that stand behind the figure.
+const AWAY: Vec2 = Vec2::NEG_ONE;
+
+#[test]
+fn a_wall_behind_the_figure_stays_whole_whatever_it_faces() {
+    for masking in [Masking::Dissolve, Masking::Hybrid] {
+        let mut app = app_with(masking);
+        for (case, surface, at) in [
+            ("a wall", "house/rear-arcade", [33.0, -12.0]),
+            ("a dead end", "lane/sump", [12.0, -27.0]),
+            ("beside a doorway", "gallery", [30.0, 0.0]),
+            ("a corner of a courtyard", "house/courtyard", [33.0, -3.0]),
+            ("a tall core", "upper-nave", [-27.0, -18.0]),
+        ] {
+            let mut tempting = 0;
+            for heading in [AWAY, Vec2::ONE, Vec2::NEG_X, Vec2::NEG_Y] {
+                face(&mut app, surface, at, heading);
+                let found = openings(&mut app);
+                assert!(found.needless.is_empty(), "{masking:?}, {case}, {heading}: {found:?}");
+                tempting += found.tempting;
+            }
+            assert!(tempting > 0, "{masking:?}, {case}: no wall was at risk");
+        }
+    }
+}
+
+#[test]
+fn no_wall_of_the_district_opens_without_hiding_anything() {
+    // The hybrid mode removes most masses in the way before anything has to open.
+    for (masking, enough) in [(Masking::Dissolve, 100), (Masking::Hybrid, 30)] {
+        let mut app = app_with(masking);
+        let mut needed = 0;
+        for (surface, at) in centers(&app) {
+            for heading in [AWAY, Vec2::X, Vec2::Y] {
+                face(&mut app, &surface, at.to_array(), heading);
+                let found = openings(&mut app);
+                assert!(found.needless.is_empty(), "{masking:?}, {surface}, {heading}: {found:?}");
+                needed += found.needed;
+            }
+        }
+        assert!(needed > enough, "{masking:?}: what does hide the way still opens: {needed}");
+    }
+}
+
+/// Climbing, going down, and passing under the bridge, with the walls checked on the way.
+#[test]
+fn walls_stay_whole_along_slopes_and_under_the_bridge() {
+    for (surface, at, direction) in [
+        ("street/terrace", [22.0, 0.5], Vec2::NEG_Y),
+        ("lane/descent", [9.5, 5.0], Vec2::NEG_X),
+        ("lane/underpass", [3.0, 0.0], Vec2::NEG_Y),
+    ] {
+        let mut app = app_with(Masking::Dissolve);
+        face(&mut app, surface, at, direction);
+        let start = footing(&mut app).position;
+        for _ in 0..6 {
+            walk_toward(&mut app, direction, 20);
+            let found = openings(&mut app);
+            assert!(found.needless.is_empty(), "{surface}: {found:?}");
+        }
+        assert!(footing(&mut app).position.distance(start) > 3.0, "{surface}: it walks");
+    }
+}
+
+/// A closed gate ends the route, and nothing opens to show what lies behind it.
+#[test]
+fn facing_a_closed_gate_opens_nothing_behind_it() {
+    let mut app = app_with(Masking::Dissolve);
+    hold(&mut app, KeyCode::F6, 1);
+    face(&mut app, "street/terrace", [22.0, 0.5], Vec2::NEG_Y);
+    for heading in [Vec2::NEG_Y, AWAY, Vec2::Y] {
+        face(&mut app, "street/terrace", [22.0, 0.5], heading);
+        let found = openings(&mut app);
+        assert!(found.needless.is_empty(), "{heading}: {found:?}");
+    }
 }

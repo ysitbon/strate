@@ -44,6 +44,8 @@ const BLOCK: Orbit =
 const NORTH: Vec2 = Vec2::NEG_Y;
 const EAST: Vec2 = Vec2::X;
 const WEST: Vec2 = Vec2::NEG_X;
+/// Straight up the screen.
+const AWAY: Vec2 = Vec2::NEG_ONE;
 
 const UNDER_THE_DECK: View = walk("lane/undercroft", 12.0, -20.0, NORTH);
 
@@ -72,11 +74,19 @@ const SHOTS: &[Shot] = &[
     shot("raised-gallery", &[], walk("gallery", 27.0, 0.0, EAST)),
     shot("raised-foundry", &[], walk("foundry-street/upper-flight", -22.0, -9.0, NORTH)),
     shot("raised-nave", &[], walk("upper-nave", -21.0, -21.0, EAST)),
+    // Walls that hide nothing, however the figure faces them.
+    shot("facing-lodge", &[KeyCode::KeyC], walk("house/recess", 30.0, 21.0, WEST)),
+    shot("facing-sump", &[], walk("lane/sump", 12.0, -27.0, AWAY)),
+    shot("leaving-sump", &[], walk("lane/sump", 12.0, -27.0, Vec2::ONE)),
+    shot("facing-arcade", &[], walk("house/rear-arcade", 33.0, -12.0, AWAY)),
+    shot("facing-court", &[], walk("house/courtyard", 33.0, -3.0, AWAY)),
+    shot("facing-workshop", &[], walk("upper-nave", -27.0, -18.0, AWAY)),
     shot("tuning", &[KeyCode::KeyC, KeyCode::KeyT], UNDER_THE_DECK),
     shot("view-region", &[KeyCode::KeyT, KeyCode::KeyV], UNDER_THE_DECK),
     shot("view-mask", &[KeyCode::KeyV], UNDER_THE_DECK),
     shot("view-protected", &[KeyCode::KeyV], UNDER_THE_DECK),
     shot("view-candidates", &[KeyCode::KeyV], UNDER_THE_DECK),
+    shot("view-targets", &[KeyCode::KeyV], walk("house/courtyard", 33.0, -3.0, AWAY)),
     shot("view-reasons", &[KeyCode::KeyV], IN_THE_HALL),
     shot("view-masses", &[KeyCode::KeyV], IN_THE_HALL),
     shot("view-spaces", &[KeyCode::KeyV], IN_THE_HALL),
