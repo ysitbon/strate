@@ -34,6 +34,9 @@ struct Script {
 
 pub fn plugin(directory: PathBuf) -> impl Fn(&mut App) {
     move |app| {
+        if let Err(problem) = std::fs::create_dir_all(&directory) {
+            error!("{}: {problem}", directory.display());
+        }
         app.insert_resource(Autopilot)
             .insert_resource(Script {
                 directory: directory.clone(),

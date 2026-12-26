@@ -1274,3 +1274,16 @@ fn facing_a_closed_gate_opens_nothing_behind_it() {
         assert!(found.needless.is_empty(), "{heading}: {found:?}");
     }
 }
+
+/// The pass of the older modes runs once after every switch, to restore what it had hidden. It
+/// used to report the figure as lost on the first frame, behind masses already on their way out.
+#[test]
+fn opening_a_layout_reports_no_defect() {
+    for layout in [Layout::Reference, Layout::Scale] {
+        for masking in [Masking::Dissolve, Masking::Hybrid] {
+            let app = app_in(layout, masking);
+            let sight = app.world().resource::<Sight>();
+            assert!(sight.defects.is_empty(), "{layout:?}, {masking:?}: {:?}", sight.defects);
+        }
+    }
+}
