@@ -20,6 +20,8 @@ mod joints;
 mod lighting;
 mod measure;
 mod meshes;
+#[cfg(test)]
+mod motion;
 mod noise;
 mod occlusion;
 mod options;
