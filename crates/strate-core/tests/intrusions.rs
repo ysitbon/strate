@@ -5,10 +5,11 @@ mod common;
 use std::f32::consts::FRAC_PI_4;
 
 use common::{part, rect, turned};
-use glam::{Quat, Vec3};
+use glam::{Quat, Vec3, Vec3Swizzles};
 use strate_core::contract::{
     Envelope, Misfit, Purpose, Reserve, Tier, clear_opening, headroom, misfits, overhangs,
 };
+use strate_core::geometry::ConvexPolygon;
 use strate_core::structure::{Clearance, Part, Role, Structure, obstructions};
 use strate_core::surface::{Surface, WalkMap, WalkPlan};
 
@@ -198,4 +199,95 @@ fn a_part_that_crosses_a_notch_of_its_building_is_reported() {
     let bar = part("bar", Role::Beam, [0.5, 8.5], [1.0, 1.2], [1.0, 1.2]);
     let found = overhangs(&Structure::new([bar]).unwrap(), &split, 0.1);
     assert_eq!(found.len(), 1, "both ends are inside, the middle is not");
+}
+
+fn tier(x: [f32; 2], z: [f32; 2]) -> Tier {
+    Tier { outline: rect(x, z), base: 0.0, top: HEIGHT }
+}
+
+/// How far a flat part leaves a building, if that is reported.
+fn overhang(tiers: &[Tier], x: [f32; 2], z: [f32; 2], allowed: f32) -> Option<f32> {
+    let beam = part("beam", Role::Beam, x, z, [1.0, 1.2]);
+    let envelope = Envelope { name: "house".into(), tiers: tiers.to_vec() };
+    let found = overhangs(&Structure::new([beam]).unwrap(), &envelope, allowed);
+    found.first().map(|o| o.reach)
+}
+
+fn near(found: Option<f32>, expected: f32) -> bool {
+    found.is_some_and(|reach| (reach - expected).abs() < 1e-3)
+}
+
+/// Two wings, 2 m apart.
+fn wings() -> [Tier; 2] {
+    [tier([0.0, 4.0], [0.0, 6.0]), tier([6.0, 10.0], [0.0, 6.0])]
+}
+
+/// Every corner of the beam is within 1.20 m of a wing. The middle of its long side is not.
+#[test]
+fn a_beam_is_farthest_from_two_wings_between_its_corners() {
+    let found = overhang(&wings(), [3.0, 7.0], [5.9, 7.2], 1.35);
+    assert!(near(found, 1.0_f32.hypot(1.2)), "{found:?}");
+}
+
+/// The farthest point lies inside the part, as far from two corners as from a wall.
+#[test]
+fn a_part_is_farthest_from_three_wings_in_its_middle() {
+    let [a, b] = wings();
+    let tiers = [a, b, tier([3.0, 7.0], [8.0, 12.0])];
+    let found = overhang(&tiers, [3.0, 7.0], [5.9, 8.1], 1.2);
+    assert!(near(found, 1.25), "{found:?}");
+    assert_eq!(overhang(&tiers, [3.0, 7.0], [5.9, 8.1], 1.255), None);
+}
+
+/// Between the wings the limit is a circle around each corner: 1.35 m away, 1 m to the side.
+#[test]
+fn a_beam_may_leave_two_wings_by_the_projection_and_no_more() {
+    let limit = 6.0 + (1.35_f32 * 1.35 - 1.0).sqrt();
+    let to = |z: f32| overhang(&wings(), [3.0, 7.0], [5.9, z], 1.35);
+    assert_eq!(to(limit), None);
+    assert!(near(to(limit + 0.005), 1.0_f32.hypot(limit + 0.005 - 6.0)));
+    // Along the whole gap, the farthest points form a line instead of a single one.
+    let gap = |x: f32| [tier([0.0, 4.0], [0.0, 6.0]), tier([x, 10.0], [0.0, 6.0])];
+    assert_eq!(overhang(&gap(6.7), [3.0, 8.0], [1.0, 5.0], 1.35), None);
+    assert!(near(overhang(&gap(6.71), [3.0, 8.0], [1.0, 5.0], 1.35), 1.355));
+}
+
+#[test]
+fn a_wing_counts_only_at_the_height_of_the_part() {
+    let [a, b] = wings();
+    let between = tier([4.0, 6.0], [0.0, 6.0]);
+    let above = Tier { base: 6.0, top: 9.0, ..between.clone() };
+    let found = overhang(&[a.clone(), b.clone(), above], [3.0, 7.0], [5.9, 7.2], 1.35);
+    assert!(near(found, 1.0_f32.hypot(1.2)), "{found:?}");
+    assert_eq!(overhang(&[a, b, between], [3.0, 7.0], [5.9, 7.2], 1.35), None);
+}
+
+/// The same scenes in any direction, away from the origin.
+#[test]
+fn an_overhang_does_not_depend_on_the_direction_of_a_building() {
+    let [a, b] = wings();
+    let scenes = [
+        (vec![a.clone(), b.clone()], 7.2, 1.35, Some(1.0_f32.hypot(1.2))),
+        (vec![a.clone(), b.clone()], 6.9, 1.35, None),
+        (vec![a.clone(), b.clone(), tier([3.0, 7.0], [8.0, 12.0])], 8.1, 1.2, Some(1.25)),
+        (vec![a, b, tier([3.0, 7.0], [8.0, 12.0])], 8.1, 1.255, None),
+    ];
+    for step in 0..24 {
+        let turn = Quat::from_rotation_y(step as f32 * 0.27);
+        let place = |p: Vec3| turn * p + Vec3::new(60.0, 0.0, -45.0);
+        for (tiers, end, allowed, expected) in &scenes {
+            let tiers = tiers.iter().map(|t| {
+                let points =
+                    t.outline.points().iter().map(|p| place(Vec3::new(p.x, 0.0, p.y)).xz());
+                Tier { outline: ConvexPolygon::new(points.collect()).unwrap(), ..t.clone() }
+            });
+            let envelope = Envelope { name: "house".into(), tiers: tiers.collect() };
+            let center = place(Vec3::new(5.0, 1.1, (5.9 + end) * 0.5));
+            let beam = turned("beam", Role::Beam, center, Vec3::new(4.0, 0.2, end - 5.9), turn);
+            let found = overhangs(&Structure::new([beam]).unwrap(), &envelope, *allowed);
+            let found = found.first().map(|o| o.reach);
+            let agrees = expected.map_or(found.is_none(), |reach| near(found, reach));
+            assert!(agrees, "turn {step}, {allowed} m: {found:?} instead of {expected:?}");
+        }
+    }
 }

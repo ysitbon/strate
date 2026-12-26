@@ -10,6 +10,7 @@ mod clearance;
 mod continuity;
 mod cover;
 mod envelope;
+mod farthest;
 mod occupancy;
 mod opening;
 mod stairs;

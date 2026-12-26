@@ -2,10 +2,11 @@
 
 use std::collections::BTreeSet;
 
-use glam::{Vec2, Vec3};
+use glam::Vec3;
 
-use crate::contract::cover::{remove, stretches};
+use crate::contract::cover::stretches;
 use crate::contract::envelope::Envelope;
+use crate::contract::farthest::{PRECISION, farthest};
 use crate::geometry::OrientedBox;
 use crate::id::{PartId, PassageId, PortalId, SurfaceId};
 use crate::structure::Structure;
@@ -182,31 +183,27 @@ fn reach(shape: &OrientedBox, envelope: &Envelope, projection: f32) -> Option<f3
     let bounds = shape.bounds();
     let spans = envelope.tiers.iter().map(|t| (t.base - projection, t.top + projection, t));
     let levels = spans.clone().flat_map(|(base, top, _)| [base, top]).collect();
-    let mut farthest: Option<f32> = None;
+    let allowed = projection + HAIR;
+    let mut greatest: Option<f32> = None;
     for (low, high) in stretches(levels, (bounds.min.y, bounds.max.y)) {
         let Some(slice) = shape.footprint_between(low, high) else { continue };
         let middle = (low + high) * 0.5;
         let tiers = spans.clone().filter(|(base, top, _)| *base <= middle && middle <= *top);
         let tiers: Vec<_> = tiers.map(|(.., tier)| &tier.outline).collect();
-        let away = |p: Vec2| tiers.iter().map(|t| t.distance(p)).fold(f32::INFINITY, f32::min);
-        let corners = slice.points().iter().map(|p| away(*p)).fold(0.0, f32::max);
-        // Both ends of a part may lie inside while its middle crosses a missing corner.
-        let mut left = vec![slice];
-        for tier in tiers.iter().filter_map(|t| t.offset(projection + HAIR)) {
-            remove(&mut left, &tier);
-        }
-        let across = left.iter().map(|p| away(p.center())).fold(0.0, f32::max);
-        let found = corners.max(across);
-        if found > projection + HAIR {
-            farthest = Some(farthest.unwrap_or(0.0).max(found));
+        let found = farthest(&slice, &tiers, allowed);
+        // The distance may fall short by the precision, and must not hide an overhang.
+        if found > allowed - PRECISION {
+            greatest = Some(greatest.unwrap_or(0.0).max(found));
         }
     }
-    farthest
+    greatest
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use glam::Vec2;
+
     use crate::geometry::ConvexPolygon;
     use crate::surface::Surface;
 

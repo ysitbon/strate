@@ -258,6 +258,8 @@ A technical review of the first version raised five points. All five were confir
 - Three street voids claimed the depth of the cornices and pilasters beside them. They are now measured between these.
 - The allowance for landings was 5 cm, to absorb sampling. It is now 1 mm. The 2 cm allowance on openings is gone too.
 
+**A second look at overhangs.** The first correction could still miss one. It grew each outline by moving its edges outward, which reaches √2 times too far at a right-angle corner, and then looked at the corners of the part and at the middle of what was left. A beam between two wings, 1.56 m from the closest one at the middle of its long side, passed a limit of 1.35 m. The greatest distance is now searched with an upper bound for each piece of the part. A piece is dropped only when its bound proves that it holds nothing more. The result is within 0.1 mm, and 1 mm over the limit is still allowed as rounding. The five new scenes, which include rotated buildings, three wings, and wings at other heights, all fail on the previous code. The section itself has no such overhang.
+
 **Where the 168 m² came from.** No area was lost, unowned, or counted twice. The cells of 25 cm were laid over each building, and made many of its walls of 40 cm two cells thick.
 
 | Source, measured on the original code | m² |
@@ -274,6 +276,7 @@ With cells of 3 cm and a probe of 1 mm, the original code gives 10,540 m², whic
 **What remains**
 
 - Solids are boxes and outlines are convex. A curved or concave shape has to be split first.
+- The overhang check skips a part, or the stretch of a part beside the top or base of a tier, that is no more than 2 cm high. A thin plate outside its building is therefore not reported.
 - Portals have no direction, so S6 cannot compare one. One-way passages would need that first.
 - S6 compares thresholds and passages. It does not report a floor that changes shape away from its thresholds.
 
@@ -291,6 +294,8 @@ They run in tests and tools, never during a frame. Median of seven runs, in mill
 | Free space over all walkways | 0.4 | 0.4 |
 | S6, overhangs | 15 | 10 |
 | S6, comparison of two maps | Not measured | Less than 0.01 |
+
+Overhangs were corrected again after these runs. Timed in turn on one day, the previous version takes 5.8 ms and the current one 2.8 ms, or 79 and 54 ms for eight copies. No part of the section needs more than three steps of the search.
 
 Copies of the section side by side show the growth:
 
@@ -315,7 +320,7 @@ The index hands over 0.6 % of the pairs of volume and part at one copy, and 0.08
 
 | Automated | Result |
 |---|---|
-| `cargo test --workspace` | 262 tests pass: 99 in the core, 52 in the district, 111 in the headless application |
+| `cargo test --workspace` | 269 tests pass: 106 in the core, 52 in the district, 111 in the headless application |
 | `cargo fmt --all --check` and `cargo clippy --workspace --all-targets -- -D warnings` | Clean |
 | Scripted walk from the lower to the upper street and back, all doors open | Pass |
 | Scripted walk with the upper door closed: against the door from both sides, up and back through the works, then through the residence once the door is open again | Pass |

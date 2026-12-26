@@ -197,7 +197,8 @@ impl ConvexPolygon {
     /// when nothing remains.
     ///
     /// Sharp corners are cut back, so that no point of the result lies farther than
-    /// `distance * 2.0.sqrt()` from the original.
+    /// `distance * 2.0.sqrt()` from the original. They still reach farther than `distance`, so a
+    /// result cannot decide whether something is that close.
     #[must_use]
     pub fn offset(&self, distance: f32) -> Option<Self> {
         let (min, max) = self.bounds();

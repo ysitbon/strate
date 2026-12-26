@@ -54,7 +54,7 @@ Count each region once per level using a documented boundary convention. Subtrac
 
 ### How the checks decide
 
-- **Validation is exact.** A pass or a failure comes from clipped shapes, never from sample points, because anything thinner than a grid slips through. The joint tolerance decides whether there is a fault. It does not change the areas and heights that are reported.
+- **Validation is exact.** A pass or a failure comes from clipped shapes, or from bounds that prove the answer within a stated precision, never from sample points, because anything thinner than a grid slips through. The joint tolerance decides whether there is a fault. It does not change the areas and heights that are reported.
 - **A protected volume names its occupants.** A shaft or a void lists the walkways and parts that belong in it. Everything else that crosses it is a fault, whatever its role, and even if it can be walked on. A void may cover a walkway along its foot.
 - **S6 applies to a world that nobody meant to change.** It compares what each threshold joins and which passage closes it, not only its shape. Additions pass. An edit that means to change a connection expects exactly that report.
 
