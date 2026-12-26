@@ -36,8 +36,13 @@ pub(super) fn cover(
     }
 }
 
-/// What two regions have in common, unless it is only a joint.
+/// What two regions have in common, unless it is only a joint. Most pairs stand far apart, and
+/// their bounds settle that without building anything.
 pub(super) fn shared(a: &ConvexPolygon, b: &ConvexPolygon) -> Option<ConvexPolygon> {
+    let ((a_min, a_max), (b_min, b_max)) = (a.bounds(), b.bounds());
+    if (a_max.min(b_max) - a_min.max(b_min)).min_element() <= 0.0 {
+        return None;
+    }
     core(a)?.intersection(&core(b)?)?;
     a.intersection(b)
 }
