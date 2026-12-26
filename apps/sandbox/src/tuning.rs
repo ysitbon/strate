@@ -1,0 +1,234 @@
+//! Adjusts the view while playing, for quick comparisons by a person.
+
+use bevy::prelude::*;
+
+use crate::camera::{Framing, Lens};
+use crate::dissolve::DissolveSettings;
+use crate::region::RegionSettings;
+use crate::reveal::RevealSettings;
+use crate::verdict::VerdictSettings;
+
+/// Seconds a key is held before it repeats, then between two repeats.
+const HOLD: f32 = 0.35;
+const REPEAT: f32 = 0.07;
+
+/// Everything on the panel, gathered so that one accessor can reach each value.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Dials {
+    shape: DissolveSettings,
+    region: RegionSettings,
+    reveal: RevealSettings,
+    rules: VerdictSettings,
+    lens: Lens,
+}
+
+struct Dial {
+    label: &'static str,
+    unit: &'static str,
+    step: f32,
+    range: [f32; 2],
+    value: fn(&mut Dials) -> &mut f32,
+}
+
+const fn dial(
+    label: &'static str,
+    unit: &'static str,
+    step: f32,
+    range: [f32; 2],
+    value: fn(&mut Dials) -> &mut f32,
+) -> Dial {
+    Dial { label, unit, step, range, value }
+}
+
+const DIALS: [Dial; 18] = [
+    dial("inner radius", "m", 0.1, [0.3, 6.0], |d| &mut d.shape.inner_radius),
+    dial("outer radius", "m", 0.1, [0.4, 10.0], |d| &mut d.shape.outer_radius),
+    dial("anticipation", "m", 0.25, [0.0, 10.0], |d| &mut d.region.anticipation),
+    dial("fade out", "s", 0.02, [0.0, 1.0], |d| &mut d.region.timing.fade_out),
+    dial("fade in", "s", 0.02, [0.0, 1.5], |d| &mut d.region.timing.fade_in),
+    dial("return delay", "s", 0.05, [0.0, 1.0], |d| &mut d.region.timing.return_delay),
+    dial("noise intensity", "", 0.05, [0.0, 1.0], |d| &mut d.shape.noise_intensity),
+    dial("noise scale", "px", 1.0, [1.0, 8.0], |d| &mut d.shape.noise_scale),
+    dial("cut height", "m", 0.1, [0.0, 3.0], |d| &mut d.rules.cut_height),
+    dial("obstruction", "", 0.01, [0.01, 1.0], |d| &mut d.rules.obstruction),
+    dial("ground reach", "m", 0.5, [3.0, 16.0], |d| &mut d.reveal.reach),
+    dial("doorway reach", "m", 0.25, [0.0, 10.0], |d| &mut d.reveal.approach),
+    dial("mass fade out", "s", 0.05, [0.0, 2.0], |d| &mut d.reveal.timing.fade_out),
+    dial("mass fade in", "s", 0.05, [0.0, 2.0], |d| &mut d.reveal.timing.fade_in),
+    dial("mass delay", "s", 0.05, [0.0, 2.0], |d| &mut d.reveal.timing.return_delay),
+    dial("camera distance", "m", 0.5, [15.0, 60.0], |d| &mut d.lens.distance),
+    dial("camera pitch", "deg", 1.0, [20.0, 75.0], |d| &mut d.lens.pitch),
+    dial("field of view", "deg", 1.0, [15.0, 60.0], |d| &mut d.lens.field_of_view),
+];
+
+impl Dial {
+    fn read(&self, dials: &Dials) -> f32 {
+        *(self.value)(&mut dials.clone())
+    }
+
+    fn turn(&self, dials: &mut Dials, notches: f32) {
+        let value = (self.value)(dials);
+        // Whole steps, so that going up then down returns to the same value.
+        let steps = (*value / self.step).round() + notches;
+        *value = (steps * self.step).clamp(self.range[0], self.range[1]);
+    }
+
+    fn reset(&self, dials: &mut Dials) {
+        *(self.value)(dials) = self.read(&Dials::default());
+    }
+}
+
+#[derive(Resource, Default)]
+struct Panel {
+    open: bool,
+    selected: usize,
+    /// Seconds before the held key repeats.
+    wait: f32,
+}
+
+#[derive(Component)]
+struct Board;
+
+pub fn plugin(app: &mut App) {
+    app.init_resource::<Panel>()
+        .add_systems(Startup, spawn)
+        .add_systems(Update, (adjust, refresh).chain());
+}
+
+fn spawn(mut commands: Commands) {
+    commands.spawn((
+        Board,
+        Text::default(),
+        TextFont::from_font_size(13.0),
+        TextColor(Color::srgba(1.0, 1.0, 1.0, 0.85)),
+        Node {
+            position_type: PositionType::Absolute,
+            top: px(12),
+            right: px(14),
+            padding: UiRect::axes(px(10), px(6)),
+            ..default()
+        },
+        BackgroundColor(Color::srgba(0.06, 0.08, 0.1, 0.72)),
+        Visibility::Hidden,
+    ));
+}
+
+fn adjust(
+    time: Res<Time<Real>>,
+    keys: Res<ButtonInput<KeyCode>>,
+    mut panel: ResMut<Panel>,
+    mut shape: ResMut<DissolveSettings>,
+    mut region: ResMut<RegionSettings>,
+    mut reveal: ResMut<RevealSettings>,
+    mut rules: ResMut<VerdictSettings>,
+    mut framing: ResMut<Framing>,
+) {
+    let before = Dials {
+        shape: *shape,
+        region: *region,
+        reveal: *reveal,
+        rules: *rules,
+        lens: framing.lens(),
+    };
+    if keys.just_pressed(KeyCode::KeyT) {
+        panel.open = !panel.open;
+        if !panel.open {
+            info!("{before:?}");
+        }
+    }
+    if !panel.open {
+        return;
+    }
+    let count = DIALS.len();
+    if keys.just_pressed(KeyCode::BracketLeft) {
+        panel.selected = (panel.selected + count - 1) % count;
+    }
+    if keys.just_pressed(KeyCode::BracketRight) {
+        panel.selected = (panel.selected + 1) % count;
+    }
+    let mut next = before;
+    let dial = &DIALS[panel.selected];
+    let less = [KeyCode::Minus, KeyCode::NumpadSubtract];
+    let more = [KeyCode::Equal, KeyCode::NumpadAdd];
+    let notches = f32::from(keys.any_pressed(more)) - f32::from(keys.any_pressed(less));
+    if keys.any_just_pressed(less) || keys.any_just_pressed(more) {
+        panel.wait = HOLD;
+        dial.turn(&mut next, notches);
+    } else if notches != 0.0 {
+        panel.wait -= time.delta_secs();
+        if panel.wait <= 0.0 {
+            panel.wait = REPEAT;
+            dial.turn(&mut next, notches);
+        }
+    }
+    if keys.just_pressed(KeyCode::KeyR) {
+        dial.reset(&mut next);
+    }
+    if keys.just_pressed(KeyCode::Delete) {
+        next = Dials::default();
+    }
+    shape.set_if_neq(next.shape);
+    region.set_if_neq(next.region);
+    reveal.set_if_neq(next.reveal);
+    rules.set_if_neq(next.rules);
+    if next.lens != before.lens {
+        *framing = Framing::Custom(next.lens);
+    }
+}
+
+fn refresh(
+    panel: Res<Panel>,
+    shape: Res<DissolveSettings>,
+    region: Res<RegionSettings>,
+    reveal: Res<RevealSettings>,
+    rules: Res<VerdictSettings>,
+    framing: Res<Framing>,
+    board: Single<(&mut Text, &mut Visibility), With<Board>>,
+) {
+    let (mut text, mut visibility) = board.into_inner();
+    visibility.set_if_neq(if panel.open { Visibility::Inherited } else { Visibility::Hidden });
+    if !panel.open {
+        return;
+    }
+    let dials = Dials {
+        shape: *shape,
+        region: *region,
+        reveal: *reveal,
+        rules: *rules,
+        lens: framing.lens(),
+    };
+    let mut next = format!("camera: {}\n", framing.name());
+    for (i, dial) in DIALS.iter().enumerate() {
+        let mark = if i == panel.selected { '>' } else { ' ' };
+        let value = dial.read(&dials);
+        let changed = if value == dial.read(&Dials::default()) { ' ' } else { '*' };
+        next += &format!("{mark} {:<16}{value:>6.2} {:<3}{changed}\n", dial.label, dial.unit);
+    }
+    next += "[ ] select   - = adjust\nR reset one   Del reset all";
+    if text.0 != next {
+        text.0 = next;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_dial_moves_its_own_value_and_comes_back() {
+        for dial in &DIALS {
+            let start = Dials::default();
+            let mut dials = start;
+            let away = if dial.read(&start) < dial.range[1] { 1.0 } else { -1.0 };
+            dial.turn(&mut dials, away);
+            let moved = DIALS.iter().filter(|d| d.read(&dials) != d.read(&start));
+            assert_eq!(moved.map(|d| d.label).collect::<Vec<_>>(), [dial.label]);
+            dial.turn(&mut dials, -away);
+            assert!((dial.read(&dials) - dial.read(&start)).abs() < dial.step, "{}", dial.label);
+            dial.turn(&mut dials, 1e6);
+            assert_eq!(dial.read(&dials), dial.range[1]);
+            dial.reset(&mut dials);
+            assert_eq!(dials, start);
+        }
+    }
+}

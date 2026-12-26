@@ -4,7 +4,7 @@ description: >-
   Use when designing or reviewing STRATE architecture changes in Rust or Bevy ECS
   that affect engine and world boundaries, walkable surfaces, navigation, building
   transformations, determinism, scheduling, plugins, storage, replay, incremental
-  updates, invariants, or rendering performance.
+  updates, invariants, building capacity, occlusion, or rendering performance.
 ---
 
 # STRATE architecture
@@ -13,7 +13,13 @@ Use English for all repository content, including comments, diagnostics, UI labe
 
 For implementation, debugging, and test recipes, use [the coding guide](../strate-coding/SKILL.md).
 
-Read [ADR-0001](../../../docs/adr/ADR-0001-STRATE.md) before making structural decisions. For the district demo, consult the relevant sections of the [Docks plan](../../../docs/demo/plan-v4.md). Section 5.1 defines connections, section 5.2 covers building transformations, and section 8 lists acceptance tests. The standalone HTML model illustrates scale and massing. Keep its rendering code independent of the Rust application.
+Read [ADR-0001](../../../docs/adr/ADR-0001-STRATE.md) before making structural decisions. For work after P1 follow [plan V5](../../../docs/demo/plan-v5.md). Keep [V4](../../../docs/demo/plan-v4.md) sections 5.1, 5.2 and 8 as reference fixtures. The HTML tour illustrates the original design. Retain the playable P1 district for comparisons.
+
+## Review the relevant spatial decision
+
+- **Player visibility** — Apply [ADR-0003](../../../docs/adr/ADR-0003-player-visibility.md) V1–V6. Can the player read the whole room, its exits, and its size? Keep one writer for the final visibility of a section, and keep spaces and supports in the core free of any camera. Can previously hidden ground recover on the first frame? Is the next reachable landing readable in motion? Compare color, depth, shadows and logical state. Reject any camera-driven change to the physical skyline.
+- **Enterable buildings** — Apply [ADR-0002](../../../docs/adr/ADR-0002-spatial-contracts.md) S1–S6. Inspect a measured plan and section. Distinguish gross area, reserved capacity and walkable rooms. Check both endpoints of shared access across edits and detail changes.
+- **District layout** — Separate reachable elevation from skyline height. Trace independent routes with and without optional traversal capabilities. Require an observable construction history in plain gray and a human walkthrough before moving to procedural variants.
 
 ## Apply the eleven architecture principles
 
@@ -43,6 +49,8 @@ Before editing, identify the observable behavior, the package responsible for it
 | Does the decision depend on a particular place or its history? | `district-demo` | Position a gallery, remove floors, define a closure scenario |
 | Does it depend on the camera, input, or GPU? | `strate-sandbox` | Hide a bridge deck, interpolate a pose, batch meshes |
 
+Treat `lib.rs` and `mod.rs` as the table of contents of a package. They declare modules and re-export the public surface, nothing else. Report any type, function, constant, or test defined there as a finding against A08.
+
 Keep the first two packages testable without Bevy. The sandbox can own the active player pose and mutate components directly. Keep logical IDs independent of ECS entities. A hidden surface must remain walkable. A sealed opening must stay closed after its visual entities are recreated.
 
 ## Choose an implementation that fits the change
@@ -63,4 +71,4 @@ Select tests that match the change. Use synthetic fixtures in the core and real 
 - **Generation** — Replay with identical parameters, permute the processing order, and compare canonical connections. A roof variation must preserve the route.
 - **Performance** — Measure optimized builds before and after the change on the same route, seed, and configuration. Separate CPU, GPU, and generation costs. Report available percentiles and measurement limits.
 
-For reviews, report concrete regressions with locations, reproduction steps, and missing tests. For implementation, run relevant checks from section 3 of the district plan once the workspace exists. Distinguish headless tests from visual checks. Documentation-only changes do not require creating a Rust workspace.
+For reviews, report concrete regressions with locations, reproduction steps, and missing tests. For implementation, run relevant checks from the [workspace instructions](../../../README.md#test) and the current slice. Distinguish headless tests from visual checks. Documentation-only changes do not require creating a Rust workspace.

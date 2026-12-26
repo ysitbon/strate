@@ -1,0 +1,16 @@
+[package]
+name = "strate-sandbox"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+bevy.workspace = true
+district-demo.workspace = true
+strate-core.workspace = true
+
+# System parameters are data access declarations, not a call signature.
+[lints.clippy]
+too_many_arguments = "allow"

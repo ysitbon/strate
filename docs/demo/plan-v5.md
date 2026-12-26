@@ -1,0 +1,138 @@
+# STRATE district study — V5
+
+**Decision after playing P1** — Keep the current district as a regression fixture. Fix visibility there first. Then author a second, larger block whose interior capacity, entrances and historical layers can be checked on foot. Evaluate those results before generating variants.
+
+[ADR-0001](../adr/ADR-0001-STRATE.md) governs engine design. [ADR-0002](../adr/ADR-0002-spatial-contracts.md) defines spatial checks S1–S6. [ADR-0003](../adr/ADR-0003-player-visibility.md) defines player visibility V1–V6. [V4](plan-v4.md) remains the reference for the existing district, controls and route tests. V5 supersedes its proposed sequence after P1. The [P1 report](p1-results.md) and its images are historical measurements. The HTML tour illustrates the original design.
+
+## Delivery order
+
+| Slice | Playable result | Evidence for review |
+|---|---|---|
+| P1.5 | Walk P1 without losing the floor, the next turn, or the shape of the room | First-frame regression, before/after motion clips, timing comparison |
+| P1.6 | Enter one building, climb inside and exit onto an upper street at human scale | Measured floor plan, section, route and camera comparison |
+| P1.7 | Recognize the original street in several eras of an interdependent block | Matched views, support paths, rejected edits and replay checks |
+| P1.8 | Navigate a second district with loops at several heights | Controller traces, closures, first-time player walkthrough |
+| P2 | Generate varied routes and histories with the same checks | Reproducible seeds, distinct topology and honest fallback counts |
+
+Deliver each slice as a runnable increment. Keep the existing default launch and the P1 reference tests. Expose a separate layout selector when the second scene exists. Document its actual invocation then. Preserve the existing controls and scripted comparison modes. Keep both scenes gray, with no furniture, textures, population or combat needed to read the space.
+
+## P1.5 — See where the next step lands
+
+**Implemented, pending acceptance by the project owner.** See the [results](p1-5-results.md).
+
+Start here. Reproduce in the current district at the original 45° azimuth, 40° pitch, 28° vertical field of view and 30.7 m distance. Keep the 1.80 m walker and its 0.35 m movement radius.
+
+1. **Restore the floor.** Commit V1 and its regression test independently. Walk and jump from a lower route to a deck that was just occluding the camera. Include normal transitions across stairs and landings. Verify the very first frame after the surface change.
+2. **Reveal the route.** Implement V2. Make the next reachable landing, doorway and turn readable. Test both directions under the bridge, the gallery exit, the nave and the closed upper stair. A closed gate must stay legible. Never reveal a shortcut through a wall.
+3. **Dissolve locally.** Compare legacy hiding with V3 at the same camera pose. Show the mask, depth rejection and protected surface in diagnostics. Smooth the contour in space and time. Keep distant city silhouettes and supporting edges outside the opening.
+4. **Review in motion.** Use V4. Record a stop, a reversal and a transition beneath two structures. Compare the same input trace with the effect off, legacy and new. Preserve F4 as an off switch. Document the comparison control and repeat the P1 measurements.
+
+5. **Show the space.** The first review found the local dissolve insufficient: a room seen through a hole is not understood. V5 describes the rooms and what each part carries. V6 removes roofs and foreground masses, and cuts the walls on the camera side. The dissolve only handles what remains.
+
+The nave is the main acceptance view. Its floor, its four supports, its rear walls, and both ways out must be readable, without any rule written for the nave.
+
+| Reference frame | What the next build must show |
+|---|---|
+| [Second crossing](captures/second-crossing.jpg) | The route beyond the orange figure stays readable under the foreground deck. |
+| [Gallery](captures/gallery.jpg) | The side opening and next steps remain visible while entering and leaving. |
+| [Closed stairs](captures/closed-stairs.jpg) | The gate stays solid and visible. The side entrance can be discovered without F5. |
+| [Under the foundry](captures/under-the-foundry.jpg) | Keep enough of the beams and shadow to understand the mass overhead. |
+
+Accept only after checking real motion. A visible center pixel, a passing ray test or a single still cannot show whether a floor flashed or the next turn disappeared. Record remaining failures by route, camera mode and surface ID. Do not lower foreground buildings to solve occlusion.
+
+## P1.6 — Prove scale with one inhabited section
+
+### Diagnose the existing proportions
+
+The P1 plaza and the high route are separated by 12 m. The low lane adds 2 m below the plaza. The resulting 14 m playable range is much smaller than the apparent skyline. [The massing code](../../demos/district/src/massing.rs) also keeps south and east roofs low for the camera. Preserve that historical layout for comparison only.
+
+For example, the small southern lodge has a 4.4 × 3.4 m footprint. Its upper addition spans about 3.26 × 2.45 m and just 2.2 m vertically before finishes. It might serve as storage. A facade band alone cannot make it a habitable floor. A kiosk can remain small if the use fits.
+
+### Build a full-scale test bay
+
+Author one section of the future block first. Include a kiosk, an entrance beside a residential core, a switchback stair, a through-room, a courtyard and an upper exit. Walk from the street into the building, look back through a real opening and leave by another facade. Keep coordinates, body size and continuous camera tracking across thresholds.
+
+Use the following trial dimensions for this demo. Adjust them from measured playtests and the intended use. Keep the engine independent of these values.
+
+| Element | Starting dimensions or check |
+|---|---|
+| Human cues | 1.80 m figure, a 1.0 × 2.2 m clear room door and a 1.0 m parapet for comparison |
+| Public through-route | Retain at least 2.2 m clear width and 2.6 m headroom in the reference study. A private room door has a separate clearance profile. |
+| Residential floor | 3.4 m floor to floor. Show slab depth and the minimum clear height under services. |
+| Workshop or hall | Try 5–8 m floor to floor with an identifiable service entrance and a structure spanning the room. |
+| Stair example | Rise 3.4 m in 20 risers of 0.17 m. Two flights of 10 risers, each with nine 0.30 m treads to its landing. Reserve 2.7 m run per flight plus landings, turns and the opening overhead. |
+| Contrasting envelopes | Test a 3 × 4 m kiosk, an 8 × 15 m narrow house, a 30 × 24 m residential plate and a 60 × 100 m industrial hall. |
+
+Validate S1–S3 and S6 on the test bay. Supply a dimensioned plan and section with gross, usable and reserved area, floor elevations, clearances and any unassigned space. Detail one representative room and route in gray geometry. Reserve credible volumes for later interiors. Count visitable buildings, reserved interiors and inaccessible structural volumes separately.
+
+### Separate lens choice from physical scale
+
+Compare identical views at 30.7, 40 and 50 m with pitch and field of view fixed. An upright 1.80 m segment centered on the target should span roughly 9%, 6.9% and 5.5% of the viewport height. Measure projected feet and head in each capture. Then vary one parameter at a time if necessary. Test both 16:9 and 16:10. Choose the closest view that lets the player recognize the next decision and judge a doorway. Recheck V1–V6 with the chosen framing. Declare a space for each new room.
+
+## P1.7 — Make the block grow around its streets
+
+Retain the foundry's four stages as a comparison. Give the new block several independent histories. Start from retained infrastructure and protected access, then let later uses occupy real residual space. Avoid applying one roof recipe and one floor rhythm to every building.
+
+| Intervention | Relationship to preserve | Evidence from the walking camera |
+|---|---|---|
+| Build a rail viaduct and a workshop | Piers, spans, workshop bays and clear service lane | See the same pier from the lane and upper hall. |
+| Convert the viaduct to a public street | Keep the old track alignment and access to workshop stairs | The stair enters an old bay and exits through a former loading door. |
+| Join two buildings above the lane | Share a real floor and open both sides while preserving the lane | Cross indoors, then walk under the same occupied span. |
+| Remove one bay and reuse the exposed core | Keep an anchored remnant, a light well and a second way out | Recognize a former exterior wall inside the new passage. |
+| Build homes on part of the old roof | Reuse the core, reserve services and leave a public terrace | Walk from the old street to the inhabited roof without a scene change. |
+
+Tie irregularity to plot lines, existing supports, demolition cuts and access. Mix intact masses with altered ones. Combine narrow accretions, large unbroken walls, offset bridges and open courts. Blend bay spacing, cover and setback gradually with height, exposure and neighborhood. A single core can cross several architectural layers.
+
+Exercise S4–S5 before multiplying interventions. Include the blocked cut fragment, false wall opening, unrelated slab and unsupported cycle cases. Compare edits against a full rebuild. Retain the same camera and seed across eras. In plain gray without the era overlay, another player should be able to identify the original street, the merged volume and the missing bay.
+
+## P1.8 — A vertical maze with a readable return
+
+Expand from the test bay in playable increments. These are exploratory targets for one dense district. They are separate from engine limits and from the size of the full city.
+
+| Measure | Trial range | How to count |
+|---|---|---|
+| Plan extent | 180–250 m per side | Occupied district footprint, excluding background silhouettes |
+| Walkable relief | 60–100 m | Highest minus lowest reachable footing in one connected component |
+| Circulation | 8–12 major elevations | Count places with route choices, excluding stair treads and incidental landings |
+| Skyline / drop | 150–300 m above / 150–400 m below the reference street | Report visible scale separately from walkable relief |
+| Exploration | 5–10 minutes | Time a first visit with choices and detours. Report direct traversal separately. |
+
+Grow first to a connected intermediate loop. Do not fill the whole footprint until the smaller loop works. Check far clipping, fog and depth precision as the views expand. Preserve distant landmarks through openings. Show the drop from the player camera.
+
+### Example route network
+
+The arrows show bidirectional connections. Collapse each link into one edge for this sketch. Give every large elevation change a real route with measured rise, run, landings and clearances.
+
+```mermaid
+flowchart TD
+    Street["Street 0 m"] <--> Works["Workshop +6 m"]
+    Sump["Pumps -12 m"] <--> Street
+    Street <--> Arcade["Arcade +12 m"]
+    Sump <--> Works
+    Works <--> Court["Court +18 m"]
+    Arcade <--> Court
+    Sump <--> Lift["Lift lobby +24 m"]
+    Court <--> Lift
+    Court <--> Roof["Old roof +36 m"]
+    Roof <--> Market["Market +48 m"]
+    Lift <--> Market
+    Arcade <--> Market
+```
+
+In this sketch only the pump-to-lobby edge requires a lift. Remove it and the entire 60 m range must remain reachable on foot. The market-to-arcade return can wrap around a reused core and pass above the original street. At a 0.17 m rise per step, 36 m needs about 212 risers. Budget the actual distance or redistribute the ascent across the block.
+
+- With the lift available, preserve three internally vertex-disjoint routes between the low street and market. Test each family alone. Add at least two links that allow switching families without returning to the start.
+- Include two overpasses with no vertical portal, an interior shortcut, a rooftop street, one optional dead end and a quiet landmark view. Some routes should share buildings while remaining spatially distinct.
+- Keep a complete walking route. Lifts, ladders or one-way shortcuts may add options. Filter by capability and availability before claiming connectivity. Never count a diagnostic jump.
+- Walk both directions without route overlays. Close a key ascent and find a detour. Ask the player to point out the street they crossed earlier from above and return by a different path. Record where they got lost and which landmark helped them recover.
+
+## Review and next phases
+
+For each slice record the commit, build, machine, camera settings, inputs, before/after captures, tests, timings, unresolved defects and a short player observation. Run the existing [workspace checks](../../README.md#test). Compare with the [P1 report](p1-results.md) under matched conditions. Investigate the reported 46 ms stage-change peak separately from ordinary movement. Check affected support subgraphs against the full reference before increasing edit volume.
+
+**P2 entry decision.** Review scale, occlusion in motion, physical traversal, recognizable history and performance together. Keep the reference and the authored second layout. Start procedural variants after the player review has accepted the spatial results. Do not treat a reference fallback as successful generation.
+
+- **P2** — Apply the V4 seed, topology and repeatability tests to V5 constraints. Compare seeds 0–99 for graph structure, height profiles, recurring facades and intervention histories. Keep reduced failures.
+- **P3** — Stream neighboring sectors in both load orders. Check border ownership, access, cross-sector buildings, occlusion and ID continuity.
+- **P4** — Expand reserved interiors on demand. Check floor plans against committed shells and entrances. Track remaining unreachable buildings until the whole city is visitable.
+- **P5** — Populate valid homes and workplaces. Simulate travel over the same access graph and account for closures. Choose simulation detail independently from rendering.

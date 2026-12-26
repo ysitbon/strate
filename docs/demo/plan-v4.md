@@ -2,6 +2,8 @@
 
 **V4 · Playable prototype plan for Rust and Bevy**
 
+**Reference edition.** Keep this layout, its coordinates and tests for P0–P1 regression checks. Follow [V5](plan-v5.md) for all work after the first playable review, including the revised path to P2. V4 camera values are the baseline for comparison.
+
 Trantor is a temporary codename for this demo only. All district names, coordinates, and local rules belong to the example. The reusable engine is STRATE.
 
 Start with P0 and P1. Running `cargo run` should make the first crossing playable in P0. P1 connects the routes in the Three Thresholds block and adds four stages of the foundry. Review P1 visually before starting procedural variants in P2.
