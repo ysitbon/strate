@@ -324,6 +324,28 @@ impl OrientedBox {
         widest
     }
 
+    /// Lowest and highest elevations of the box over a plan position.
+    #[must_use]
+    pub fn span_over(&self, p: Vec2) -> Option<(f32, f32)> {
+        let inverse = self.rotation.inverse();
+        let start = inverse * (Vec3::new(p.x, 0.0, p.y) - self.center);
+        let up = inverse * Vec3::Y;
+        let (mut low, mut high) = (f32::MIN, f32::MAX);
+        for i in 0..3 {
+            if up[i].abs() < 1e-6 {
+                if start[i].abs() > self.half[i] {
+                    return None;
+                }
+                continue;
+            }
+            let t0 = (-self.half[i] - start[i]) / up[i];
+            let t1 = (self.half[i] - start[i]) / up[i];
+            low = low.max(t0.min(t1));
+            high = high.min(t0.max(t1));
+        }
+        (low < high).then_some((low, high))
+    }
+
     /// Whether the segment meets the box after growing it by `inflate` on every side.
     #[must_use]
     pub fn meets_segment(&self, from: Vec3, to: Vec3, inflate: f32) -> bool {
@@ -437,6 +459,16 @@ mod tests {
         assert!(a.bounds().overlaps(&b.bounds(), 0.0));
         assert!(a.separation(&b) > 1.0);
         assert!(a.separation(&cube(Vec3::ZERO)) < 0.0);
+    }
+
+    #[test]
+    fn a_leaning_box_is_measured_over_each_point() {
+        let flight = OrientedBox::beam(Vec3::ZERO, Vec3::new(4.0, 3.0, 0.0), 2.0, 0.4);
+        let (low, high) = flight.span_over(Vec2::new(2.0, 0.5)).unwrap();
+        assert!((low + high - 3.0).abs() < 1e-4 && (high - low - 0.5).abs() < 1e-4, "{low} {high}");
+        assert_eq!(flight.span_over(Vec2::new(2.0, 1.5)), None);
+        let (low, high) = cube(Vec3::Y).span_over(Vec2::ZERO).unwrap();
+        assert!((low - 0.5).abs() < 1e-6 && (high - 1.5).abs() < 1e-6);
     }
 
     #[test]
