@@ -28,8 +28,14 @@ const BEHIND: f32 = -0.5;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Path {
     pub nodes: [Vec3; NODES],
-    /// Walking distance between two nodes.
-    pub spacing: f32,
+}
+
+impl Path {
+    /// Largest gap between two paths at the same walking distance.
+    pub fn apart(&self, other: &Self) -> f32 {
+        let pairs = self.nodes.iter().zip(&other.nodes);
+        pairs.map(|(a, b)| a.distance(*b)).fold(0.0, f32::max)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -52,7 +58,8 @@ pub fn look_ahead(
     reach: f32,
 ) -> Preview {
     let mut here = from;
-    let mut trail = vec![(0.0, here.position)];
+    let mut trail = vec![(0.0, here)];
+    let onward = |from: Footing, step: Vec2| walk(map, solids, body, from, step).footing;
     let mut visited = vec![here.surface];
     let mut crossed: Vec<PortalId> = Vec::new();
     let mut direction = heading.normalize_or_zero();
@@ -68,7 +75,7 @@ pub fn look_ahead(
             }
         }
         let stride = STRIDE.min(reach - walked);
-        let next = walk(map, solids, body, here, direction * stride).footing;
+        let next = onward(here, direction * stride);
         let advance = next.position.xz().distance(here.position.xz());
         if next.surface != here.surface {
             crossed.extend(
@@ -80,7 +87,7 @@ pub fn look_ahead(
         }
         here = next;
         walked += advance;
-        trail.push((walked, here.position));
+        trail.push((walked, here));
         if advance >= stride * STALLED {
             continue;
         }
@@ -92,7 +99,8 @@ pub fn look_ahead(
         }
     }
     let thresholds = thresholds(map, from, &visited, &crossed, reach);
-    Preview { path: resample(&trail, reach), thresholds, floors: connected(map, from, visited) }
+    let path = resample(&trail, reach, onward);
+    Preview { path, thresholds, floors: connected(map, from, visited) }
 }
 
 /// Adds the floors within two open portals of the feet.
@@ -155,16 +163,28 @@ fn near_side(map: &WalkMap, portal: &Portal, visited: &[SurfaceId]) -> Vec3 {
     if floor.boundary.contains(at, 0.0) { floor.at(at) } else { middle }
 }
 
-fn resample(trail: &[(f32, Vec3)], reach: f32) -> Path {
+/// Cuts the trail into equal lengths. The points between two looks are walked as well: a
+/// straight line between them would cut the corners that the body goes around.
+fn resample(
+    trail: &[(f32, Footing)],
+    reach: f32,
+    onward: impl Fn(Footing, Vec2) -> Footing,
+) -> Path {
     let spacing = reach / (NODES - 1) as f32;
     let nodes = std::array::from_fn(|i| {
         let wanted = spacing * i as f32;
         let after = trail.partition_point(|(walked, _)| *walked < wanted);
-        let Some(&(end, to)) = trail.get(after) else { return trail[trail.len() - 1].1 };
+        let Some(&(end, to)) = trail.get(after) else {
+            return trail[trail.len() - 1].1.position;
+        };
         let (start, from) = trail[after.saturating_sub(1)];
-        if end - start > 1e-6 { from.lerp(to, (wanted - start) / (end - start)) } else { to }
+        if end - wanted < 1e-4 {
+            return to.position;
+        }
+        let share = (wanted - start) / (end - start);
+        onward(from, (to.position - from.position).xz() * share).position
     });
-    Path { nodes, spacing }
+    Path { nodes }
 }
 
 #[cfg(test)]

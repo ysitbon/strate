@@ -24,7 +24,7 @@ use crate::preview::look_ahead;
 use crate::projection::{Projection as Shown, Section};
 use crate::region::{Lobe, Region, RegionSettings, served};
 use crate::reveal::{Reveal, Shown as Row, Slot};
-use crate::trace::skin;
+use crate::trace::{room, skin};
 use crate::veil::{SLOT_SHIFT, Veil};
 use crate::{
     LogicalWorld, camera, cutaway, display, dissolve, edits, explorer, gates, measure, occlusion,
@@ -698,6 +698,8 @@ fn the_way_ahead_never_leaves_reachable_ground() {
             };
             for node in ahead.path.nodes {
                 assert!(near(node), "{name}, heading {heading}: {node} is not on a floor");
+                let space = room(world.structure.solids(), node);
+                assert!(space > district_demo::BODY.radius - 0.03, "{name}: {node} at {space} m");
             }
         }
     }

@@ -1,7 +1,8 @@
 //! The part of space that has to stay readable: the body, the way ahead, and nearby choices.
 //!
-//! The region lives in world space, on ground the figure can reach. Its geometry follows the
-//! walk; its openness changes over time, so a sudden change of route never pops.
+//! The region lives in world space, on ground the figure can reach. Its geometry is what the
+//! preview predicts, untouched. Only its openness changes over time, so a sudden change of route
+//! never pops and no target is ever pushed through a wall.
 
 use std::time::Instant;
 
@@ -24,10 +25,9 @@ const TRAILS: usize = 3;
 const CHOICES: usize = 4;
 /// Upper bound on the number of lobes, shared with the shader.
 pub const LOBES: usize = 1 + TRAILS * (NODES - 1) + CHOICES;
-/// Two paths this far apart at the same walking distance are different routes.
-const SAME_ROUTE: f32 = 1.2;
-/// Time constant that absorbs small changes of the same route, in seconds.
-const SETTLE: f32 = 0.08;
+/// Two paths this far apart at the same walking distance, beyond what the figure walked, are
+/// different routes.
+const SAME_ROUTE: f32 = 0.6;
 /// A longer move within one frame is a cut, not a walk.
 const CUT: f32 = 2.0;
 /// Share of the reach kept at rest.
@@ -160,17 +160,19 @@ pub struct Region {
 }
 
 impl Region {
-    /// Updates the region from a fresh preview.
+    /// Updates the region from a fresh preview. After a change of the world, `rebuilt`, former
+    /// paths may lead through what now stands there, so they are dropped.
     pub fn follow(
         &mut self,
         feet: Vec3,
         preview: &Preview,
         moving: bool,
+        rebuilt: bool,
         settings: &RegionSettings,
         seconds: f32,
     ) {
         let cut = self.feet.is_none_or(|before| before.distance(feet) > CUT);
-        let moved = self.feet.map_or(Vec3::ZERO, |before| feet - before);
+        let moved = self.feet.map_or(0.0, |before| before.distance(feet));
         self.feet = Some(feet);
         self.cut = cut;
         self.floors.clone_from(&preview.floors);
@@ -184,33 +186,29 @@ impl Region {
             self.stretch.value = if moving { 1.0 } else { 0.0 };
             return;
         }
+        if rebuilt {
+            let ease = self.trails[self.current].ease;
+            self.trails = vec![Trail { path: preview.path, ease }];
+            self.current = 0;
+        }
         self.stretch.advance(moving, &settings.timing, seconds * 0.5);
         self.follow_route(&preview.path, moved, settings, seconds);
         self.follow_choices(&preview.thresholds, settings, seconds);
     }
 
-    fn follow_route(&mut self, path: &Path, moved: Vec3, settings: &RegionSettings, seconds: f32) {
-        let apart = |trail: &Trail| {
-            // Only the trail in use travels with the body. Abandoned ones stay in place.
-            let pairs = trail.path.nodes.iter().zip(&path.nodes);
-            pairs.map(|(a, b)| a.distance(*b)).fold(0.0, f32::max)
-        };
-        if let Some(trail) = self.trails.get_mut(self.current) {
-            for node in &mut trail.path.nodes {
-                *node += moved;
-            }
-        }
-        let same = |i: &usize| self.trails.get(*i).is_some_and(|t| apart(t) < SAME_ROUTE);
-        let matching = Some(self.current).filter(same).or_else(|| {
-            let known = (0..self.trails.len()).filter(same);
-            known.min_by(|a, b| apart(&self.trails[*a]).total_cmp(&apart(&self.trails[*b])))
+    /// Every path is shown exactly as it was predicted. Only its openness changes over time.
+    ///
+    /// A path that goes on follows the prediction. It moves with the walk and stops at the same
+    /// wall. Any other one opens in its own place, while the path it replaces closes where it is.
+    /// Shifting or blending points instead would push them through the walls that stop them.
+    fn follow_route(&mut self, path: &Path, moved: f32, settings: &RegionSettings, seconds: f32) {
+        let goes_on = |trail: &Trail| trail.path.apart(path) < moved + SAME_ROUTE;
+        let known = |i: &usize| self.trails.get(*i).is_some_and(goes_on);
+        let matching = Some(self.current).filter(known).or_else(|| {
+            let apart = |i: &usize| self.trails[*i].path.apart(path);
+            (0..self.trails.len()).filter(known).min_by(|a, b| apart(a).total_cmp(&apart(b)))
         });
         self.current = matching.unwrap_or_else(|| {
-            if let Some(trail) = self.trails.get_mut(self.current) {
-                for node in &mut trail.path.nodes {
-                    *node -= moved;
-                }
-            }
             let fresh = Trail { path: *path, ease: Ease::default() };
             if self.trails.len() < TRAILS {
                 self.trails.push(fresh);
@@ -222,15 +220,9 @@ impl Region {
             self.trails[weakest] = fresh;
             weakest
         });
-        let blend = 1.0 - (-seconds / SETTLE).exp();
+        self.trails[self.current].path = *path;
         for (i, trail) in self.trails.iter_mut().enumerate() {
             trail.ease.advance(i == self.current, &settings.timing, seconds);
-            if i == self.current {
-                trail.path.spacing = path.spacing;
-                for (node, target) in trail.path.nodes.iter_mut().zip(path.nodes) {
-                    *node = node.lerp(target, blend);
-                }
-            }
         }
     }
 
@@ -241,12 +233,16 @@ impl Region {
         seconds: f32,
     ) {
         let wanted = &thresholds[..thresholds.len().min(CHOICES)];
-        for (id, _, ease) in &mut self.choices {
-            ease.advance(wanted.iter().any(|(w, _)| w == id), &settings.timing, seconds);
+        // A threshold just crossed is seen from its other side, which is another target.
+        let same = |a: (PortalId, Vec3), b: (PortalId, Vec3)| a.0 == b.0 && a.1.distance(b.1) < 0.1;
+        for (id, at, ease) in &mut self.choices {
+            let wanted = wanted.iter().any(|w| same(*w, (*id, *at)));
+            ease.advance(wanted, &settings.timing, seconds);
         }
         self.choices.retain(|(_, _, ease)| ease.value > 0.0);
         for &(id, at) in wanted {
-            if self.choices.len() < CHOICES && !self.choices.iter().any(|c| c.0 == id) {
+            let known = self.choices.iter().any(|c| same((c.0, c.1), (id, at)));
+            if self.choices.len() < CHOICES && !known {
                 let mut ease = Ease::default();
                 ease.advance(true, &settings.timing, seconds);
                 self.choices.push((id, at, ease));
@@ -466,7 +462,14 @@ fn update(
     let ahead =
         look_ahead(&world.0.map, solids, &BODY, footing, heading, settings.anticipation.max(0.1));
     let moving = intent.direction != Vec2::ZERO;
-    region.follow(footing.position, &ahead, moving, &settings, time.delta_secs());
+    region.follow(
+        footing.position,
+        &ahead,
+        moving,
+        world.is_changed(),
+        &settings,
+        time.delta_secs(),
+    );
     costs.preview = start.elapsed();
 }
 
@@ -489,7 +492,7 @@ mod tests {
 
     fn straight(feet: Vec3, direction: Vec3) -> Preview {
         let nodes = std::array::from_fn(|i| feet + direction * i as f32);
-        Preview { path: Path { nodes, spacing: 1.0 }, thresholds: Vec::new(), floors: Vec::new() }
+        Preview { path: Path { nodes }, thresholds: Vec::new(), floors: Vec::new() }
     }
 
     /// Walks one second along +X, turns back for `after` seconds, then reports the openness
@@ -501,7 +504,7 @@ mod tests {
         let mut walk = |direction: Vec3, seconds: f32| {
             for _ in 0..(seconds * rate).round() as u32 {
                 feet += direction * 4.3 / rate;
-                region.follow(feet, &straight(feet, direction), true, &settings, 1.0 / rate);
+                region.follow(feet, &straight(feet, direction), true, false, &settings, 1.0 / rate);
             }
         };
         walk(Vec3::X, 1.0);
@@ -543,7 +546,14 @@ mod tests {
         let mut region = Region::default();
         for i in 0..40 {
             let direction = if i / 4 % 2 == 0 { Vec3::X } else { Vec3::Z };
-            region.follow(Vec3::ZERO, &straight(Vec3::ZERO, direction), true, &settings, 0.016);
+            region.follow(
+                Vec3::ZERO,
+                &straight(Vec3::ZERO, direction),
+                true,
+                false,
+                &settings,
+                0.016,
+            );
         }
         assert_eq!(region.trails.len(), 2);
         assert!(region.lobes().count() <= LOBES);
@@ -556,16 +566,16 @@ mod tests {
         let furthest = |region: &Region| region.lobes().map(|l| l.ends[1].x).fold(0.0, f32::max);
         let ahead = straight(Vec3::ZERO, Vec3::X);
         for _ in 0..60 {
-            region.follow(Vec3::ZERO, &ahead, true, &settings, 0.016);
+            region.follow(Vec3::ZERO, &ahead, true, false, &settings, 0.016);
         }
         let walking = furthest(&region);
         for _ in 0..120 {
-            region.follow(Vec3::ZERO, &ahead, false, &settings, 0.016);
+            region.follow(Vec3::ZERO, &ahead, false, false, &settings, 0.016);
         }
         assert!((furthest(&region) - walking * AT_REST).abs() < 0.01);
         let rest: Vec<Lobe> = region.lobes().collect();
         for _ in 0..30 {
-            region.follow(Vec3::ZERO, &ahead, false, &settings, 0.016);
+            region.follow(Vec3::ZERO, &ahead, false, false, &settings, 0.016);
         }
         assert_eq!(region.lobes().collect::<Vec<_>>(), rest, "nothing oscillates at rest");
     }
@@ -574,9 +584,9 @@ mod tests {
     fn a_cut_shows_the_new_place_at_once() {
         let settings = RegionSettings::default();
         let mut region = Region::default();
-        region.follow(Vec3::ZERO, &straight(Vec3::ZERO, Vec3::X), true, &settings, 0.016);
+        region.follow(Vec3::ZERO, &straight(Vec3::ZERO, Vec3::X), true, false, &settings, 0.016);
         let far = Vec3::new(40.0, 6.0, 0.0);
-        region.follow(far, &straight(far, Vec3::Z), true, &settings, 0.016);
+        region.follow(far, &straight(far, Vec3::Z), true, false, &settings, 0.016);
         assert!(region.lobes().all(|l| l.weight == 1.0 && l.ends[0].distance(far) < 8.0));
     }
 
