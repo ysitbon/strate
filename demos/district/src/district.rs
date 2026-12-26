@@ -9,9 +9,10 @@ use strate_core::walk::Body;
 
 use crate::foundry::Works;
 use crate::layout::{Layout, Place};
+use crate::program::Program;
 use crate::site::Site;
 use crate::ways::Ways;
-use crate::{docks, foundry, massing, spaces, three_thresholds};
+use crate::{docks, foundry, massing, scale, spaces, three_thresholds};
 
 /// The explorer: 1.80 m tall with a 0.35 m movement radius.
 pub const BODY: Body = Body { radius: 0.35, height: 1.8, step: 0.35 };
@@ -82,6 +83,8 @@ pub struct District {
     pub structure: Structure,
     /// Rooms and covered places. Everything else is open ground.
     pub spaces: Spaces,
+    /// What its buildings claim. Empty for a layout older than these contracts.
+    pub program: Program,
     layout: Layout,
     history: Option<History>,
 }
@@ -105,6 +108,10 @@ impl District {
     pub fn of(layout: Layout) -> Self {
         match layout {
             Layout::Reference => Self::reference(),
+            Layout::Scale => {
+                let (map, structure, spaces, program) = scale::build();
+                Self { map, structure, spaces, program, layout, history: None }
+            }
         }
     }
 
@@ -128,7 +135,9 @@ impl District {
         let origins = Origins { plan: ways.plan, structure: structure.clone() };
         let spaces = spaces::of(&map);
         let history = Some(History { stage: Stage::Origins, origins });
-        let mut district = Self { map, structure, spaces, layout: Layout::Reference, history };
+        let program = Program::default();
+        let mut district =
+            Self { map, structure, spaces, program, layout: Layout::Reference, history };
         district.set_stage(Stage::PRESENT);
         district
     }
@@ -188,6 +197,7 @@ impl District {
     pub fn places(&self) -> &'static [Place] {
         match self.layout {
             Layout::Reference => &Landmark::PLACES,
+            Layout::Scale => &scale::PLACES,
         }
     }
 
@@ -211,6 +221,7 @@ impl District {
     pub fn closable(&self) -> (&'static str, &'static str) {
         match self.layout {
             Layout::Reference => (UPPER_ASCENT, "upper stairs"),
+            Layout::Scale => scale::CLOSABLE,
         }
     }
 }

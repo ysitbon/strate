@@ -34,6 +34,9 @@ impl Lens {
     pub const P1: Self = Self { distance: 30.7, pitch: 40.0, field_of_view: 28.0 };
     /// Looks further down, so that foreground buildings cover less ground.
     pub const RAISED: Self = Self { distance: 33.0, pitch: 48.0, field_of_view: 28.0 };
+    /// The direction of P1 from further away. More of the city, a smaller figure.
+    pub const DISTANT: Self = Self { distance: 40.0, ..Self::P1 };
+    pub const REMOTE: Self = Self { distance: 50.0, ..Self::P1 };
 }
 
 impl Default for Lens {
@@ -46,6 +49,8 @@ impl Default for Lens {
 pub enum Framing {
     P1,
     Raised,
+    Distant,
+    Remote,
     /// Set from the tuning panel.
     Custom(Lens),
 }
@@ -55,6 +60,8 @@ impl Framing {
         match self {
             Self::P1 => Lens::P1,
             Self::Raised => Lens::RAISED,
+            Self::Distant => Lens::DISTANT,
+            Self::Remote => Lens::REMOTE,
             Self::Custom(lens) => lens,
         }
     }
@@ -63,6 +70,8 @@ impl Framing {
         match self {
             Self::P1 => "P1",
             Self::Raised => "raised",
+            Self::Distant => "40 m",
+            Self::Remote => "50 m",
             Self::Custom(_) => "custom",
         }
     }

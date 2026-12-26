@@ -1,0 +1,163 @@
+//! Views and walks of the section at human scale.
+
+use std::f32::consts::FRAC_1_SQRT_2;
+
+use bevy::prelude::*;
+use district_demo::SCALE_OWNERS;
+
+use super::scene::Action::{Follow, Place, Wait, Walk};
+use super::scene::{Clip, Cut, Scene, Shot, View, shot, walk};
+use crate::camera::{Framing, Orbit};
+
+pub const SCENE: Scene = Scene {
+    overview: OVERVIEW,
+    framings: &[Framing::Distant, Framing::Remote, Framing::P1],
+    // Through both stairs of the residence and the bay of the works behind its stair.
+    cut: Cut { owners: &SCALE_OWNERS, z: -17.0 },
+    shots: SHOTS,
+    clips: CLIPS,
+    walk: &WALK,
+};
+
+const OVERVIEW: Orbit =
+    Orbit { focus: Vec3::new(-8.0, 8.0, -10.0), yaw: 38.0, pitch: 34.0, distance: 170.0 };
+/// From above the canal, along both streets.
+const STREETS: Orbit =
+    Orbit { focus: Vec3::new(0.0, 9.0, 0.0), yaw: 62.0, pitch: 28.0, distance: 100.0 };
+/// Straight at the residence, once the cutaway is on.
+const SECTION: Orbit =
+    Orbit { focus: Vec3::new(-6.0, 11.0, -17.0), yaw: 8.0, pitch: 12.0, distance: 95.0 };
+
+const NORTH: Vec2 = Vec2::NEG_Y;
+const SOUTH: Vec2 = Vec2::Y;
+const EAST: Vec2 = Vec2::X;
+const WEST: Vec2 = Vec2::NEG_X;
+/// Straight up the screen.
+const AWAY: Vec2 = Vec2::NEG_ONE;
+const UP: Vec2 = Vec2::new(-FRAC_1_SQRT_2, -FRAC_1_SQRT_2);
+
+const SHOTS: &[Shot] = &[
+    shot("overview", &[], View::Orbit(OVERVIEW)),
+    shot("streets", &[], View::Orbit(STREETS)),
+    shot("lower-street", &[], walk("low/street", 9.0, 3.2, WEST)),
+    shot("canal-end", &[], walk("low/east", 38.0, 3.5, WEST)),
+    shot("kiosk-and-entrance", &[], walk("low/street", 12.6, 2.0, WEST)),
+    shot("entrance", &[], walk("low/street", 4.5, 2.4, NORTH)),
+    shot("hall", &[], walk("residence/hall", 4.6, -8.0, NORTH)),
+    shot("hall-looking-back", &[], walk("residence/hall", 4.6, -10.5, SOUTH)),
+    shot("stairs", &[], walk("residence/first/1", 2.2, -17.6, NORTH)),
+    shot("half-landing", &[], walk("residence/first/1/half", 3.5, -22.4, NORTH)),
+    shot("room", &[], walk("residence/flat/living", -2.6, -4.2, SOUTH)),
+    shot("wash-house", &[], walk("residence/wash-house", -4.0, -21.6, NORTH)),
+    shot("under-the-viaduct", &[], walk("low/under", -18.0, 3.5, WEST)),
+    shot("passage", &[], walk("low/passage", -16.8, -12.0, NORTH)),
+    shot("courtyard", &[], walk("court/floor", -3.5, -34.0, NORTH)),
+    shot("works-door", &[], walk("works/floor", -25.6, 3.0, WEST)),
+    shot("works-hall", &[], walk("works/floor", -30.0, 5.0, WEST)),
+    shot("works-catwalk", &[], walk("works/catwalk", -30.0, 1.4, EAST)),
+    shot("upper-street", &[], walk("high/forecourt", -17.0, -18.0, SOUTH)),
+    shot("upper-street-north", &[], walk("high/north", -16.4, -34.0, EAST)),
+    shot("covered-passage", &[], walk("high/passage", -18.0, -8.0, SOUTH)),
+    shot("roof-street", &[], walk("high/south", -4.0, 9.9, EAST)),
+    shot("belvedere", &[], walk("high/belvedere", 13.6, 9.2, AWAY)),
+    shot("yard", &[], walk("low/yard", 9.6, 10.4, SOUTH)),
+    // The same places, from further and then from closer.
+    shot("far-lower-street", &[KeyCode::KeyC], walk("low/street", 9.0, 3.2, WEST)),
+    shot("far-entrance", &[], walk("low/street", 4.5, 2.4, NORTH)),
+    shot("far-works-hall", &[], walk("works/floor", -30.0, 5.0, WEST)),
+    shot("far-stairs", &[], walk("residence/first/1", 2.2, -17.6, NORTH)),
+    shot("far-courtyard", &[], walk("court/floor", -3.5, -34.0, NORTH)),
+    shot("far-upper-street", &[], walk("high/forecourt", -17.0, -18.0, SOUTH)),
+    shot("far-belvedere", &[], walk("high/belvedere", 13.6, 9.2, AWAY)),
+    shot("near-lower-street", &[KeyCode::KeyC], walk("low/street", 9.0, 3.2, WEST)),
+    shot("near-entrance", &[], walk("low/street", 4.5, 2.4, NORTH)),
+    shot("near-works-hall", &[], walk("works/floor", -30.0, 5.0, WEST)),
+    shot("near-stairs", &[], walk("residence/first/1", 2.2, -17.6, NORTH)),
+    shot("near-courtyard", &[], walk("court/floor", -3.5, -34.0, NORTH)),
+    shot("near-upper-street", &[], walk("high/forecourt", -17.0, -18.0, SOUTH)),
+    shot("near-belvedere", &[], walk("high/belvedere", 13.6, 9.2, AWAY)),
+    shot("section", &[KeyCode::KeyC, KeyCode::F7, KeyCode::F8], View::Orbit(SECTION)),
+];
+
+const CLIPS: &[Clip] = &[
+    Clip {
+        name: "entering-the-building",
+        actions: &[
+            Place("low/street", 11.0, 3.0),
+            Follow(&["low/street", "residence/porch", "residence/hall"]),
+            Wait(0.5),
+        ],
+    },
+    Clip {
+        name: "climbing-the-stairs",
+        actions: &[
+            Place("residence/first/0", 2.2, -17.6),
+            Follow(&[
+                "residence/first/0",
+                "residence/first/0/half",
+                "residence/first/1",
+                "residence/first/1/half",
+                "residence/first/2",
+            ]),
+            Wait(0.4),
+        ],
+    },
+    Clip {
+        name: "crossing-the-interior",
+        actions: &[
+            Place("residence/first/3", 2.2, -17.6),
+            Follow(&["residence/first/3", "residence/wash-house", "residence/second/3"]),
+            Wait(0.4),
+        ],
+    },
+    Clip {
+        name: "reaching-the-upper-street",
+        actions: &[
+            Place("residence/second/4", -10.0, -17.6),
+            Follow(&["residence/second/4", "residence/second/5", "high/forecourt", "high/passage"]),
+            Wait(0.4),
+        ],
+    },
+    Clip {
+        name: "along-the-upper-street",
+        actions: &[
+            Place("high/passage", -18.0, -8.0),
+            Follow(&["high/passage", "high/crossing", "high/south", "high/belvedere"]),
+            Wait(0.6),
+        ],
+    },
+    Clip {
+        name: "through-the-works",
+        actions: &[
+            Place("low/under", -18.0, 3.5),
+            Follow(&["low/under", "works/floor", "works/aisle", "works/stairs/0/half"]),
+            Wait(0.4),
+        ],
+    },
+    Clip {
+        name: "hesitating-in-the-hall",
+        actions: &[
+            Place("residence/hall", 4.6, -10.0),
+            Wait(0.6),
+            Walk(NORTH, 1.1),
+            Walk(SOUTH, 0.3),
+            Walk(NORTH, 0.3),
+            Walk(SOUTH, 0.9),
+            Walk(UP, 0.5),
+            Wait(1.0),
+        ],
+    },
+];
+
+/// From the lower street to the upper one, through the building.
+const WALK: [&str; 9] = [
+    "low/narrow",
+    "low/street",
+    "residence/hall",
+    "residence/first/1",
+    "residence/first/3",
+    "residence/second/3",
+    "residence/second/5",
+    "high/passage",
+    "high/belvedere",
+];

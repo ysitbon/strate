@@ -31,6 +31,8 @@ pub fn vary(key: &str) -> f32 {
 pub struct Site {
     pub parts: Vec<Part>,
     voids: Vec<Bounds>,
+    /// The same without any margin, for walls and slabs that touch a walkway.
+    clear: Vec<Bounds>,
     group: String,
     era: u8,
 }
@@ -40,7 +42,18 @@ pub type Span = [f32; 2];
 impl Site {
     /// Reserves the space above every walkway.
     pub fn reserving(ways: &Ways) -> Self {
-        Self { voids: ways.plan.surfaces.iter().flat_map(voids).collect(), ..Self::default() }
+        let surfaces = &ways.plan.surfaces;
+        let clear = surfaces.iter().zip(&ways.ways).flat_map(|(surface, way)| {
+            slices(surface, 0.4).into_iter().map(|(min, max, low, high)| Bounds {
+                min: Vec3::new(min.x, low - way.thickness, min.y),
+                max: Vec3::new(max.x, high + way.clear, max.y),
+            })
+        });
+        Self {
+            voids: surfaces.iter().flat_map(voids).collect(),
+            clear: clear.collect(),
+            ..Self::default()
+        }
     }
 
     /// Following parts belong to `group` and were built in `era`.
@@ -96,6 +109,37 @@ impl Site {
         let whole = pieces.len() == 1;
         for (i, piece) in pieces.into_iter().enumerate() {
             let name = if whole { name.to_owned() } else { format!("{name}/{i}") };
+            self.shape(&name, role, piece);
+        }
+        self
+    }
+
+    /// Keeps a volume free of everything carved from now on.
+    pub fn keep_open(&mut self, x: Span, z: Span, y: Span) -> &mut Self {
+        self.clear.push(bounds(x, z, y));
+        self
+    }
+
+    /// A wall or a slab with an exact opening wherever a walkway passes. What remains of a wall
+    /// over a door is a lintel.
+    pub fn carve(&mut self, name: &str, role: Role, x: Span, z: Span, y: Span) -> &mut Self {
+        let own = bounds(x, z, y);
+        let mut pieces = vec![OrientedBox::from_bounds(own)];
+        for void in self.clear.iter().filter(|void| own.overlaps(void, 1e-3)) {
+            pieces = pieces
+                .into_iter()
+                .flat_map(|piece| match piece.subtract(void) {
+                    Some(rest) => rest.into_iter().map(|(_, shape)| shape).collect(),
+                    None => vec![piece],
+                })
+                .collect();
+        }
+        pieces.retain(|p| p.half.min_element() > 0.02);
+        let whole = pieces.len() == 1;
+        for (i, piece) in pieces.into_iter().enumerate() {
+            let name = if whole { name.to_owned() } else { format!("{name}/{i}") };
+            let raised = piece.bounds().min.y > y[0] + 0.05;
+            let role = if raised && role == Role::Wall { Role::Beam } else { role };
             self.shape(&name, role, piece);
         }
         self
@@ -252,12 +296,25 @@ fn extent(surface: &Surface, axis: Vec2) -> (f32, f32) {
 }
 
 /// Boxes that masses must leave free, from the underside of the plate to the headroom.
-/// Slopes and diagonals use short slices so that the carving follows them.
 fn voids(surface: &Surface) -> Vec<Bounds> {
+    let slices = slices(surface, 2.0).into_iter();
+    let widen = |(min, max, low, high): Slice| Bounds {
+        min: Vec3::new(min.x - SIDE_MARGIN, low - 0.5, min.y - SIDE_MARGIN),
+        max: Vec3::new(max.x + SIDE_MARGIN, high + HEADROOM, max.y + SIDE_MARGIN),
+    };
+    slices.map(widen).collect()
+}
+
+/// Plan bounds and elevations of a piece of a surface.
+type Slice = (Vec2, Vec2, f32, f32);
+
+/// Cuts slopes and diagonals into short pieces, so that what is carved around them follows
+/// them. Any other surface stays whole.
+fn slices(surface: &Surface, longest: f32) -> Vec<Slice> {
     let axis = main_axis(surface);
     let (start, end) = extent(surface, axis);
     let whole = surface.is_flat() && (is_aligned(surface) || surface.boundary.points().len() > 4);
-    let count = if whole { 1.0 } else { ((end - start) / 2.0).ceil() };
+    let count = if whole { 1.0 } else { ((end - start) / longest).ceil() };
     (0..count as u32)
         .filter_map(|i| {
             let at = |i: u32| start + (end - start) * i as f32 / count;
@@ -266,10 +323,7 @@ fn voids(surface: &Surface) -> Vec<Bounds> {
             let (min, max) = slice.bounds();
             let heights = slice.points().iter().map(|&p| surface.height_at(p));
             let (low, high) = heights.fold((f32::MAX, f32::MIN), |(a, b), v| (a.min(v), b.max(v)));
-            Some(Bounds {
-                min: Vec3::new(min.x - SIDE_MARGIN, low - 0.5, min.y - SIDE_MARGIN),
-                max: Vec3::new(max.x + SIDE_MARGIN, high + HEADROOM, max.y + SIDE_MARGIN),
-            })
+            Some((min, max, low, high))
         })
         .collect()
 }
