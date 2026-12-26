@@ -6,7 +6,7 @@ use crate::explorer::Explorer;
 use district_demo::{BODY, CLEARANCE, District, Layout, PRIVATE, PUBLIC, STAIRS};
 use glam::{Vec2, Vec3, Vec3Swizzles};
 use strate_core::contract::{
-    Purpose, StairRule, clear_opening, drifts, entrance_fault, flights, headroom, misfits,
+    Drift, Purpose, StairRule, clear_opening, drifts, entrance_fault, flights, headroom, misfits,
     overhangs, shaft_blockers, stair_faults, window_fault,
 };
 use strate_core::convex::ConvexSolid;
@@ -256,6 +256,27 @@ fn both_streets_stay_joined_when_the_upper_door_is_closed() {
     println!("{through:.0} m through the residence, {around:.0} m through the works");
     let all = reachable(&district.map, low, |_| true);
     assert_eq!(all.len(), district.map.surfaces().len());
+}
+
+/// A closed door is part of what a rebuild has to bring back.
+#[test]
+fn a_door_stays_closed_through_a_rebuild() {
+    let mut before = district();
+    let gate = PassageId::from_name(before.closable().0);
+    before.map.set_access(gate, Access::Closed, &[], BODY.radius).unwrap();
+    let mut after = district();
+    let forgotten = drifts(&before.map, &after.map, 0.0);
+    assert_eq!(forgotten, [Drift::Access(gate, Some(Access::Open))]);
+    after.map.adopt_access(&before.map);
+    let found = drifts(&before.map, &after.map, 0.0);
+    let found: Vec<_> = found.iter().map(|d| d.describe(&before.map, &after.map)).collect();
+    assert!(found.is_empty(), "{found:?}");
+
+    let mut explorer = Explorer::on(&after, "residence/exit");
+    for _ in 0..40 {
+        explorer.push(Vec2::new(-0.2, 0.0));
+    }
+    assert_eq!(explorer.surface(), "residence/exit");
 }
 
 #[test]

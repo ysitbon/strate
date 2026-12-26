@@ -318,7 +318,12 @@ pub struct WalkMap {
 }
 
 impl WalkMap {
-    fn assemble(surfaces: Vec<Surface>, portals: Vec<Portal>, passages: Vec<Passage>) -> Self {
+    /// Every list is sorted by identity.
+    pub(crate) fn assemble(
+        surfaces: Vec<Surface>,
+        portals: Vec<Portal>,
+        passages: Vec<Passage>,
+    ) -> Self {
         let mut map = Self {
             around: vec![Vec::new(); surfaces.len()],
             barriers: vec![Vec::new(); surfaces.len()],
