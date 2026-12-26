@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use crate::occlusion::Masking;
 
 const USAGE: &str = "usage: strate-sandbox [--occlusion off|legacy|dissolve|hybrid] [--size WIDTHxHEIGHT] \
-                     [--capture DIR | --record DIR | --bench | --bench-walk]";
+                     [--capture DIR | --record DIR | --still DIR | --bench | --bench-walk]";
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum Run {
@@ -15,6 +15,8 @@ pub enum Run {
     Capture(PathBuf),
     /// Saves short scripted sequences as numbered images, then exits.
     Record(PathBuf),
+    /// Stands still in many places, compares consecutive images, then exits.
+    Still(PathBuf),
     /// Runs the measured scenarios, prints the results, then exits.
     Bench {
         /// Only stands still and walks.
@@ -54,6 +56,7 @@ impl Options {
                 "--bench" => Run::Bench { short: false },
                 "--bench-walk" => Run::Bench { short: true },
                 "--record" => Run::Record(args.next().ok_or("--record needs a directory")?.into()),
+                "--still" => Run::Still(args.next().ok_or("--still needs a directory")?.into()),
                 "--capture" => {
                     Run::Capture(args.next().ok_or("--capture needs a directory")?.into())
                 }

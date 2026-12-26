@@ -15,7 +15,7 @@ use crate::schedule::Phase;
 use crate::veil::Candidates;
 
 #[derive(Component)]
-struct Readout;
+pub struct Readout;
 
 pub fn plugin(app: &mut App) {
     app.add_systems(Startup, spawn).add_systems(Update, refresh.after(Phase::Occlude));

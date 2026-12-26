@@ -98,6 +98,14 @@ const fn shot(name: &'static str, keys: &'static [KeyCode], view: View) -> Shot 
     Shot { name, keys, view }
 }
 
+/// Name, floor, position, and heading of the player views taken without any key.
+pub fn places() -> impl Iterator<Item = (&'static str, &'static str, Vec2, Vec2)> {
+    SHOTS.iter().take_while(|shot| shot.keys.is_empty()).filter_map(|shot| match shot.view {
+        View::Walk { surface, at, heading } => Some((shot.name, surface, at, heading)),
+        View::Orbit(_) => None,
+    })
+}
+
 #[derive(Resource)]
 struct Script {
     directory: PathBuf,

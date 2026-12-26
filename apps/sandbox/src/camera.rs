@@ -139,6 +139,10 @@ pub fn player_view(feet: Vec3, lens: Lens) -> Transform {
         .looking_at(target, Vec3::Y)
 }
 
+pub fn ambient_occlusion() -> ScreenSpaceAmbientOcclusion {
+    ScreenSpaceAmbientOcclusion { radius: 1.6, ..default() }
+}
+
 fn spawn(mut commands: Commands) {
     commands.spawn((
         Camera3d::default(),
@@ -151,7 +155,7 @@ fn spawn(mut commands: Commands) {
         Tonemapping::AcesFitted,
         Msaa::Off,
         Smaa { preset: SmaaPreset::High },
-        ScreenSpaceAmbientOcclusion { radius: 1.6, ..default() },
+        ambient_occlusion(),
         DistanceFog {
             color: HAZE,
             falloff: FogFalloff::Linear { start: 40.0, end: 160.0 },

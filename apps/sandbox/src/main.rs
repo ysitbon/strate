@@ -29,6 +29,7 @@ mod region;
 mod reveal;
 mod route;
 mod schedule;
+mod still;
 mod tuning;
 mod veil;
 mod verdict;
@@ -57,7 +58,9 @@ fn main() -> AppExit {
     };
     let present_mode = match options.run {
         Run::Play => PresentMode::AutoVsync,
-        Run::Capture(_) | Run::Record(_) | Run::Bench { .. } => PresentMode::AutoNoVsync,
+        Run::Capture(_) | Run::Record(_) | Run::Still(_) | Run::Bench { .. } => {
+            PresentMode::AutoNoVsync
+        }
     };
     let resolution = match options.size {
         Some([width, height]) => {
@@ -97,6 +100,9 @@ fn main() -> AppExit {
         }
         Run::Record(directory) => {
             app.add_plugins(record::plugin(directory));
+        }
+        Run::Still(directory) => {
+            app.add_plugins(still::plugin(directory));
         }
         Run::Bench { short } => {
             app.add_plugins(bench::plugin(launched, district_ready, short));
