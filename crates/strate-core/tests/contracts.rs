@@ -13,6 +13,8 @@ use strate_core::space::{SpacePlan, Spaces};
 use strate_core::structure::{Era, Part, Role, Structure};
 use strate_core::surface::{Access, PlanError, Surface, WalkMap, WalkPlan};
 
+/// Areas here stay below 200 m², so a few dozen cuts round to much less than this.
+const ROUNDING: f32 = 1e-3;
 const STEP: f32 = 0.35;
 const HEADROOM: f32 = 2.6;
 const RULE: StairRule = StairRule {
@@ -152,9 +154,8 @@ fn the_area_of_a_storey_adds_up() {
     let storey = (0.0, 3.4);
     let found = account(&envelope(), storey, 1.2, &structure, &map, &rooms);
     assert!((found.gross - 135.2).abs() < 0.1, "{found:?}");
-    let sum = found.structure + found.walkable + found.reserved + found.shafts + found.voids;
-    assert!((sum + found.unassigned - found.gross).abs() < 0.01);
-    assert!((found.reserved - 33.6).abs() < 0.5, "{found:?}");
+    assert!((found.divided() - found.gross).abs() < ROUNDING);
+    assert!((found.reserved - 33.6).abs() < ROUNDING, "{found:?}");
     assert!(found.walkable > 43.2 && found.unassigned > 20.0, "{found:?}");
 }
 

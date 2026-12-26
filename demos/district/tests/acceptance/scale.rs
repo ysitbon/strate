@@ -3,11 +3,11 @@
 use std::collections::BTreeSet;
 
 use crate::explorer::Explorer;
-use district_demo::{BODY, CLEARANCE, District, Layout, PRIVATE, PUBLIC, STAIRS};
+use district_demo::{BODY, CLEARANCE, CUT, District, Layout, PRIVATE, PUBLIC, STAIRS, Storey};
 use glam::{Vec2, Vec3, Vec3Swizzles};
 use strate_core::contract::{
-    Drift, Purpose, StairRule, clear_opening, drifts, entrance_fault, flights, headroom, misfits,
-    overhangs, shaft_blockers, stair_faults, window_fault,
+    Drift, Purpose, Reserve, StairRule, clear_opening, drifts, entrance_fault, flights, headroom,
+    measure, misfits, overhangs, shaft_blockers, stair_faults, window_fault,
 };
 use strate_core::convex::ConvexSolid;
 use strate_core::geometry::{Bounds, OrientedBox};
@@ -87,6 +87,51 @@ fn a_slab_added_to_a_stairwell_is_reported() {
     }
 }
 
+/// The areas of a storey divide its gross area. A rounding step of an `f32` is 1.2e-7 of its
+/// value, and every storey takes some tens of cuts.
+#[test]
+fn the_areas_of_every_storey_add_up() {
+    let district = district();
+    for envelope in &district.program.envelopes {
+        for Storey { floor, account } in district.storeys(envelope) {
+            let (gross, divided) = (account.gross, account.divided());
+            let rounding = gross * f32::EPSILON * 64.0;
+            assert!(
+                (gross - divided).abs() <= rounding,
+                "{} at {floor}: {account:?}",
+                envelope.name
+            );
+        }
+    }
+}
+
+/// No storey is forgotten or counted twice, and nothing in a reserved room ends below the
+/// cut. Both ways to measure a room then have to give the same area.
+#[test]
+fn every_reserved_room_is_accounted_for_once() {
+    let district = district();
+    let mut seen = 0;
+    for envelope in &district.program.envelopes {
+        let storeys = district.storeys(envelope);
+        let own = |r: &&Reserve| {
+            r.purpose == Purpose::Interior && r.owner.as_deref() == Some(envelope.name.as_str())
+        };
+        let rooms: Vec<_> = district.program.reserves.iter().filter(own).collect();
+        for room in &rooms {
+            let levels = storeys.iter().map(|s| s.floor + CUT);
+            let cuts = levels.filter(|y| room.base <= *y && *y < room.top()).count();
+            assert_eq!(cuts, 1, "{} is cut by {cuts} storeys", room.name);
+        }
+        let usable: f32 = rooms.iter().map(|r| measure(&district.structure, r).usable).sum();
+        let reserved: f32 = storeys.iter().map(|s| s.account.reserved).sum();
+        let rounding = usable * f32::EPSILON * 64.0;
+        assert!((usable - reserved).abs() <= rounding, "{}: {usable}, {reserved}", envelope.name);
+        seen += rooms.len();
+    }
+    let interiors = district.program.reserves.iter().filter(|r| r.purpose == Purpose::Interior);
+    assert_eq!(seen, interiors.count(), "every room has a building");
+}
+
 #[test]
 fn nothing_leaves_its_envelope_further_than_a_balcony() {
     let district = district();
@@ -116,7 +161,8 @@ fn entrances_are_reachable_and_wide_enough() {
         let required = if small { PRIVATE } else { PUBLIC };
         let found = clear_opening(structure, portal, required.height, BODY.step);
         let names = [portal.a, portal.b].map(|id| &map.surface(id).unwrap().name);
-        assert!(found.width >= required.width - 0.02, "{names:?}: {found:?}");
+        // Less than a millimeter is rounding.
+        assert!(found.width >= required.width - 1e-3, "{names:?}: {found:?}");
     }
 }
 

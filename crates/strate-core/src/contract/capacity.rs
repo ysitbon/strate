@@ -21,8 +21,9 @@ const STEP: f32 = 0.1;
 /// What a reserved volume offers once everything standing in it is counted.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Capacity {
+    /// Footprint of the volume, whatever stands in it.
     pub gross: f32,
-    /// Area left between walls and columns.
+    /// Area left between walls, columns, and anything else that rises from the floor.
     pub usable: f32,
     /// Lowest free height over the usable area, down to beams and ducts.
     pub clear_height: f32,

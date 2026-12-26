@@ -3,57 +3,19 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 
-use district_demo::{BODY, District, PUBLIC, STAIRS};
+use district_demo::{BODY, CUT, District, PUBLIC, STAIRS, Storey, stands_in};
 use strate_core::contract::{
-    Account, Envelope, Purpose, account, clear_opening, flights, headroom, measure,
+    Account, Capacity, Envelope, Purpose, clear_opening, flights, headroom, measure,
 };
 use strate_core::routes::{reachable, shortest_route};
 use strate_core::structure::Role;
 use strate_core::surface::Surface;
 
-use crate::drawing::CUT;
-
-/// Finished floors of a building: its reserved rooms, and every flat room one can enter.
-fn floors(district: &District, envelope: &Envelope) -> Vec<f32> {
-    let kept = district.program.reserves.iter().filter(|r| {
-        r.purpose == Purpose::Interior && r.owner.as_deref() == Some(envelope.name.as_str())
-    });
-    // Landings and catwalks are no storeys.
-    let least = 0.03 * envelope.tiers[0].outline.area();
-    let rooms = district.map.surfaces().iter().filter(|s| {
-        let landing = s.name.ends_with("/half");
-        s.is_flat() && !landing && s.boundary.area() > least && inside(envelope, s)
-    });
-    let mut out: Vec<f32> =
-        kept.map(|r| r.base).chain(rooms.map(|s| s.elevation_range().0)).collect();
-    out.sort_by(f32::total_cmp);
-    out.dedup_by(|a, b| (*a - *b).abs() < 0.5);
-    out
-}
-
-fn inside(envelope: &Envelope, surface: &Surface) -> bool {
-    let level = surface.center().y + 0.5;
-    let shared = |outline| surface.boundary.intersection(outline).map_or(0.0, |s| s.area());
-    envelope.plan_at(level).map(shared).sum::<f32>() > 0.5 * surface.boundary.area().min(40.0)
-}
-
-fn sum(parts: &[Account]) -> Account {
-    parts.iter().fold(Account::default(), |a, b| Account {
-        gross: a.gross + b.gross,
-        structure: a.structure + b.structure,
-        walkable: a.walkable + b.walkable,
-        reserved: a.reserved + b.reserved,
-        shafts: a.shafts + b.shafts,
-        voids: a.voids + b.voids,
-        unassigned: a.unassigned + b.unassigned,
-    })
-}
-
 fn row(out: &mut String, label: &str, a: &Account) {
     let _ = writeln!(
         out,
         "| {label} | {:.0} | {:.0} | {:.0} | {:.0} | {:.0} | {:.0} | {:.0} |",
-        a.gross, a.structure, a.walkable, a.reserved, a.shafts, a.voids, a.unassigned
+        a.gross, a.walkable, a.structure, a.reserved, a.shafts, a.voids, a.unassigned
     );
 }
 
@@ -65,7 +27,8 @@ pub fn write(district: &District) -> String {
     // Buildings that can be entered, then those that only keep room.
     let entered = |e: &Envelope| {
         spaces.iter().any(|s| {
-            let floor = |id| map.surface(id).is_some_and(|f| open.contains(&f.id) && inside(e, f));
+            let floor =
+                |id| map.surface(id).is_some_and(|f| open.contains(&f.id) && stands_in(e, f));
             s.height.is_finite() && s.floors.iter().any(|id| floor(*id))
         })
     };
@@ -77,9 +40,14 @@ pub fn write(district: &District) -> String {
         .collect();
     let interiors: Vec<_> =
         program.reserves.iter().filter(|r| r.purpose == Purpose::Interior).collect();
-    let usable: f32 = interiors.iter().map(|r| measure(structure, r).usable).sum();
-    let lowest = interiors.iter().map(|r| measure(structure, r).clear_height);
-    let lowest = lowest.fold(f32::INFINITY, f32::min);
+    let rooms_of = |owner: Option<&str>| -> Vec<Capacity> {
+        let own = interiors.iter().filter(|r| owner.is_none() || r.owner.as_deref() == owner);
+        own.map(|r| measure(structure, r)).collect()
+    };
+    let kept = rooms_of(None);
+    let footprint: f32 = kept.iter().map(|c| c.gross).sum();
+    let usable: f32 = kept.iter().map(|c| c.usable).sum();
+    let lowest = kept.iter().map(|c| c.clear_height).fold(f32::INFINITY, f32::min);
     let stairs = |name: &str| name.contains("/first/") || name.contains("/second/");
     let stairs = |name: &str| stairs(name) || name.contains("/stairs/");
     let rooms: Vec<&str> = spaces
@@ -87,7 +55,7 @@ pub fn write(district: &District) -> String {
         .filter(|s| s.height.is_finite() && s.outline.area() > 8.0 && !stairs(&s.name))
         .filter(|s| {
             let floor =
-                |id| map.surface(id).is_some_and(|f| visitable.iter().any(|e| inside(e, f)));
+                |id| map.surface(id).is_some_and(|f| visitable.iter().any(|e| stands_in(e, f)));
             s.floors.iter().any(|id| floor(*id))
         })
         .map(|s| s.name.as_str())
@@ -112,14 +80,14 @@ pub fn write(district: &District) -> String {
     );
     let _ = writeln!(
         out,
-        "| Reserved interiors | {} | {usable:.0} m² usable, {lowest:.2} m clear at least |",
+        "| Reserved interiors | {} | {footprint:.0} m² of footprint, {usable:.0} m² usable, {lowest:.2} m clear at least |",
         interiors.len()
     );
     let _ = writeln!(out, "| Reserved shafts | {shafts} | |");
     let _ = writeln!(out, "| Protected voids | {voids} | |");
     let _ = writeln!(out, "| Closed volumes, inaccessible | {closed} | of {roles:?} |");
 
-    let head = "| Storey | Gross m² | Structure | Walkable | Reserved | Shafts | Voids | Unassigned |\n|---|---|---|---|---|---|---|---|";
+    let head = "| Storey | Gross m² | Walkable | Structure | Reserved | Shafts | Voids | Unassigned |\n|---|---|---|---|---|---|---|---|";
     let _ = writeln!(
         out,
         "\n## Areas by building\n\n{}",
@@ -127,34 +95,47 @@ pub fn write(district: &District) -> String {
     );
     let mut details = String::new();
     let mut all = Vec::new();
+    let mut compared = String::new();
     for envelope in &program.envelopes {
-        let levels = floors(district, envelope);
-        // A bridge has no storey of its own.
-        if levels.is_empty() || envelope.name == "bridge" {
+        let storeys = district.storeys(envelope);
+        if storeys.is_empty() {
             continue;
         }
-        let top = envelope.tiers.iter().map(|t| t.top).fold(f32::MIN, f32::max);
-        let accounts: Vec<Account> = levels
-            .iter()
-            .enumerate()
-            .map(|(i, floor)| {
-                let next = levels.get(i + 1).copied().unwrap_or(top);
-                account(envelope, (*floor, next), CUT, structure, map, &program.reserves)
-            })
-            .collect();
-        let total = sum(&accounts);
-        let list: Vec<String> = levels.iter().map(|l| format!("{l:.1}")).collect();
+        let total: Account = storeys.iter().map(|s| s.account).sum();
+        let list: Vec<String> = storeys.iter().map(|s| format!("{:.1}", s.floor)).collect();
         row(&mut out, &format!("{}: {}", envelope.name, list.join(", ")), &total);
         all.push(total);
+        let kept = rooms_of(Some(&envelope.name));
+        let footprint: f32 = kept.iter().map(|c| c.gross).sum();
+        let usable: f32 = kept.iter().map(|c| c.usable).sum();
+        let _ = writeln!(
+            compared,
+            "| {} | {} | {footprint:.1} | {:.1} | {usable:.1} | {:.1} |",
+            envelope.name,
+            kept.len(),
+            footprint - usable,
+            total.reserved
+        );
         if visitable.iter().any(|e| e.name == envelope.name) {
             let _ = writeln!(details, "\n### {}\n\n{head}", envelope.name);
-            for (level, a) in levels.iter().zip(&accounts) {
-                row(&mut details, &format!("{level:+.2} m"), a);
+            for Storey { floor, account } in &storeys {
+                row(&mut details, &format!("{floor:+.2} m"), account);
             }
         }
     }
-    row(&mut out, "**Total**", &sum(&all));
+    let all: Account = all.into_iter().sum();
+    row(&mut out, "**Total**", &all);
     out.push_str(&details);
+    let _ = writeln!(
+        out,
+        "\n## Reserved interiors, room by room and in the plan\n\n\
+         | Building | Rooms | Footprint m² | Solids standing in it | Usable | In the plan, {CUT} m up |\n\
+         |---|---|---|---|---|---|\n{compared}\
+         | **Total** | {} | {footprint:.1} | {:.1} | {usable:.1} | {:.1} |",
+        interiors.len(),
+        footprint - usable,
+        all.reserved
+    );
 
     let elevations = map.surfaces().iter().map(Surface::elevation_range);
     let low = elevations.clone().map(|e| e.0).fold(f32::MAX, f32::min);

@@ -21,7 +21,8 @@ const FLOOR_X: Span = [-41.4, -23.4];
 const FLOOR_Z: Span = [-12.0, 18.0];
 /// Stair along the west columns: two flights of 25 risers for each gantry.
 const STAIR: Span = [-41.4, -36.5];
-const FLIGHT: f32 = 2.3;
+/// The last flight arrives between two rails. Their posts leave 2.22 m of this.
+const FLIGHT: f32 = 2.34;
 const LANDING: Span = [0.2, 2.6];
 const RUN: f32 = 6.75;
 const HALF_LANDING: Span = [-8.95, -6.55];

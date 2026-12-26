@@ -1,4 +1,11 @@
 //! Where the area of a storey goes. Every point is counted once.
+//!
+//! An account cuts a whole storey at one level and divides what it finds. A
+//! [`Capacity`](crate::contract::Capacity) looks at one reserved room from its floor up to its
+//! ceiling. The two agree only as long as nothing in a room ends below the cut: a low bench
+//! takes usable area but does not appear in the account.
+
+use std::iter::Sum;
 
 use crate::contract::capacity::{between, section, total};
 use crate::contract::cover::{parts_over, remove};
@@ -7,21 +14,46 @@ use crate::geometry::ConvexPolygon;
 use crate::structure::Structure;
 use crate::surface::WalkMap;
 
-/// Areas of one storey, in square meters. The parts add up to the gross area.
+/// Areas of one storey in square meters. The categories exclude each other, in the order in
+/// which they are listed here after the gross area, and add up to it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Account {
-    /// Area inside the outline of the building.
+    /// Area inside the outline of the building, up to the outer faces of its walls.
     pub gross: f32,
-    /// Walls, columns, and solid masses.
-    pub structure: f32,
-    /// Floors that can be reached on foot today.
+    /// Walkways between this floor and the next, flights and landings included.
     pub walkable: f32,
-    /// Interiors kept for later.
+    /// Walls, columns, and solid masses at the level of the cut.
+    pub structure: f32,
+    /// Interiors kept for later, without the solids in them.
     pub reserved: f32,
+    /// Shafts, without the flights and landings in them.
     pub shafts: f32,
+    /// Volumes that have to stay empty.
     pub voids: f32,
-    /// Neither used nor promised.
+    /// Neither used nor promised, such as the depth between a wall and the room behind it.
     pub unassigned: f32,
+}
+
+impl Account {
+    /// Sum of every category. It equals the gross area up to rounding.
+    #[must_use]
+    pub fn divided(&self) -> f32 {
+        self.walkable + self.structure + self.reserved + self.shafts + self.voids + self.unassigned
+    }
+}
+
+impl Sum for Account {
+    fn sum<I: Iterator<Item = Self>>(accounts: I) -> Self {
+        accounts.fold(Self::default(), |a, b| Self {
+            gross: a.gross + b.gross,
+            walkable: a.walkable + b.walkable,
+            structure: a.structure + b.structure,
+            reserved: a.reserved + b.reserved,
+            shafts: a.shafts + b.shafts,
+            voids: a.voids + b.voids,
+            unassigned: a.unassigned + b.unassigned,
+        })
+    }
 }
 
 /// Divides the area of a storey between two finished floors. A place belongs to what is found

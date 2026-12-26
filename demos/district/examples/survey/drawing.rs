@@ -2,7 +2,7 @@
 
 use std::fmt::Write;
 
-use district_demo::District;
+use district_demo::{CUT, District};
 use glam::{Vec2, Vec3, Vec3Swizzles};
 use strate_core::contract::Purpose;
 use strate_core::geometry::{ConvexPolygon, OrientedBox};
@@ -13,8 +13,6 @@ const SCALE: f32 = 11.0;
 const MARGIN: f32 = 74.0;
 const HEADER: f32 = 58.0;
 const FOOTER: f32 = 46.0;
-/// Height of the cut above a floor, as in an architect's plan.
-pub const CUT: f32 = 1.2;
 
 const INK: &str = "#1f2630";
 const SOLID: &str = "#4b5563";

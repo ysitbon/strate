@@ -2,12 +2,13 @@
 <rect width="100%" height="100%" fill="#ffffff"/>
 <text x="74" y="24" font-size="17" font-weight="600" fill="#1f2630">Upper street, +17.00 m</text>
 <text x="74" y="42" font-size="12" fill="#1f2630">Cut 1.2 m above the floor. North is up. x from -46 to 48 m.</text>
-<polygon points="426.0,625.6 753.8,625.6 753.8,683.9 426.0,683.9" fill="#eef4ea"/>
-<polygon points="846.2,610.2 1086.0,610.2 1086.0,682.8 846.2,682.8" fill="#eef4ea"/>
+<polygon points="429.3,625.6 753.8,625.6 753.8,681.7 429.3,681.7" fill="#eef4ea"/>
+<polygon points="846.2,612.4 1086.0,612.4 1086.0,682.8 846.2,682.8" fill="#eef4ea"/>
 <polygon points="428.2,690.5 756.0,690.5 756.0,743.3 428.2,743.3" fill="#eef4ea"/>
 <polygon points="423.8,58.0 423.8,102.0 340.2,102.0 340.2,58.0" fill="#eef4ea"/>
 <polygon points="760.4,689.4 835.2,689.4 835.2,744.4 760.4,744.4" fill="#eef4ea"/>
 <polygon points="591.0,348.4 644.9,348.4 644.9,426.5 591.0,426.5" fill="#cdbfe6"/>
+<polygon points="430.4,348.4 484.3,348.4 484.3,426.5 430.4,426.5" fill="#cdbfe6"/>
 <polygon points="430.4,461.7 509.6,461.7 509.6,603.6 430.4,603.6" fill="#cfe0f3"/>
 <polygon points="514.0,461.7 589.9,461.7 589.9,603.6 514.0,603.6" fill="#cfe0f3"/>
 <polygon points="594.3,461.7 669.1,461.7 669.1,603.6 594.3,603.6" fill="#cfe0f3"/>

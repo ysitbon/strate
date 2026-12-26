@@ -12,6 +12,7 @@ mod rails;
 mod scale;
 mod site;
 mod spaces;
+mod storeys;
 mod three_thresholds;
 mod ways;
 
@@ -20,4 +21,5 @@ pub use foundry::GROUPS as FOUNDRY_GROUPS;
 pub use layout::{Layout, Place};
 pub use program::{PRIVATE, PUBLIC, Program, STAIRS};
 pub use scale::OWNERS as SCALE_OWNERS;
+pub use storeys::{CUT, Storey, stands_in};
 pub use ways::Steps;
