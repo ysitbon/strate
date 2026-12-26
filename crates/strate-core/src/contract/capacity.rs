@@ -115,7 +115,9 @@ pub fn misfits(
                 out.push(Misfit::Overlap { a: name(), b: other.name.clone(), area: shared });
             }
         }
-        for surface in map.surfaces() {
+        // A void keeps the space over a walkway free, so it may well cover one.
+        let crossed = if reserve.purpose == Purpose::Void { &[] } else { map.surfaces() };
+        for surface in crossed {
             let (low, high) = surface.elevation_range();
             if high + headroom <= reserve.base || low >= reserve.top() {
                 continue;
