@@ -3,7 +3,7 @@
 use bevy::prelude::*;
 
 use crate::LogicalWorld;
-use crate::camera::ViewMode;
+use crate::camera::{Framing, ViewMode};
 use crate::cutaway::Cutaway;
 use crate::display::DisplayMode;
 use crate::dissolve::Paint;
@@ -40,7 +40,7 @@ fn spawn(mut commands: Commands) {
 
 fn refresh(
     world: Res<LogicalWorld>,
-    mode: Res<ViewMode>,
+    (mode, framing): (Res<ViewMode>, Res<Framing>),
     display: Res<DisplayMode>,
     cutaway: Res<Cutaway>,
     occlusion: Res<OcclusionSettings>,
@@ -72,11 +72,13 @@ fn refresh(
     let space = reveal.occupied().and_then(|id| world.0.spaces.get(id));
     let space = space.map_or(String::new(), |s| format!("   in {}", s.name));
     let mut next = format!(
-        "{:+.1} m   {name}{space}\nview: {camera}   occlusion: {hiding}   colors: {:?}\nfoundry: {:?}",
-        explorer.footing.position.y,
-        *display,
-        world.0.stage(),
+        "{:+.1} m   {name}{space}\nview: {camera}   occlusion: {hiding}   colors: {:?}\n",
+        explorer.footing.position.y, *display,
     );
+    match world.0.stage() {
+        Some(stage) => next.push_str(&format!("foundry: {stage:?}")),
+        None => next.push_str(&format!("framing: {}", framing.name())),
+    }
     if *paint != Paint::Nothing {
         next.push_str(&format!("   showing: {:?}", *paint));
     }

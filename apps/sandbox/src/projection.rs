@@ -118,7 +118,7 @@ pub fn reconcile(
         };
         let surface = part.surface.and_then(|id| world.0.map.surface(id));
         let entities: Vec<Entity> = if let Some(surface) = surface {
-            floor_sections(surface, 0.5, SECTION)
+            floor_sections(surface, part.shape.half.y * 2.0, SECTION)
                 .into_iter()
                 .map(|s| spawn(meshes.add(s.mesh), Transform::IDENTITY, s.bounds, s.bounds))
                 .collect()

@@ -5,6 +5,7 @@
 mod district;
 mod docks;
 mod foundry;
+mod layout;
 mod massing;
 mod rails;
 mod site;
@@ -14,4 +15,5 @@ mod ways;
 
 pub use district::{BODY, CLEARANCE, District, GROUND, Landmark, Stage, UPPER_ASCENT};
 pub use foundry::GROUPS as FOUNDRY_GROUPS;
+pub use layout::{Layout, Place};
 pub use ways::step_count;

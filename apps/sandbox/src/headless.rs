@@ -7,11 +7,11 @@ use bevy::mesh::MeshTag;
 use bevy::prelude::*;
 use bevy::render::storage::ShaderBuffer;
 use bevy::time::TimeUpdateStrategy;
-use district_demo::{District, FOUNDRY_GROUPS, Landmark, Stage};
+use district_demo::{District, FOUNDRY_GROUPS, Landmark, Layout, Stage};
 use strate_core::geometry::OrientedBox;
 use strate_core::id::GroupId;
 
-use crate::camera::{Framing, Lens, OVERVIEW, Orbit, Tracking, ViewMode, player_view};
+use crate::camera::{Framing, Lens, Orbit, Tracking, ViewMode, player_view};
 use crate::display::Opacity;
 use crate::dissolve::{DissolveSettings, SectionMaterial, TIGHT};
 use crate::explorer::{Autopilot, Explorer, Intent};
@@ -24,6 +24,7 @@ use crate::preview::look_ahead;
 use crate::projection::{Projection as Shown, Section};
 use crate::region::{Lobe, Region, RegionSettings, served};
 use crate::reveal::{Reveal, Shown as Row, Slot};
+use crate::scenes::Scene;
 use crate::trace::{room, skin};
 use crate::veil::{SLOT_SHIFT, Veil};
 use crate::{
@@ -145,7 +146,7 @@ fn inspection_leaves_the_figure_alone_and_f1_restores_the_framing() {
     hold(&mut app, KeyCode::F2, 1);
     hold(&mut app, KeyCode::Backspace, 1);
     assert_eq!((footing(&mut app), camera_view(&mut app)), (start, view));
-    assert_eq!(*app.world().resource::<Orbit>(), OVERVIEW);
+    assert_eq!(*app.world().resource::<Orbit>(), Scene::of(Layout::Reference).overview);
 }
 
 #[test]
@@ -232,7 +233,7 @@ fn stage_keys_keep_the_view_and_rescue_the_figure() {
     hold(&mut app, KeyCode::Digit9, 1);
     assert_eq!(camera_view(&mut app), view);
     let world = &app.world().resource::<LogicalWorld>().0;
-    assert_eq!(world.stage(), Stage::Demolition);
+    assert_eq!(world.stage(), Some(Stage::Demolition));
     let dock = world.landmark(Landmark::WestDock);
     assert_eq!(footing(&mut app), dock);
 }

@@ -20,12 +20,12 @@ use strate_core::surface::Footing;
 
 use crate::LogicalWorld;
 use crate::camera::Tracking;
-use crate::capture::places;
 use crate::diagnostics::Readout;
 use crate::dissolve::SectionMaterial;
 use crate::explorer::{Autopilot, Explorer};
 use crate::occlusion::{Masking, OcclusionSettings};
 use crate::projection::Section;
+use crate::scenes::Scene;
 use crate::schedule::Phase;
 
 const STEP: Duration = Duration::from_nanos(1_000_000_000 / 60);
@@ -197,7 +197,8 @@ fn play(
     if study.launched.elapsed() < WARM_UP {
         return;
     }
-    let Some((name, surface, at, heading)) = places().nth(study.place) else {
+    let Some((name, surface, at, heading)) = Scene::of(world.0.layout()).places().nth(study.place)
+    else {
         exit.write(AppExit::Success);
         return;
     };
