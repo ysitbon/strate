@@ -42,6 +42,11 @@ fn legacy_app() -> App {
 }
 
 pub fn app_with(masking: Masking) -> App {
+    app_in(Layout::Reference, masking)
+}
+
+/// A layout seen as it opens: with its own district and its own framing.
+pub fn app_in(layout: Layout, masking: Masking) -> App {
     let mut app = App::new();
     app.add_plugins(MinimalPlugins)
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(16)))
@@ -53,7 +58,7 @@ pub fn app_with(masking: Masking) -> App {
         .init_resource::<Assets<StandardMaterial>>()
         .init_resource::<Assets<SectionMaterial>>()
         .init_resource::<Assets<ShaderBuffer>>()
-        .insert_resource(LogicalWorld(District::reference()))
+        .insert_resource(LogicalWorld(District::of(layout)))
         .add_plugins((
             schedule::plugin,
             measure::plugin,
@@ -539,8 +544,10 @@ fn a_rebuilt_projection_draws_the_active_floor_on_its_first_frame() {
 /// Every portal of the district, both ways, with the far side hidden beforehand.
 #[test]
 fn walking_through_any_portal_shows_the_next_floor_at_once() {
-    for masking in [Masking::Legacy, Masking::Dissolve, Masking::Hybrid] {
-        let mut app = app_with(masking);
+    let modes = [Masking::Legacy, Masking::Dissolve, Masking::Hybrid];
+    let reference = modes.map(|masking| (Layout::Reference, masking));
+    for (layout, masking) in reference.into_iter().chain([(Layout::Scale, Masking::Hybrid)]) {
+        let mut app = app_in(layout, masking);
         let crossings: Vec<_> = {
             let map = &app.world().resource::<LogicalWorld>().0.map;
             let both =
@@ -813,7 +820,16 @@ fn sections_are_ready_before_a_walk_reaches_them_at_120_hz() {
 /// The body stays in sight everywhere: whatever crosses the sight line is fully open there.
 #[test]
 fn the_shader_opens_everything_in_front_of_the_body() {
-    let mut app = app();
+    assert_the_body_is_in_sight(app());
+}
+
+/// The same once whole masses have left the view, across the section at human scale.
+#[test]
+fn what_the_verdicts_leave_opens_in_front_of_the_body() {
+    assert_the_body_is_in_sight(app_in(Layout::Scale, Masking::Hybrid));
+}
+
+fn assert_the_body_is_in_sight(mut app: App) {
     let mut blocked = Vec::new();
     for (surface, at) in centers(&app) {
         place(&mut app, &surface, at.x, at.y);
@@ -822,9 +838,11 @@ fn the_shader_opens_everything_in_front_of_the_body() {
         let target = sight_targets(explorer)[1];
         let radii = app.world().resource::<DissolveSettings>().radii();
         let lobes: Vec<_> = app.world().resource::<Region>().lobes().collect();
-        let mut query = app.world_mut().query::<(&Section, &Veil)>();
-        for (section, veil) in query.iter(app.world()) {
-            if bulk(&section.bounds) == Bulk::Thin
+        let mut query = app.world_mut().query::<(&Section, &Veil, &Slot)>();
+        for (section, veil, slot) in query.iter(app.world()) {
+            // What gives way as a whole is judged with the verdicts.
+            if slot.0 != 0
+                || bulk(&section.bounds) == Bulk::Thin
                 || !section.bounds.meets_segment(target, eye, 0.0)
             {
                 continue;
@@ -1065,15 +1083,28 @@ fn turning_back_reverses_a_transition_where_it_stands() {
 
 #[test]
 fn nothing_changes_while_standing_still() {
-    let mut app = app_with(Masking::Hybrid);
-    for (surface, x, z) in [
-        ("upper-nave", -21.0, -21.0),
-        ("gallery", 27.0, 0.0),
-        ("house/courtyard", 35.5, -5.5),
-        ("lane/undercroft", 12.0, -20.0),
-        ("lane/pump-room", 7.5, -10.0),
-        ("street/terrace", 22.0, 0.5),
-    ] {
+    assert_rest(
+        app_with(Masking::Hybrid),
+        &[
+            ("upper-nave", -21.0, -21.0),
+            ("gallery", 27.0, 0.0),
+            ("house/courtyard", 35.5, -5.5),
+            ("lane/undercroft", 12.0, -20.0),
+            ("lane/pump-room", 7.5, -10.0),
+            ("street/terrace", 22.0, 0.5),
+        ],
+    );
+}
+
+#[test]
+fn nothing_changes_while_standing_still_at_human_scale() {
+    let scene = Scene::of(Layout::Scale);
+    let places: Vec<_> = scene.places().map(|(_, floor, at, _)| (floor, at.x, at.y)).collect();
+    assert_rest(app_in(Layout::Scale, Masking::Hybrid), &places);
+}
+
+fn assert_rest(mut app: App, places: &[(&str, f32, f32)]) {
+    for &(surface, x, z) in places {
         place(&mut app, surface, x, z);
         (0..60).for_each(|_| app.update());
         let state = |app: &mut App| {
@@ -1088,7 +1119,12 @@ fn nothing_changes_while_standing_still() {
 
 #[test]
 fn the_table_has_room_for_every_place() {
-    let mut app = app_with(Masking::Hybrid);
+    for layout in Layout::ALL {
+        assert_room_in_the_table(app_in(layout, Masking::Hybrid));
+    }
+}
+
+fn assert_room_in_the_table(mut app: App) {
     let district = app.world().resource::<LogicalWorld>().0.clone();
     let mut most = 0;
     for surface in district.map.surfaces() {

@@ -5,7 +5,7 @@
 //! returns as one. The state belongs to logical identities: rebuilding entities or cutting to
 //! another place never leaves a stale section behind.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::time::Instant;
 
 use bevy::math::Vec3Swizzles;
@@ -13,7 +13,7 @@ use bevy::prelude::*;
 use strate_core::id::{PartId, SpaceId, SurfaceId};
 
 use crate::LogicalWorld;
-use crate::camera::ViewMode;
+use crate::camera::{Framing, Lens, ViewMode};
 use crate::dissolve::Paint;
 use crate::explorer::Explorer;
 use crate::focus::{Focus, Reach, Site};
@@ -35,7 +35,8 @@ const STRIDE: f32 = 0.2;
 /// What a person can adjust while playing, besides the verdicts themselves.
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
 pub struct RevealSettings {
-    /// Radius of the open ground that masses may not hide, in meters.
+    /// Radius of the open ground that masses may not hide, in meters. Meant for the distance of
+    /// the P1 camera. A camera further away shows more ground, and needs more of it clear.
     pub reach: f32,
     /// Distance to a doorway at which the next room starts to show, in meters.
     pub approach: f32,
@@ -56,8 +57,15 @@ impl Default for RevealSettings {
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Slot(pub u16);
 
-/// A mass, and the floor its cut follows. A long wall beside a stair uses several rows.
-type Key = (PartId, Option<SurfaceId>);
+/// What a row stands for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Key {
+    /// A mass, and the floor its cut follows. A long wall beside a stair uses several rows.
+    Mass(PartId, Option<SurfaceId>),
+    /// Masses of one building that started to leave at the same moment. They do the same thing
+    /// at the same time, so one row is enough for a whole storey.
+    Cohort(u32),
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Row {
@@ -104,6 +112,10 @@ pub struct Reveal {
     focus: Focus,
     verdicts: Verdicts,
     rows: BTreeMap<Key, Row>,
+    /// Number of the cohort each mass left with.
+    cohorts: BTreeMap<PartId, u32>,
+    /// Cohorts created so far.
+    formed: u32,
     free: Vec<u16>,
     judged_from: Option<(Vec3, Vec3)>,
     /// Masses left whole because the table was full.
@@ -141,9 +153,11 @@ impl Reveal {
     /// or treatments never starts a transition over.
     fn row(&mut self, key: Key, verdict: Verdict) -> Option<&mut Row> {
         if !self.rows.contains_key(&key) {
-            let first = (key.0, None);
-            let sibling = self.rows.range(first..).next().filter(|(k, _)| k.0 == key.0);
-            let (hide, sink) = sibling.map(|(_, r)| (r.hide, r.sink)).unwrap_or_default();
+            let sibling = match key {
+                Key::Mass(mass, _) => self.any_row(mass),
+                Key::Cohort(_) => None,
+            };
+            let (hide, sink) = sibling.map(|r| (r.hide, r.sink)).unwrap_or_default();
             let next = self.rows.len() as u16 + 1;
             let slot = self.free.pop().or((usize::from(next) < SLOTS).then_some(next))?;
             let row = Row {
@@ -159,6 +173,73 @@ impl Reveal {
             self.rows.insert(key, row);
         }
         self.rows.get_mut(&key)
+    }
+
+    /// A row that this mass already uses, whatever for.
+    fn any_row(&self, mass: PartId) -> Option<&Row> {
+        let own = self.rows.range(Key::Mass(mass, None)..).next();
+        let own = own.filter(|(key, _)| matches!(key, Key::Mass(id, _) if *id == mass));
+        let shared = || self.rows.get(&Key::Cohort(*self.cohorts.get(&mass)?));
+        own.map(|(_, row)| row).or_else(shared)
+    }
+
+    fn form(&mut self) -> Key {
+        self.formed += 1;
+        Key::Cohort(self.formed)
+    }
+
+    /// Where a mass that leaves with its building belongs: the cohort it left with, its own
+    /// row if a cut gave it one, or the cohort being formed by this decision.
+    fn departure(&mut self, mass: PartId, forming: &mut Option<u32>) -> Key {
+        if let Some(cohort) = self.cohorts.get(&mass) {
+            return Key::Cohort(*cohort);
+        }
+        if self.any_row(mass).is_some() {
+            return Key::Mass(mass, None);
+        }
+        let cohort = *forming.get_or_insert_with(|| {
+            self.formed += 1;
+            self.formed
+        });
+        self.cohorts.insert(mass, cohort);
+        Key::Cohort(cohort)
+    }
+
+    /// Masses that come back before the rest of their cohort continue in one of their own.
+    /// Returns them with their new row, or none when the table is full.
+    fn split(&mut self, leaves: impl Fn(PartId) -> bool) -> Vec<(PartId, Option<u16>)> {
+        let mut returning: BTreeMap<u32, Vec<PartId>> = BTreeMap::new();
+        let mut staying: BTreeSet<u32> = BTreeSet::new();
+        for (&mass, &cohort) in &self.cohorts {
+            if leaves(mass) {
+                staying.insert(cohort);
+            } else {
+                returning.entry(cohort).or_default().push(mass);
+            }
+        }
+        let mut moved = Vec::new();
+        for (cohort, members) in returning {
+            let Some(row) = self.rows.get(&Key::Cohort(cohort)).copied() else {
+                continue;
+            };
+            if !staying.contains(&cohort) {
+                continue;
+            }
+            let key = self.form();
+            let slot = self.row(key, row.verdict).map(|new| {
+                *new = Row { slot: new.slot, wanted: false, ..row };
+                new.slot
+            });
+            for mass in members {
+                if slot.is_some() {
+                    self.cohorts.insert(mass, self.formed);
+                } else {
+                    self.cohorts.remove(&mass);
+                }
+                moved.push((mass, slot));
+            }
+        }
+        moved
     }
 
     fn advance(&mut self, timing: &Timing, seconds: f32, cut: bool) {
@@ -184,6 +265,10 @@ impl Reveal {
             if let Some(row) = self.rows.remove(key) {
                 self.free.push(row.slot);
             }
+        }
+        if !done.is_empty() {
+            let rows = &self.rows;
+            self.cohorts.retain(|_, cohort| rows.contains_key(&Key::Cohort(*cohort)));
         }
         !done.is_empty()
     }
@@ -217,7 +302,7 @@ fn index(
     let start = Instant::now();
     let structure = &world.0.structure;
     if !masses.is_some_and(|m| m.describes(structure)) {
-        commands.insert_resource(Masses::of(structure));
+        commands.insert_resource(Masses::of(structure, &world.0.program.envelopes));
     }
     costs.index = start.elapsed();
 }
@@ -226,8 +311,7 @@ fn update(
     time: Res<Time>,
     world: Res<LogicalWorld>,
     (mode, masking, region): (Res<ViewMode>, Res<OcclusionSettings>, Res<Region>),
-    settings: Res<RevealSettings>,
-    rules: Res<VerdictSettings>,
+    (settings, rules, framing): (Res<RevealSettings>, Res<VerdictSettings>, Res<Framing>),
     masses: Res<Masses>,
     projection: Res<Projection>,
     explorer: Single<&Explorer>,
@@ -250,10 +334,14 @@ fn update(
     let (eye, feet) = (camera.translation, explorer.footing.position);
     let moved =
         reveal.judged_from.is_none_or(|(e, f)| e.distance(eye).max(f.distance(feet)) > STRIDE);
-    let changed = world.is_changed() || settings.is_changed() || rules.is_changed();
+    let changed =
+        world.is_changed() || settings.is_changed() || rules.is_changed() || framing.is_changed();
     if cut || moved || changed {
         reveal.judged_from = Some((eye, feet));
-        let reach = Reach { ground: settings.reach, doorway: settings.approach };
+        let reach = Reach {
+            ground: settings.reach * framing.lens().distance / Lens::P1.distance,
+            doorway: settings.approach,
+        };
         let (map, spaces, structure) = (&world.0.map, &world.0.spaces, &world.0.structure);
         if cut {
             // Nothing on screen to be consistent with.
@@ -261,8 +349,17 @@ fn update(
         }
         let focus =
             Focus::around(Site { map, spaces, structure }, explorer.footing, reach, &reveal.focus);
-        let scene =
-            Scene { map, structure, spaces, masses: &masses, focus: &focus, eye, settings: *rules };
+        let footing = explorer.footing;
+        let scene = Scene {
+            map,
+            structure,
+            spaces,
+            masses: &masses,
+            focus: &focus,
+            footing,
+            eye,
+            settings: *rules,
+        };
         let verdicts = scene.decide(&reveal.verdicts);
         (reveal.focus, reveal.verdicts) = (focus, verdicts);
         assign(&mut reveal, &world, &masses, &projection, *rules, &mut sections);
@@ -297,6 +394,21 @@ fn assign(
     let verdicts = std::mem::take(&mut reveal.verdicts);
     reveal.overflow = 0;
     let assembly = &masses.assembly;
+    let mut forming: BTreeMap<usize, Option<u32>> = BTreeMap::new();
+    let leaves =
+        |mass| verdicts.get(&mass).is_some_and(|v: &Verdict| v.treatment == Treatment::Hidden);
+    for (mass, slot) in reveal.split(leaves) {
+        let details = assembly.index(mass).into_iter().flat_map(|i| assembly.details(i));
+        let details = details.map(|i| assembly.parts()[i]);
+        let details = details.filter(|d| reveal.any_row(*d).is_none());
+        for part in std::iter::once(mass).chain(details) {
+            for &entity in projection.entities(part) {
+                if let Ok((_, mut own)) = sections.get_mut(entity) {
+                    own.set_if_neq(slot.map_or(Slot::default(), Slot));
+                }
+            }
+        }
+    }
     for (&part, &verdict) in &verdicts {
         let host = assembly.index(part).map_or(part, |i| assembly.parts()[assembly.host(i)]);
         let alike = verdicts.get(&host).is_some_and(|v| v.treatment == verdict.treatment);
@@ -305,6 +417,8 @@ fn assign(
             continue;
         };
         let pivot = solid.center.xz();
+        let building = masses.building(mass).filter(|_| verdict.treatment == Treatment::Hidden);
+        let departure = building.map(|b| reveal.departure(mass, forming.entry(b).or_default()));
         for &entity in projection.entities(part) {
             let Ok((section, mut slot)) = sections.get_mut(entity) else {
                 continue;
@@ -322,7 +436,7 @@ fn assign(
                     (Some(floor.id), slope.extend(origin))
                 }
             };
-            let Some(row) = reveal.row((mass, floor), verdict) else {
+            let Some(row) = reveal.row(departure.unwrap_or(Key::Mass(mass, floor)), verdict) else {
                 reveal.overflow += 1;
                 continue;
             };
@@ -337,6 +451,10 @@ fn assign(
                 row.span = row.span.max(top - plane.xy().dot(pivot) - plane.z);
             }
             slot.set_if_neq(Slot(row.slot));
+        }
+        if departure.is_none() {
+            // Its own row now holds its progress.
+            reveal.cohorts.remove(&mass);
         }
     }
     reveal.verdicts = verdicts;
@@ -385,7 +503,7 @@ mod tests {
     #[test]
     fn a_full_table_leaves_masses_whole_and_frees_rows_later() {
         let mut reveal = Reveal::default();
-        let part = |i: usize| (PartId::from_name(&i.to_string()), None);
+        let part = |i: usize| Key::Mass(PartId::from_name(&i.to_string()), None);
         for i in 1..SLOTS {
             assert!(reveal.row(part(i), HIDDEN).is_some());
         }
@@ -424,12 +542,47 @@ mod tests {
         let timing = RevealSettings::default().timing;
         let mass = PartId::from_name("wall");
         let cut = Verdict { treatment: Treatment::CutAlongFloors, reason: Reason::Boundary };
-        let key = |floor: &str| (mass, Some(SurfaceId::from_name(floor)));
+        let key = |floor: &str| Key::Mass(mass, Some(SurfaceId::from_name(floor)));
         reveal.row(key("hall"), cut).unwrap();
         reveal.advance(&timing, 0.2, false);
         let sink = reveal.rows[&key("hall")].sink;
         assert!(sink.weight() > 0.0 && sink.weight() < 1.0);
         assert_eq!(reveal.row(key("stairs"), cut).unwrap().sink, sink);
-        assert_eq!(reveal.row((mass, None), HIDDEN).unwrap().sink, sink);
+        assert_eq!(reveal.row(Key::Mass(mass, None), HIDDEN).unwrap().sink, sink);
+    }
+
+    /// A storey uses one row. A wall that comes back earlier than the others does so from where
+    /// it stands, and does not take them along.
+    #[test]
+    fn a_storey_shares_a_row_until_a_part_of_it_returns() {
+        let mut reveal = Reveal::default();
+        let timing = RevealSettings::default().timing;
+        let masses: Vec<PartId> =
+            (0..700).map(|i: u32| PartId::from_name(&format!("storey/{i}"))).collect();
+        let mut forming = None;
+        for mass in &masses {
+            let key = reveal.departure(*mass, &mut forming);
+            assert!(reveal.row(key, HIDDEN).is_some());
+        }
+        assert_eq!(reveal.rows.len(), 1);
+        reveal.advance(&timing, 0.2, false);
+        let gone = reveal.any_row(masses[0]).unwrap().hide;
+        assert!(gone.weight() > 0.0 && gone.weight() < 1.0);
+
+        let moved = reveal.split(|mass| mass != masses[3]);
+        assert_eq!(moved.len(), 1);
+        assert_eq!((moved[0].0, reveal.rows.len()), (masses[3], 2));
+        let [back, away] = [masses[3], masses[4]].map(|m| *reveal.any_row(m).unwrap());
+        assert_eq!((back.hide, back.wanted), (gone, false));
+        assert_eq!((away.hide, away.wanted), (gone, true));
+        assert!(reveal.split(|mass| mass != masses[3]).is_empty(), "already apart");
+
+        // Once whole again, it can leave with others.
+        for _ in 0..20 {
+            reveal.advance(&timing, 0.2, false);
+            reveal.release();
+        }
+        assert_eq!(reveal.rows.len(), 1);
+        assert!(reveal.any_row(masses[3]).is_none());
     }
 }
