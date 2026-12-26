@@ -249,6 +249,34 @@ fn projected_sections_match_the_logical_parts_after_every_stage() {
     }
 }
 
+/// The cutaway owns transforms too. Once it wrote exact shapes back over the joints.
+#[test]
+fn flush_parts_stay_told_apart_on_screen() {
+    let mut app = app();
+    let check = |app: &mut App, when: &str| {
+        let mut sections = app.world_mut().query::<(&Section, &Transform)>();
+        let mut moved = 0;
+        for (section, at) in sections.iter(app.world()) {
+            if section.surface.is_none() {
+                assert_eq!(*at, crate::projection::unit_box(&section.drawn), "{when}");
+                moved += usize::from(section.drawn != section.bounds);
+            }
+        }
+        assert!(moved > 50, "{when}: {moved} sections have a joint");
+    };
+    check(&mut app, "at startup");
+    for key in [KeyCode::Digit7, KeyCode::Digit8, KeyCode::Digit9, KeyCode::Digit0] {
+        hold(&mut app, key, 1);
+        app.update();
+        check(&mut app, "after a stage change");
+    }
+    for _ in 0..2 {
+        hold(&mut app, KeyCode::F8, 1);
+        app.update();
+    }
+    check(&mut app, "after the cutaway");
+}
+
 #[test]
 fn the_cutaway_is_reversible() {
     let mut app = app();

@@ -17,6 +17,7 @@ use crate::camera::ViewMode;
 use crate::dissolve::Paint;
 use crate::explorer::Explorer;
 use crate::focus::{Focus, Reach, Site};
+use crate::joints::UNDER_FLOOR;
 use crate::measure::Costs;
 use crate::occlusion::{Masking, OcclusionSettings};
 use crate::projection::{Projection, Section};
@@ -311,7 +312,7 @@ fn assign(
             let at = section.bounds.center.xz();
             let (floor, plane) = match verdict.treatment {
                 Treatment::Hidden => (None, Vec3::ZERO),
-                Treatment::CutAt(level) => (None, Vec3::Z * level),
+                Treatment::CutAt(level) => (None, Vec3::Z * (level - UNDER_FLOOR)),
                 Treatment::CutAlongFloors => {
                     let Some(floor) = nearest_floor(map, shown.iter().copied(), at) else {
                         continue;

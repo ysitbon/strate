@@ -15,6 +15,7 @@ mod gates;
 mod ground;
 #[cfg(test)]
 mod headless;
+mod joints;
 mod lighting;
 mod measure;
 mod meshes;
