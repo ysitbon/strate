@@ -1,14 +1,16 @@
-//! A scripted mode that saves reference views to disk.
+//! A scripted mode that saves reference views to disk, with the size of the figure in each.
 
+use std::fmt::Write;
 use std::path::PathBuf;
 
 use bevy::input::InputSystems;
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
+use district_demo::BODY;
 use strate_core::surface::Footing;
 
 use crate::LogicalWorld;
-use crate::camera::{Orbit, Tracking, ViewMode};
+use crate::camera::{Framing, Orbit, Tracking, ViewMode};
 use crate::explorer::{Autopilot, Explorer};
 use crate::scenes::{Scene, View};
 
@@ -26,6 +28,8 @@ struct Script {
     next: usize,
     wait: f32,
     taken: bool,
+    /// One line for each view: where the feet and the head of the figure land on screen.
+    figures: String,
 }
 
 pub fn plugin(directory: PathBuf) -> impl Fn(&mut App) {
@@ -36,6 +40,7 @@ pub fn plugin(directory: PathBuf) -> impl Fn(&mut App) {
                 next: 0,
                 wait: 0.0,
                 taken: true,
+                figures: "view,framing,width,height,feet px,head px,share of height\n".into(),
             })
             .add_systems(PreUpdate, play.after(InputSystems));
     }
@@ -51,6 +56,8 @@ fn play(
     mut mode: ResMut<ViewMode>,
     mut orbit: ResMut<Orbit>,
     mut tracking: ResMut<Tracking>,
+    framing: Res<Framing>,
+    camera: Single<(&Camera, &GlobalTransform), With<Camera3d>>,
     mut explorer: Single<&mut Explorer>,
     mut exit: MessageWriter<AppExit>,
 ) {
@@ -62,12 +69,28 @@ fn play(
     }
     if !script.taken {
         script.taken = true;
-        let path = script.directory.join(format!("{}.png", shots[script.next - 1].name));
+        let name = shots[script.next - 1].name;
+        let path = script.directory.join(format!("{name}.png"));
+        let feet = explorer.footing.position;
+        if *mode == ViewMode::Player
+            && let Some([low, high, size]) = figure(*camera, feet)
+        {
+            let (share, framing) = ((low.y - high.y) / size.y, framing.name());
+            let _ = writeln!(
+                script.figures,
+                "{name},{framing},{},{},{:.1},{:.1},{share:.4}",
+                size.x, size.y, low.y, high.y
+            );
+        }
         commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
         script.wait = if script.next == shots.len() { FLUSH } else { 0.0 };
         return;
     }
     let Some(shot) = shots.get(script.next) else {
+        let path = script.directory.join("figures.csv");
+        if let Err(problem) = std::fs::write(&path, &script.figures) {
+            error!("{}: {problem}", path.display());
+        }
         exit.write(AppExit::Success);
         return;
     };
@@ -91,4 +114,10 @@ fn play(
     script.wait = if script.next == 0 { FIRST_SETTLE } else { SETTLE };
     script.next += 1;
     script.taken = false;
+}
+
+/// Feet and head on screen, and the size of the view, in pixels.
+fn figure((camera, place): (&Camera, &GlobalTransform), feet: Vec3) -> Option<[Vec2; 3]> {
+    let at = |p: Vec3| camera.world_to_viewport(place, p).ok();
+    Some([at(feet)?, at(feet + Vec3::Y * BODY.height)?, camera.logical_viewport_size()?])
 }

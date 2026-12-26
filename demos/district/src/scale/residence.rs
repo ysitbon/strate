@@ -147,6 +147,8 @@ pub fn build(draft: &mut Draft) {
         ([-6.4, 16.0], [-24.0, -5.0], [k6, k7]),
         ([0.6, 16.0], [-24.0, -9.0], [k7, k8 + 1.2]),
     ]);
+    // The hall takes the height of two storeys.
+    draft.void("hall", SOUTH[2], [SOUTH_Z[0], -2.4], [level(1), level(2) - SLAB - 0.25]);
     draft.shaft("first-shaft", FIRST, NORTH_Z, [level(3) + 3.0, k8 - SLAB]);
     for (name, x, storeys) in [("first", FIRST, 0..4), ("second", SECOND, 3..6)] {
         let wall = [x[0] + FLIGHT, x[1] - FLIGHT];
