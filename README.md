@@ -32,7 +32,7 @@ cargo run
 | F4 | Turn occlusion handling on or off |
 | F9 | Cycle through the hybrid view, the local dissolve alone, and the P1 section hiding |
 | F5 | Toggle routes and surface IDs |
-| V | Cycle through diagnostic views: region to keep in view, mask, protected floor, candidate sections, reasons, masses, spaces |
+| V | Cycle through diagnostic views: region to keep in view, mask, protected floor, candidate sections, targets, reasons, masses, spaces |
 | C | Change the player framing: P1, raised, then the last custom one |
 | T | Open or close the tuning panel. `[` and `]` select, `-` and `=` adjust, R resets one value, Delete resets all |
 | F6 | Close or reopen the upper street stairs |
@@ -48,6 +48,7 @@ Scripted modes ignore live input, then exit. `--occlusion off|legacy|dissolve|hy
 ```sh
 cargo run --release -- --capture <directory>  # saves the reference views as PNG files
 cargo run --release -- --record <directory>   # saves short scripted walks as numbered images
+cargo run --release -- --still <directory>    # finds pixels that change at rest, under 2 min
 cargo run --release -- --bench                # prints frame and system times, about 75 s
 cargo run --release -- --bench-walk           # the same, standing and walking only
 ```

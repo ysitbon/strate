@@ -147,7 +147,9 @@ A mass gives way when its owner hides at least 6 % of an area. Beside a room, a 
 3. **Temporal stability.** Stop, reverse and move diagonally at 30, 60 and 120 Hz. Compare video or consecutive frames during transitions. Check for sudden whole-section changes, seams, sparkling and oscillation at rest. Test 16:9 and 16:10.
 4. **Independence.** Replay identical movement with masking off, legacy masking and the new mode. Compare active IDs, positions within tolerance, collision, passage states and revisions. Change view, reset and toggle F4. Verify that inspection and the deliberate foundry cutaway still work.
 5. **Masses.** Enter and leave each space. Hesitate at a threshold, turn back during a transition, change the foundry stage, and rebuild the projection. Assert that no shown floor gives way, that nothing is left floating, and that the decision does not depend on the order of the parts.
-6. **Cost.** Repeat the [reference measurements](../demo/p1-results.md) with the same build settings, hardware, route and resolution. Report candidates, CPU and GPU timings, frame p95/p99, materials and draw calls where available. Separate shader warm-up and stage edits from steady walking.
+6. **Walls behind.** Face, leave, and slide along a wall that hides nothing, at a dead end, beside a doorway, and at a closed gate. Assert that it stays whole, and that a wall crossing the line of sight still opens.
+7. **Rest.** Stand still in many places and compare consecutive images pixel by pixel, with one rendering feature removed at a time. Report patches, not a share of the image.
+8. **Cost.** Repeat the [reference measurements](../demo/p1-results.md) with the same build settings, hardware, route and resolution. Report candidates, CPU and GPU timings, frame p95/p99, materials and draw calls where available. Separate shader warm-up and stage edits from steady walking.
 
 Headless tests cover state and ordering. The existing geometric visibility test can miss an opaque pixel in a newly fading section. Review actual frames before accepting V2–V4. If the shader path is unavailable, ship the independent V1 fix and record the remaining visual work explicitly.
 
@@ -159,6 +161,8 @@ V1–V4 and V6 live in the sandbox. V5 adds two modules to `strate-core` and a l
 |---|---|---|
 | Shape of the opening | A union of tapered capsules in world space around the body, the way ahead, and nearby thresholds | Radii in meters need no projection, bend around a landing, and never leave reachable ground |
 | "In front" | Closer to the camera **in plan** than the protected point, and at least 0.5 m above its ground | At a 40° pitch, the top of a wall behind the figure is nearer to the camera than its feet. Camera depth alone would open it. |
+| What cannot hide a target | A part with one face that has both the eye and the target in front | Depth in plan alone opened walls behind the figure, because the way ahead runs along them. This test is exact for a box and costs a few products per target. |
+| Shared planes | Found from the shapes, then one part is drawn a few millimeters proud | Bevy draws instances in an order that changes each frame, so flush faces flicker. The logical shapes stay exact. A fixed order costs 26 times more draw calls and leaves a still pattern. |
 | State of a section | One mask buffer for the scene, a few bits in the `MeshTag` of each section | No material per section and no extra draw state |
 | Depth prepass | Leaves out every fragment that is open at all. The color pass draws the grain. | Ambient occlusion would read near and far pixels side by side and darken the whole band. The grain uses its own normal and the occlusion of an open plane. |
 | Shadows | Shadow maps run no fragment stage for opaque sections | Whole buildings keep casting their shadow |
