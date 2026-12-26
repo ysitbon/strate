@@ -248,6 +248,10 @@ fn hide_occluders(
             commands.entity(entity).insert(Hidden { clear_for: 0.0, level: 1.0 });
         }
     }
+    if settings.masking().opens_locally() {
+        // Only here to restore. The local opening judges what it leaves in view.
+        return;
+    }
     let lost = playing && covered == [true; 3];
     if sight.lost != lost {
         sight.lost = lost;

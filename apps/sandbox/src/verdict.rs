@@ -9,10 +9,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use bevy::math::Vec3Swizzles;
 use bevy::prelude::*;
 use strate_core::assembly::Assembly;
+use strate_core::contract::Envelope;
 use strate_core::geometry::{Bounds, ConvexPolygon, OrientedBox};
 use strate_core::id::{GroupId, PartId, SurfaceId};
 use strate_core::structure::{Role, Structure};
-use strate_core::surface::{Surface, WalkMap};
+use strate_core::surface::{Footing, Surface, WalkMap};
 
 use crate::focus::{Focus, Patch};
 
@@ -86,6 +87,8 @@ struct Mass {
     owner: GroupId,
     role: Role,
     surface: Option<SurfaceId>,
+    /// Declared building that it is a part of, or a floor of.
+    building: Option<usize>,
     /// Second smallest half extent. A wall is as thin as a beam in one direction only.
     girth: f32,
     /// Members of the same truss share this number.
@@ -99,10 +102,20 @@ pub struct Masses {
     pub assembly: Assembly,
     masses: Vec<Mass>,
     trusses: Vec<Vec<usize>>,
+    buildings: Vec<Envelope>,
 }
 
 impl Masses {
-    pub fn of(structure: &Structure) -> Self {
+    pub fn of(structure: &Structure, buildings: &[Envelope]) -> Self {
+        // A walkway has no owner. It belongs to the building it runs through or tops.
+        let building = |part: &strate_core::structure::Part| {
+            let center = part.shape.center;
+            let holds = |b: &Envelope| match part.surface {
+                Some(_) => b.holds(center.xz(), center.y, 0.0),
+                None => b.owner() == part.group,
+            };
+            buildings.iter().position(holds)
+        };
         let mass = |part: &strate_core::structure::Part| {
             let mut half = part.shape.half.to_array();
             half.sort_by(f32::total_cmp);
@@ -112,6 +125,7 @@ impl Masses {
                 owner: part.group,
                 role: part.role,
                 surface: part.surface,
+                building: building(part),
                 girth: half[1],
                 truss: None,
             }
@@ -124,7 +138,12 @@ impl Masses {
                 masses[i].truss = Some(number);
             }
         }
-        Self { assembly, masses, trusses }
+        Self { assembly, masses, trusses, buildings: buildings.to_vec() }
+    }
+
+    /// Declared building that a part belongs to.
+    pub fn building(&self, part: PartId) -> Option<usize> {
+        self.masses[self.assembly.index(part)?].building
     }
 
     /// Whether this still matches the structure. Closing a gate changes the world, not what
@@ -173,6 +192,7 @@ pub struct Scene<'a> {
     pub spaces: &'a strate_core::space::Spaces,
     pub masses: &'a Masses,
     pub focus: &'a Focus,
+    pub footing: Footing,
     pub eye: Vec3,
     pub settings: VerdictSettings,
 }
@@ -203,11 +223,17 @@ impl Scene<'_> {
                 *kept = verdict;
             }
         };
+        let storeys = self.storeys();
+        for (&building, &level) in &storeys {
+            for i in self.above(building, level) {
+                propose(i, Verdict { treatment: Treatment::Hidden, reason: Reason::Overhead });
+            }
+        }
         for patch in &self.focus.patches {
             for i in self.overhead(patch) {
                 propose(i, Verdict { treatment: Treatment::Hidden, reason: Reason::Overhead });
             }
-            for (i, verdict) in self.in_front(patch, previous) {
+            for (i, verdict) in self.in_front(patch, &storeys, previous) {
                 propose(i, verdict);
             }
         }
@@ -224,6 +250,53 @@ impl Scene<'_> {
     /// The floors being shown never give way.
     fn is_shown(&self, mass: &Mass) -> bool {
         mass.surface.is_some_and(|id| self.focus.floors().any(|f| f == id))
+    }
+
+    /// A floor inside a declared building comes and goes with it. Any other walkway is a bridge,
+    /// a dock, or a street, and stays in view unless it covers a room.
+    fn is_kept(&self, mass: &Mass) -> bool {
+        mass.surface.is_some() && (mass.building.is_none() || self.is_shown(mass))
+    }
+
+    /// Buildings with a room in view, and the elevation of its ceiling. The room under the
+    /// feet decides for its own building.
+    fn storeys(&self) -> BTreeMap<usize, f32> {
+        let feet = self.footing.position.xz();
+        let mut out = BTreeMap::new();
+        for patch in &self.focus.patches {
+            let space = patch.space.and_then(|id| self.spaces.get(id));
+            let Some(space) = space.filter(|s| s.height.is_finite()) else {
+                continue;
+            };
+            let occupied = patch.floors.contains(&self.footing.surface);
+            let (at, floor) = if occupied {
+                // The lowest floor of a stair, so that nothing changes until its next landing.
+                let floors = space.floors.iter().filter_map(|id| self.map.surface(*id));
+                (feet, floors.map(|s| s.elevation_range().0).reduce(f32::min))
+            } else {
+                (space.outline.center(), space.floor_at(self.map, feet).map(|(_, y)| y))
+            };
+            let Some(floor) = floor else { continue };
+            let inside = |b: &Envelope| b.holds(at, floor + 0.5 * space.height, 0.0);
+            for (building, _) in self.masses.buildings.iter().enumerate().filter(|(_, b)| inside(b))
+            {
+                out.entry(building).or_insert(floor + space.height - 0.1);
+            }
+        }
+        out
+    }
+
+    /// Everything of a building from an elevation up. A mass that starts lower stays, and may
+    /// still give way for what it hides.
+    fn above(&self, building: usize, level: f32) -> impl Iterator<Item = usize> + '_ {
+        let masses = self.masses.masses.iter().enumerate();
+        let concerned = move |(i, mass): &(usize, &Mass)| {
+            mass.building == Some(building)
+                && mass.bounds.min.y >= level
+                && self.masses.assembly.host(*i) == *i
+                && !self.is_shown(mass)
+        };
+        masses.filter(concerned).map(|(i, _)| i)
     }
 
     /// Masses near a volume. Details are left out, they follow their host.
@@ -270,7 +343,12 @@ impl Scene<'_> {
     }
 
     /// Masses that hide a good part of an area from the camera.
-    fn in_front(&self, patch: &Patch, previous: &Verdicts) -> Vec<(usize, Verdict)> {
+    fn in_front(
+        &self,
+        patch: &Patch,
+        storeys: &BTreeMap<usize, f32>,
+        previous: &Verdicts,
+    ) -> Vec<(usize, Verdict)> {
         let total = patch.total();
         let indoors = patch.space.is_some();
         let points = || patch.samples.iter().map(|s| s.at);
@@ -297,9 +375,10 @@ impl Scene<'_> {
             let eligible = match mass.role {
                 Role::Volume | Role::Wall | Role::Slab | Role::Column => true,
                 // A truss in the street stays. A beam over a room belongs to its ceiling.
-                Role::Beam => indoors,
+                Role::Beam => indoors || mass.building.is_some(),
                 // Docks and bridges open locally. What they rest on usually carries others.
-                Role::Deck | Role::Foundation | Role::Bracket | Role::Trim => false,
+                Role::Deck => mass.building.is_some() && !self.is_shown(mass),
+                Role::Foundation | Role::Bracket | Role::Trim => false,
             };
             if !eligible || mass.girth < broad || mass.bounds.max.y < ground + 0.1 {
                 continue;
@@ -326,9 +405,35 @@ impl Scene<'_> {
             .into_iter()
             .map(|(id, (mask, gone))| (id, passes(share(mask), self.settings.obstruction, gone)))
             .collect();
+        // A declared building in front leaves with all it has on that side. Otherwise its posts
+        // and lintels would stay behind, for hiding nothing by themselves. The building around
+        // the figure keeps what stands on its floor.
+        let hit: BTreeSet<usize> = hits.iter().map(|h| h.0).collect();
+        let leaving: BTreeSet<usize> = hit
+            .iter()
+            .filter(|&&i| blocking[&self.mass(i).owner])
+            .filter_map(|&i| self.mass(i).building)
+            .collect();
+        let whole = |i: usize| {
+            let mass = self.mass(i);
+            let Some(building) = mass.building.filter(|b| leaving.contains(b)) else {
+                return false;
+            };
+            let ahead = (mass.solid.center - center).xz().dot(-toward.xz()) > 0.0;
+            let raised = mass.bounds.min.y > ground + self.settings.cut_height;
+            ahead
+                && (raised || !storeys.contains_key(&building))
+                && self.masses.assembly.host(i) == i
+                && mass.role != Role::Foundation
+                && !self.is_shown(mass)
+                && mass.bounds.max.y >= ground + 0.1
+        };
+        let others = (0..self.masses.masses.len()).filter(|i| !hit.contains(i) && whole(*i));
+        hits.extend(others.map(|i| (i, 0, false)));
         for (i, mask, gone) in hits {
             let beside = self.is_beside(patch, i);
-            if !blocking[&self.mass(i).owner]
+            if !whole(i)
+                && !blocking.get(&self.mass(i).owner).copied().unwrap_or(false)
                 && !(indoors && beside && passes(share(mask), BOUNDARY_SHARE, gone))
             {
                 continue;
@@ -371,13 +476,16 @@ impl Scene<'_> {
 
     /// Whether `support` holds up `part` rather than touching its side.
     fn bears(&self, support: usize, part: usize) -> bool {
-        // A deck may hang halfway up a truss. Elsewhere, only what is below carries.
-        let support = self.mass(support);
-        support.role == Role::Beam || support.bounds.max.y < self.mass(part).bounds.min.y + BEARING
+        // A deck may hang halfway up a truss. Elsewhere, only what is below carries. Two
+        // attached buildings touch at every storey, and neither holds the other up.
+        let (support, part) = (self.mass(support), self.mass(part));
+        let apart = support.building.zip(part.building).is_some_and(|(a, b)| a != b);
+        (support.role == Role::Beam && !apart) || support.bounds.max.y < part.bounds.min.y + BEARING
     }
 
     /// Chosen parts that hold up a walkway still in view, directly or through others. Only
-    /// follows what rests on them, however large the city is.
+    /// follows what rests on them, however large the city is. A building in cutaway shows its
+    /// floors without the walls below, so those claim nothing.
     fn carrying(&self, chosen: &BTreeMap<usize, Verdict>) -> Vec<bool> {
         let assembly = &self.masses.assembly;
         let mut concerned = vec![false; self.masses.masses.len()];
@@ -387,7 +495,8 @@ impl Scene<'_> {
             if std::mem::replace(&mut concerned[i], true) {
                 continue;
             }
-            if self.mass(i).surface.is_some() && !chosen.contains_key(&i) {
+            let mass = self.mass(i);
+            if mass.surface.is_some() && mass.building.is_none() && !chosen.contains_key(&i) {
                 above.push(i);
             }
             stack.extend(assembly.carried(i).filter(|&c| self.bears(i, c)));
@@ -485,8 +594,8 @@ impl Scene<'_> {
         };
         let floating = assembly.left_floating(&with_details, holds);
         for i in floating {
-            // Details follow their host. A walkway is never dropped for this reason.
-            if assembly.host(i) == i && self.mass(i).surface.is_none() {
+            // Details follow their host. Bridges and floors in use are never dropped for this.
+            if assembly.host(i) == i && !self.is_kept(self.mass(i)) {
                 let hidden = Treatment::Hidden;
                 chosen.insert(i, Verdict { treatment: hidden, reason: Reason::Unsupported });
             }
@@ -499,7 +608,8 @@ mod tests {
     use super::*;
     use crate::camera::{Lens, player_view};
     use crate::focus::{Reach, Site};
-    use district_demo::{District, Stage};
+    use crate::scenes::Scene as Views;
+    use district_demo::{District, Layout, Stage};
     use strate_core::space::{SpacePlan, Spaces};
     use strate_core::structure::{Era, Part};
     use strate_core::surface::{Footing, WalkPlan};
@@ -565,11 +675,21 @@ mod tests {
         footing: Footing,
         previous: &Seen,
     ) -> Seen {
+        look_through(Lens::P1, (map, spaces, structure), masses, footing, previous)
+    }
+
+    fn look_through(
+        lens: Lens,
+        (map, spaces, structure): (&WalkMap, &Spaces, &Structure),
+        masses: &Masses,
+        footing: Footing,
+        previous: &Seen,
+    ) -> Seen {
         let site = Site { map, spaces, structure };
         let focus = Focus::around(site, footing, REACH, &previous.focus);
-        let eye = player_view(footing.position, Lens::P1).translation;
+        let eye = player_view(footing.position, lens).translation;
         let settings = VerdictSettings::default();
-        let scene = Scene { map, structure, spaces, masses, focus: &focus, eye, settings };
+        let scene = Scene { map, structure, spaces, masses, focus: &focus, footing, eye, settings };
         let verdicts = scene.decide(&previous.verdicts);
         Seen { focus, verdicts }
     }
@@ -582,7 +702,7 @@ mod tests {
         let (map, spaces, structure) = town();
         let floor = map.surface_named(surface).unwrap();
         let footing = Footing { surface: floor.id, position: floor.at(Vec2::new(x, z)) };
-        let masses = Masses::of(&structure);
+        let masses = Masses::of(&structure, &[]);
         let seen = look((&map, &spaces, &structure), &masses, footing, &nothing());
         let name = |id: PartId| structure.part(id).unwrap().name.clone();
         seen.verdicts.into_iter().map(|(id, v)| (name(id), v)).collect()
@@ -639,8 +759,9 @@ mod tests {
             map: &map,
             structure: &structure,
             spaces: &spaces,
-            masses: &Masses::of(&structure),
+            masses: &Masses::of(&structure, &[]),
             focus: &focus,
+            footing: floor("hall", Vec2::splat(5.0)),
             eye: player_view(Vec3::new(5.0, 0.0, 5.0), Lens::P1).translation,
             settings: VerdictSettings::default(),
         };
@@ -653,7 +774,7 @@ mod tests {
     #[test]
     fn a_mass_returns_only_once_it_hides_much_less() {
         let (map, spaces, structure) = town();
-        let masses = Masses::of(&structure);
+        let masses = Masses::of(&structure, &[]);
         let hall = map.surface_named("hall").unwrap();
         let footing = Footing { surface: hall.id, position: hall.center() };
         let site = Site { map: &map, spaces: &spaces, structure: &structure };
@@ -666,6 +787,7 @@ mod tests {
                 spaces: &spaces,
                 masses: &masses,
                 focus: &focus,
+                footing,
                 eye: player_view(footing.position, Lens::P1).translation,
                 settings: VerdictSettings { obstruction, ..default() },
             };
@@ -697,6 +819,24 @@ mod tests {
         spots.collect()
     }
 
+    /// Every state of every layout, with the framing it opens in.
+    fn scenes() -> Vec<(District, Lens)> {
+        let mut out = Vec::new();
+        for layout in Layout::ALL {
+            let lens = Views::of(layout).framings[0].lens();
+            let mut district = District::of(layout);
+            if district.stage().is_none() {
+                out.push((district, lens));
+                continue;
+            }
+            for stage in Stage::ALL {
+                district.set_stage(stage);
+                out.push((district.clone(), lens));
+            }
+        }
+        out
+    }
+
     fn world(district: &District) -> (&WalkMap, &Spaces, &Structure) {
         (&district.map, &district.spaces, &district.structure)
     }
@@ -704,9 +844,9 @@ mod tests {
     /// Parts held by the ground when only what stays in view can carry them.
     fn held(district: &District, seen: &Seen, masses: &Masses) -> Vec<bool> {
         let District { map, spaces, structure, .. } = district;
-        let eye = Vec3::ZERO;
-        let settings = VerdictSettings::default();
-        let scene = Scene { map, structure, spaces, masses, focus: &seen.focus, eye, settings };
+        let (eye, focus, settings) = (Vec3::ZERO, &seen.focus, VerdictSettings::default());
+        let footing = district.spawn();
+        let scene = Scene { map, structure, spaces, masses, focus, footing, eye, settings };
         let assembly = &masses.assembly;
         let verdict = |i: usize| seen.verdicts.get(&assembly.parts()[i]).copied();
         let mut held: Vec<bool> =
@@ -728,13 +868,11 @@ mod tests {
 
     #[test]
     fn no_floor_in_use_gives_way_and_nothing_is_left_in_the_air() {
-        for stage in Stage::ALL {
-            let mut district = District::reference();
-            district.set_stage(stage);
-            let masses = Masses::of(&district.structure);
+        for (district, lens) in scenes() {
+            let masses = Masses::of(&district.structure, &district.program.envelopes);
             let whole = held(&district, &nothing(), &masses);
             for footing in places(&district) {
-                let seen = look(world(&district), &masses, footing, &nothing());
+                let seen = look_through(lens, world(&district), &masses, footing, &nothing());
                 let shown: Vec<_> = seen.focus.floors().collect();
                 assert!(shown.contains(&footing.surface));
                 let still = held(&district, &seen, &masses);
@@ -755,25 +893,28 @@ mod tests {
 
     #[test]
     fn decisions_settle_while_hesitating_anywhere() {
-        let district = District::reference();
-        let masses = Masses::of(&district.structure);
-        let mut restless = Vec::new();
-        for footing in places(&district) {
-            let near = |dx: f32| {
-                let floor = district.map.surface(footing.surface).unwrap();
-                let p = footing.position.xz() + Vec2::splat(dx);
-                Footing { position: floor.at(p), ..footing }
-            };
-            let mut seen = look(world(&district), &masses, footing, &nothing());
-            seen = look(world(&district), &masses, near(0.1), &seen);
-            seen = look(world(&district), &masses, footing, &seen);
-            let there = look(world(&district), &masses, near(0.1), &seen);
-            let back = look(world(&district), &masses, footing, &there);
-            if back.verdicts != seen.verdicts {
-                restless.push(footing);
+        for layout in Layout::ALL {
+            let district = District::of(layout);
+            let lens = Views::of(layout).framings[0].lens();
+            let masses = Masses::of(&district.structure, &district.program.envelopes);
+            let mut restless = Vec::new();
+            for footing in places(&district) {
+                let near = |dx: f32| {
+                    let floor = district.map.surface(footing.surface).unwrap();
+                    let p = footing.position.xz() + Vec2::splat(dx);
+                    Footing { position: floor.at(p), ..footing }
+                };
+                let mut seen = look_through(lens, world(&district), &masses, footing, &nothing());
+                seen = look_through(lens, world(&district), &masses, near(0.1), &seen);
+                seen = look_through(lens, world(&district), &masses, footing, &seen);
+                let there = look_through(lens, world(&district), &masses, near(0.1), &seen);
+                let back = look_through(lens, world(&district), &masses, footing, &there);
+                if back.verdicts != seen.verdicts {
+                    restless.push(footing);
+                }
             }
+            assert!(restless.is_empty(), "{layout:?}: {restless:?}");
         }
-        assert!(restless.is_empty(), "{restless:?}");
     }
 
     #[test]
@@ -782,7 +923,10 @@ mod tests {
         let mut parts: Vec<Part> = district.structure.parts().cloned().collect();
         parts.reverse();
         let shuffled = Structure::new(parts).unwrap();
-        let (a, b) = (Masses::of(&district.structure), Masses::of(&shuffled));
+        let (a, b) = (
+            Masses::of(&district.structure, &district.program.envelopes),
+            Masses::of(&shuffled, &district.program.envelopes),
+        );
         for footing in places(&district).into_iter().step_by(5) {
             let one = look(world(&district), &a, footing, &nothing());
             let site = (&district.map, &district.spaces, &shuffled);
@@ -793,7 +937,7 @@ mod tests {
     #[test]
     fn a_large_hall_keeps_its_far_side_and_loses_the_buildings_in_front() {
         let district = District::reference();
-        let masses = Masses::of(&district.structure);
+        let masses = Masses::of(&district.structure, &district.program.envelopes);
         let floor = district.map.surface_named("upper-nave").unwrap();
         let footing = Footing { surface: floor.id, position: floor.at(Vec2::new(-21.0, -21.0)) };
         let seen = look(world(&district), &masses, footing, &nothing());
@@ -814,5 +958,80 @@ mod tests {
         });
         let share = clear.count() as f32 / seen.focus.patches[0].samples.len() as f32;
         assert!(share > 0.9, "{share}");
+    }
+
+    /// Attached buildings lean on one another at every storey. The one around the figure still
+    /// opens, even though a walkway starts from its neighbour.
+    #[test]
+    fn a_building_opens_whatever_it_is_attached_to() {
+        let district = District::of(Layout::Scale);
+        let masses = Masses::of(&district.structure, &district.program.envelopes);
+        let floor = district.map.surface_named("high/passage").unwrap();
+        let footing = Footing { surface: floor.id, position: floor.center() };
+        let seen = look_through(Lens::DISTANT, world(&district), &masses, footing, &nothing());
+        let building = masses.building(PartId::from_name("gatehouse/beam/0")).unwrap();
+        let above = |p: &&Part| p.shape.bounds().min.y > footing.position.y + 3.3;
+        let own = district.structure.parts().filter(|p| masses.building(p.id) == Some(building));
+        let left: Vec<_> = own
+            .filter(above)
+            .filter(|p| !seen.verdicts.contains_key(&p.id))
+            .map(|p| &p.name)
+            .collect();
+        assert!(left.is_empty(), "{left:?}");
+    }
+
+    /// Whatever belongs to a building leaves the line between the camera and the body, at every
+    /// distance. The local opening deals with the rest.
+    #[test]
+    fn no_building_is_left_in_front_of_the_figure() {
+        let district = District::of(Layout::Scale);
+        let masses = Masses::of(&district.structure, &district.program.envelopes);
+        let mut left = Vec::new();
+        for lens in [Lens::P1, Lens::DISTANT, Lens::REMOTE] {
+            for footing in places(&district) {
+                let seen = look_through(lens, world(&district), &masses, footing, &nothing());
+                let eye = player_view(footing.position, lens).translation;
+                let chest = footing.position + Vec3::Y;
+                for p in district.structure.parts().filter(|p| masses.building(p.id).is_some()) {
+                    let broad = matches!(p.role, Role::Volume | Role::Wall | Role::Slab);
+                    // The grid of places also runs along the walls, where nobody fits.
+                    let touches = p.shape.meets_segment(chest, chest, 0.35);
+                    let stays = !seen.verdicts.contains_key(&p.id);
+                    if broad && stays && !touches && p.shape.meets_segment(chest, eye, 0.0) {
+                        left.push(format!("{} m: {} from {}", lens.distance, p.name, chest));
+                    }
+                }
+            }
+        }
+        assert!(left.is_empty(), "{} {left:#?}", left.len());
+    }
+    /// The end of the walk: the street it started from shows again, far below.
+    #[test]
+    fn the_belvedere_looks_down_on_the_lower_street() {
+        let district = District::of(Layout::Scale);
+        let masses = Masses::of(&district.structure, &district.program.envelopes);
+        let (_, name, at, _) =
+            Views::of(Layout::Scale).places().find(|p| p.0 == "belvedere").unwrap();
+        let floor = district.map.surface_named(name).unwrap();
+        let street = district.map.surface_named("low/street").unwrap();
+        for lens in [Lens::P1, Lens::DISTANT, Lens::REMOTE] {
+            let footing = Footing { surface: floor.id, position: floor.at(at) };
+            let seen = look_through(lens, world(&district), &masses, footing, &nothing());
+            let view = player_view(footing.position, lens);
+            let edge = (lens.field_of_view.to_radians() * 0.5).tan();
+            let framed = |p: Vec3| {
+                let local = view.rotation.inverse() * (p - view.translation);
+                local.y.abs() < -local.z * edge && local.x.abs() < -local.z * edge * 16.0 / 9.0
+            };
+            let clear = |p: Vec3| {
+                !district.structure.parts().any(|part| {
+                    !seen.verdicts.contains_key(&part.id)
+                        && part.shape.meets_segment(p + Vec3::Y * 0.1, view.translation, 0.0)
+                })
+            };
+            let spots = street.boundary.grid(1.0).into_iter().map(|p| street.at(p));
+            let area = spots.filter(|p| framed(*p) && clear(*p)).count();
+            assert!(area >= 10, "{} m: {area} m² of the street", lens.distance);
+        }
     }
 }

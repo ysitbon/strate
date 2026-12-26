@@ -1,16 +1,13 @@
-//! Opens the foundry along a vertical plane, so that its history shows in section.
+//! Opens buildings along a vertical plane, so that they show in section.
 
 use bevy::prelude::*;
-use district_demo::FOUNDRY_GROUPS;
 use strate_core::geometry::OrientedBox;
 use strate_core::id::GroupId;
 
 use crate::LogicalWorld;
 use crate::projection::{Section, unit_box};
+use crate::scenes::Scene;
 use crate::schedule::Phase;
-
-/// Everything on the camera side of this plane is removed from view.
-const PLANE_Z: f32 = -9.6;
 
 #[derive(Resource, Default)]
 pub struct Cutaway {
@@ -35,15 +32,16 @@ fn cut(
     world: Res<LogicalWorld>,
     mut sections: Query<(Ref<Section>, &mut Transform, &mut Visibility)>,
 ) {
-    let groups = FOUNDRY_GROUPS.map(GroupId::from_name);
+    let cut = &Scene::of(world.0.layout()).cut;
+    let owners: Vec<GroupId> = cut.owners.iter().map(|name| GroupId::from_name(name)).collect();
     for (section, mut transform, mut visibility) in &mut sections {
         let stale = cutaway.is_changed() || (cutaway.on && section.is_added());
         let part = stale.then(|| world.0.structure.part(section.part)).flatten();
-        let Some(part) = part.filter(|p| p.surface.is_none() && groups.contains(&p.group)) else {
+        let Some(part) = part.filter(|p| p.surface.is_none() && owners.contains(&p.group)) else {
             continue;
         };
         // Where volumes interlock, the later one shows on the cut.
-        let plane = PLANE_Z + 0.02 * f32::from(part.era.0);
+        let plane = cut.z + 0.02 * f32::from(part.era.0);
         let kept = if cutaway.on { behind(&section.drawn, plane) } else { Some(section.drawn) };
         visibility.set_if_neq(match kept {
             Some(_) => Visibility::Inherited,

@@ -213,3 +213,21 @@ fn graph_queries_report_branches_and_filters() {
     assert_eq!(chains.len(), 1);
     assert_eq!(chains[0].interior.len(), 4);
 }
+
+/// Two flights that leave a landing side by side share one of its edges. Walking straight from
+/// one to the other would run into the wall between them.
+#[test]
+fn a_turn_on_a_landing_goes_through_its_middle() {
+    let mut plan = WalkPlan::default();
+    plan.add(flat("landing", (0.0, 0.0), (5.0, 2.2), 1.7));
+    for (name, x, foot) in [("up", 1.2, 0.0), ("on", 3.8, 3.4)] {
+        let (a, b) = (Vec3::new(x, foot, 4.9), Vec3::new(x, 1.7, 2.2));
+        plan.add(Surface::ramp(name, a, b, 2.3));
+        plan.link("landing", name);
+    }
+    let map = plan.build().unwrap();
+    let id = |n: &str| map.surface_named(n).unwrap().id;
+    let route = shortest_route(&map, id("up"), id("on"), |_| true).unwrap();
+    assert_eq!(route.waypoints.len(), 5);
+    assert_eq!(route.waypoints[2], map.surface(id("landing")).unwrap().center());
+}

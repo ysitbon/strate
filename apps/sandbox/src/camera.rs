@@ -8,8 +8,10 @@ use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll, MouseSc
 use bevy::pbr::{DistanceFog, FogFalloff, ScreenSpaceAmbientOcclusion};
 use bevy::prelude::*;
 
+use crate::LogicalWorld;
 use crate::explorer::{Autopilot, Explorer};
 use crate::lighting::HAZE;
+use crate::scenes::Scene;
 use crate::schedule::Phase;
 
 /// Vertical field of view of the inspection camera, in degrees.
@@ -32,6 +34,9 @@ impl Lens {
     pub const P1: Self = Self { distance: 30.7, pitch: 40.0, field_of_view: 28.0 };
     /// Looks further down, so that foreground buildings cover less ground.
     pub const RAISED: Self = Self { distance: 33.0, pitch: 48.0, field_of_view: 28.0 };
+    /// The direction of P1 from further away. More of the city, a smaller figure.
+    pub const DISTANT: Self = Self { distance: 40.0, ..Self::P1 };
+    pub const REMOTE: Self = Self { distance: 50.0, ..Self::P1 };
 }
 
 impl Default for Lens {
@@ -40,11 +45,12 @@ impl Default for Lens {
     }
 }
 
-#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Resource, Clone, Copy, Debug, PartialEq)]
 pub enum Framing {
-    #[default]
     P1,
     Raised,
+    Distant,
+    Remote,
     /// Set from the tuning panel.
     Custom(Lens),
 }
@@ -54,6 +60,8 @@ impl Framing {
         match self {
             Self::P1 => Lens::P1,
             Self::Raised => Lens::RAISED,
+            Self::Distant => Lens::DISTANT,
+            Self::Remote => Lens::REMOTE,
             Self::Custom(lens) => lens,
         }
     }
@@ -62,8 +70,17 @@ impl Framing {
         match self {
             Self::P1 => "P1",
             Self::Raised => "raised",
+            Self::Distant => "40 m",
+            Self::Remote => "50 m",
             Self::Custom(_) => "custom",
         }
+    }
+}
+
+impl FromWorld for Framing {
+    /// The first framing of the layout.
+    fn from_world(world: &mut World) -> Self {
+        Scene::of(world.resource::<LogicalWorld>().0.layout()).framings[0]
     }
 }
 
@@ -98,15 +115,18 @@ pub struct Orbit {
     pub distance: f32,
 }
 
-pub const OVERVIEW: Orbit =
-    Orbit { focus: Vec3::new(1.0, 6.0, 0.0), yaw: 31.0, pitch: 30.0, distance: 190.0 };
+impl FromWorld for Orbit {
+    fn from_world(world: &mut World) -> Self {
+        Scene::of(world.resource::<LogicalWorld>().0.layout()).overview
+    }
+}
 
 pub fn plugin(app: &mut App) {
     app.init_resource::<ViewMode>()
         .init_resource::<Tracking>()
         .init_resource::<Framing>()
         .init_resource::<LastCustom>()
-        .insert_resource(OVERVIEW)
+        .init_resource::<Orbit>()
         .add_systems(Startup, spawn)
         .add_systems(
             Update,
@@ -166,6 +186,7 @@ fn spawn(mut commands: Commands) {
 
 fn choose_mode(
     keys: Res<ButtonInput<KeyCode>>,
+    world: Res<LogicalWorld>,
     mut mode: ResMut<ViewMode>,
     mut tracking: ResMut<Tracking>,
     mut orbit: ResMut<Orbit>,
@@ -175,16 +196,17 @@ fn choose_mode(
         tracking.snap();
     }
     if keys.just_pressed(KeyCode::Backspace) {
-        orbit.set_if_neq(OVERVIEW);
+        orbit.set_if_neq(Scene::of(world.0.layout()).overview);
     }
     if keys.just_pressed(KeyCode::F2) {
         mode.set_if_neq(ViewMode::Inspect);
     }
 }
 
-/// Goes through P1, raised, then the custom framing if there is one.
+/// Goes through the framings of the layout, then the custom one if there is any.
 fn choose_framing(
     keys: Res<ButtonInput<KeyCode>>,
+    world: Res<LogicalWorld>,
     mut framing: ResMut<Framing>,
     mut last: ResMut<LastCustom>,
 ) {
@@ -192,11 +214,10 @@ fn choose_framing(
         last.0 = Some(lens);
     }
     if keys.just_pressed(KeyCode::KeyC) {
-        *framing = match (*framing, last.0) {
-            (Framing::P1, _) => Framing::Raised,
-            (Framing::Raised, Some(lens)) => Framing::Custom(lens),
-            _ => Framing::P1,
-        };
+        let presets = Scene::of(world.0.layout()).framings;
+        let custom = last.0.map(Framing::Custom);
+        let mut cycle = presets.iter().copied().chain(custom);
+        *framing = cycle.find(|f| f == &*framing).and(cycle.next()).unwrap_or(presets[0]);
     }
 }
 

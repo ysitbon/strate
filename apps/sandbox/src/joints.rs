@@ -217,7 +217,9 @@ fn overlap_across(a: &OrientedBox, b: &OrientedBox, normal: Vec3, margin: f32) -
 
 #[cfg(test)]
 mod tests {
-    use district_demo::{District, Stage};
+    use district_demo::{District, Layout, Stage};
+
+    use crate::scenes::Scene;
     use strate_core::geometry::Bounds;
     use strate_core::structure::{Era, Role};
 
@@ -326,16 +328,24 @@ mod tests {
 
     #[test]
     fn no_visible_plane_of_the_district_has_two_owners() {
-        for stage in Stage::ALL {
+        let stages = Stage::ALL.map(|stage| {
             let mut district = District::reference();
             district.set_stage(stage);
+            district
+        });
+        for district in stages.into_iter().chain([District::of(Layout::Scale)]) {
             let left = ties(&district.structure);
-            assert!(left.is_empty(), "{stage:?}: {left:#?}");
+            let case = (district.layout(), district.stage());
+            assert!(left.is_empty(), "{case:?}: {} {left:#?}", left.len());
             let steps = Joints::of(&district.structure).0;
             let reach = STEP * f32::from(steps.values().map(largest).max().unwrap_or(0));
             assert!(reach < NEARBY, "a face moves past what it was compared with: {reach} m");
             let outer = steps.values().flat_map(|s| s.faces.as_flattened()).map(|s| s.abs());
-            assert!(outer.max() <= Some(5), "a visible joint stays within a pixel or so");
+            let widest = STEP * f32::from(outer.max().unwrap_or(0));
+            let lens = Scene::of(district.layout()).framings[0].lens();
+            let shown = 2.0 * lens.distance * (lens.field_of_view.to_radians() * 0.5).tan();
+            let pixels = widest / shown * 1080.0;
+            assert!(pixels < 1.6, "{case:?}: a visible joint stays close to a pixel: {pixels}");
         }
     }
 

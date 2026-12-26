@@ -1,9 +1,10 @@
-//! Diagnostic edits of the logical state: one closable stairway and the foundry stages.
+//! Diagnostic edits of the logical state: one closable passage, and the dated states of a
+//! layout that has any.
 
 use std::time::Instant;
 
 use bevy::prelude::*;
-use district_demo::{BODY, District, Stage, UPPER_ASCENT};
+use district_demo::{BODY, District, Stage};
 use strate_core::id::PassageId;
 use strate_core::surface::{Access, AccessRejection};
 
@@ -35,28 +36,30 @@ fn read_keys(
     mut costs: ResMut<Costs>,
 ) {
     if keys.just_pressed(KeyCode::F6) {
-        notice.0 = match toggle_ascent(&mut world, &explorer, &mut costs) {
-            Ok(Access::Closed) => "upper stairs closed".into(),
-            Ok(Access::Open) => "upper stairs open".into(),
-            Err(AccessRejection::Occupied) => "upper stairs occupied, still open".into(),
-            Err(AccessRejection::UnknownPassage) => "no upper stairs in this layout".into(),
+        let (_, name) = world.0.closable();
+        notice.0 = match toggle_passage(&mut world, &explorer, &mut costs) {
+            Ok(Access::Closed) => format!("{name} closed"),
+            Ok(Access::Open) => format!("{name} open"),
+            Err(AccessRejection::Occupied) => format!("{name} occupied, still open"),
+            Err(AccessRejection::UnknownPassage) => format!("no {name} in this layout"),
         };
     }
-    if let Some((_, stage)) = STAGES.into_iter().find(|(key, _)| keys.just_pressed(*key)) {
+    let asked = STAGES.into_iter().find(|(key, _)| keys.just_pressed(*key));
+    if let Some((_, stage)) = asked.filter(|_| world.0.stage().is_some()) {
         show_stage(&mut world, &mut explorer, stage, &mut costs);
         notice.0 = format!("foundry stage 0{}: {stage:?}", stage as u8 + 1);
     }
 }
 
-/// Closes or reopens the upper street stairs. A rejected change leaves everything as it was,
+/// Closes or reopens the passage that the layout sets apart for this. A rejected change leaves everything as it was,
 /// including change detection, so nothing downstream reacts to it.
-pub fn toggle_ascent(
+pub fn toggle_passage(
     world: &mut ResMut<LogicalWorld>,
     explorer: &Explorer,
     costs: &mut Costs,
 ) -> Result<Access, AccessRejection> {
     let start = Instant::now();
-    let gate = PassageId::from_name(UPPER_ASCENT);
+    let gate = PassageId::from_name(world.0.closable().0);
     let map = &mut world.bypass_change_detection().0.map;
     let wanted = match map.passage_access(gate) {
         Some(Access::Closed) => Access::Open,
@@ -76,7 +79,7 @@ pub fn show_stage(
     stage: Stage,
     costs: &mut Costs,
 ) {
-    if world.0.stage() == stage {
+    if world.0.stage().is_none_or(|shown| shown == stage) {
         return;
     }
     let start = Instant::now();

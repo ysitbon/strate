@@ -7,11 +7,11 @@ use bevy::mesh::MeshTag;
 use bevy::prelude::*;
 use bevy::render::storage::ShaderBuffer;
 use bevy::time::TimeUpdateStrategy;
-use district_demo::{District, FOUNDRY_GROUPS, Landmark, Stage};
+use district_demo::{District, FOUNDRY_GROUPS, Landmark, Layout, Stage};
 use strate_core::geometry::OrientedBox;
 use strate_core::id::GroupId;
 
-use crate::camera::{Framing, Lens, OVERVIEW, Orbit, Tracking, ViewMode, player_view};
+use crate::camera::{Framing, Lens, Orbit, Tracking, ViewMode, player_view};
 use crate::display::Opacity;
 use crate::dissolve::{DissolveSettings, SectionMaterial, TIGHT};
 use crate::explorer::{Autopilot, Explorer, Intent};
@@ -24,6 +24,7 @@ use crate::preview::look_ahead;
 use crate::projection::{Projection as Shown, Section};
 use crate::region::{Lobe, Region, RegionSettings, served};
 use crate::reveal::{Reveal, Shown as Row, Slot};
+use crate::scenes::Scene;
 use crate::trace::{room, skin};
 use crate::veil::{SLOT_SHIFT, Veil};
 use crate::{
@@ -41,6 +42,11 @@ fn legacy_app() -> App {
 }
 
 pub fn app_with(masking: Masking) -> App {
+    app_in(Layout::Reference, masking)
+}
+
+/// A layout seen as it opens: with its own district and its own framing.
+pub fn app_in(layout: Layout, masking: Masking) -> App {
     let mut app = App::new();
     app.add_plugins(MinimalPlugins)
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(16)))
@@ -52,7 +58,7 @@ pub fn app_with(masking: Masking) -> App {
         .init_resource::<Assets<StandardMaterial>>()
         .init_resource::<Assets<SectionMaterial>>()
         .init_resource::<Assets<ShaderBuffer>>()
-        .insert_resource(LogicalWorld(District::reference()))
+        .insert_resource(LogicalWorld(District::of(layout)))
         .add_plugins((
             schedule::plugin,
             measure::plugin,
@@ -145,7 +151,7 @@ fn inspection_leaves_the_figure_alone_and_f1_restores_the_framing() {
     hold(&mut app, KeyCode::F2, 1);
     hold(&mut app, KeyCode::Backspace, 1);
     assert_eq!((footing(&mut app), camera_view(&mut app)), (start, view));
-    assert_eq!(*app.world().resource::<Orbit>(), OVERVIEW);
+    assert_eq!(*app.world().resource::<Orbit>(), Scene::of(Layout::Reference).overview);
 }
 
 #[test]
@@ -232,7 +238,7 @@ fn stage_keys_keep_the_view_and_rescue_the_figure() {
     hold(&mut app, KeyCode::Digit9, 1);
     assert_eq!(camera_view(&mut app), view);
     let world = &app.world().resource::<LogicalWorld>().0;
-    assert_eq!(world.stage(), Stage::Demolition);
+    assert_eq!(world.stage(), Some(Stage::Demolition));
     let dock = world.landmark(Landmark::WestDock);
     assert_eq!(footing(&mut app), dock);
 }
@@ -538,8 +544,10 @@ fn a_rebuilt_projection_draws_the_active_floor_on_its_first_frame() {
 /// Every portal of the district, both ways, with the far side hidden beforehand.
 #[test]
 fn walking_through_any_portal_shows_the_next_floor_at_once() {
-    for masking in [Masking::Legacy, Masking::Dissolve, Masking::Hybrid] {
-        let mut app = app_with(masking);
+    let modes = [Masking::Legacy, Masking::Dissolve, Masking::Hybrid];
+    let reference = modes.map(|masking| (Layout::Reference, masking));
+    for (layout, masking) in reference.into_iter().chain([(Layout::Scale, Masking::Hybrid)]) {
+        let mut app = app_in(layout, masking);
         let crossings: Vec<_> = {
             let map = &app.world().resource::<LogicalWorld>().0.map;
             let both =
@@ -812,7 +820,16 @@ fn sections_are_ready_before_a_walk_reaches_them_at_120_hz() {
 /// The body stays in sight everywhere: whatever crosses the sight line is fully open there.
 #[test]
 fn the_shader_opens_everything_in_front_of_the_body() {
-    let mut app = app();
+    assert_the_body_is_in_sight(app());
+}
+
+/// The same once whole masses have left the view, across the section at human scale.
+#[test]
+fn what_the_verdicts_leave_opens_in_front_of_the_body() {
+    assert_the_body_is_in_sight(app_in(Layout::Scale, Masking::Hybrid));
+}
+
+fn assert_the_body_is_in_sight(mut app: App) {
     let mut blocked = Vec::new();
     for (surface, at) in centers(&app) {
         place(&mut app, &surface, at.x, at.y);
@@ -821,9 +838,11 @@ fn the_shader_opens_everything_in_front_of_the_body() {
         let target = sight_targets(explorer)[1];
         let radii = app.world().resource::<DissolveSettings>().radii();
         let lobes: Vec<_> = app.world().resource::<Region>().lobes().collect();
-        let mut query = app.world_mut().query::<(&Section, &Veil)>();
-        for (section, veil) in query.iter(app.world()) {
-            if bulk(&section.bounds) == Bulk::Thin
+        let mut query = app.world_mut().query::<(&Section, &Veil, &Slot)>();
+        for (section, veil, slot) in query.iter(app.world()) {
+            // What gives way as a whole is judged with the verdicts.
+            if slot.0 != 0
+                || bulk(&section.bounds) == Bulk::Thin
                 || !section.bounds.meets_segment(target, eye, 0.0)
             {
                 continue;
@@ -1064,15 +1083,28 @@ fn turning_back_reverses_a_transition_where_it_stands() {
 
 #[test]
 fn nothing_changes_while_standing_still() {
-    let mut app = app_with(Masking::Hybrid);
-    for (surface, x, z) in [
-        ("upper-nave", -21.0, -21.0),
-        ("gallery", 27.0, 0.0),
-        ("house/courtyard", 35.5, -5.5),
-        ("lane/undercroft", 12.0, -20.0),
-        ("lane/pump-room", 7.5, -10.0),
-        ("street/terrace", 22.0, 0.5),
-    ] {
+    assert_rest(
+        app_with(Masking::Hybrid),
+        &[
+            ("upper-nave", -21.0, -21.0),
+            ("gallery", 27.0, 0.0),
+            ("house/courtyard", 35.5, -5.5),
+            ("lane/undercroft", 12.0, -20.0),
+            ("lane/pump-room", 7.5, -10.0),
+            ("street/terrace", 22.0, 0.5),
+        ],
+    );
+}
+
+#[test]
+fn nothing_changes_while_standing_still_at_human_scale() {
+    let scene = Scene::of(Layout::Scale);
+    let places: Vec<_> = scene.places().map(|(_, floor, at, _)| (floor, at.x, at.y)).collect();
+    assert_rest(app_in(Layout::Scale, Masking::Hybrid), &places);
+}
+
+fn assert_rest(mut app: App, places: &[(&str, f32, f32)]) {
+    for &(surface, x, z) in places {
         place(&mut app, surface, x, z);
         (0..60).for_each(|_| app.update());
         let state = |app: &mut App| {
@@ -1087,7 +1119,12 @@ fn nothing_changes_while_standing_still() {
 
 #[test]
 fn the_table_has_room_for_every_place() {
-    let mut app = app_with(Masking::Hybrid);
+    for layout in Layout::ALL {
+        assert_room_in_the_table(app_in(layout, Masking::Hybrid));
+    }
+}
+
+fn assert_room_in_the_table(mut app: App) {
     let district = app.world().resource::<LogicalWorld>().0.clone();
     let mut most = 0;
     for surface in district.map.surfaces() {
@@ -1235,5 +1272,18 @@ fn facing_a_closed_gate_opens_nothing_behind_it() {
         face(&mut app, "street/terrace", [22.0, 0.5], heading);
         let found = openings(&mut app);
         assert!(found.needless.is_empty(), "{heading}: {found:?}");
+    }
+}
+
+/// The pass of the older modes runs once after every switch, to restore what it had hidden. It
+/// used to report the figure as lost on the first frame, behind masses already on their way out.
+#[test]
+fn opening_a_layout_reports_no_defect() {
+    for layout in [Layout::Reference, Layout::Scale] {
+        for masking in [Masking::Dissolve, Masking::Hybrid] {
+            let app = app_in(layout, masking);
+            let sight = app.world().resource::<Sight>();
+            assert!(sight.defects.is_empty(), "{layout:?}, {masking:?}: {:?}", sight.defects);
+        }
     }
 }
