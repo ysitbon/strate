@@ -1,14 +1,10 @@
 //! S3: flights rise gently enough, end on real landings, and nobody hits their head.
 
-use std::collections::BTreeSet;
-
 use glam::{Vec2, Vec3Swizzles};
 
 use crate::contract::clearance::headroom;
-use crate::contract::envelope::Reserve;
-use crate::geometry::{OrientedBox, perp};
-use crate::id::PartId;
-use crate::structure::{Role, Structure};
+use crate::geometry::perp;
+use crate::structure::Structure;
 use crate::surface::{Portal, Surface, WalkMap};
 
 /// What a world accepts as a stair.
@@ -117,25 +113,4 @@ pub fn stair_faults(flights: &[Flight], rule: &StairRule) -> Vec<StairFault> {
         }
     }
     out
-}
-
-/// Slabs, beams, and masses that cross a shaft or a protected void. What may stand in a stair
-/// shaft, its own flights and landings, is walkable and therefore left out.
-#[must_use]
-pub fn shaft_blockers(structure: &Structure, reserve: &Reserve) -> BTreeSet<PartId> {
-    let (min, max) = reserve.outline.bounds();
-    let (low, high) = (reserve.base + 0.02, reserve.top() - 0.02);
-    let volume = OrientedBox::upright((min + max) * 0.5, max - min, low, high, 0.0);
-    let near = structure.solids().parts_near(&volume.bounds(), 0.0);
-    let crosses = |id: &PartId| {
-        structure.part(*id).is_some_and(|part| {
-            let shared = part
-                .shape
-                .footprint_between(low, high)
-                .and_then(|own| own.intersection(&reserve.outline))
-                .map_or(0.0, |s| s.area());
-            part.surface.is_none() && part.role != Role::Trim && shared > 0.02
-        })
-    };
-    near.into_iter().filter(crosses).collect()
 }

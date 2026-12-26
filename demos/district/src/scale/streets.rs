@@ -68,12 +68,13 @@ pub fn build(draft: &mut Draft) {
     gatehouse(draft);
     bridge(draft);
     kiosk(draft);
-    // What has to stay open, and where the district will go on.
+    // What has to stay open, and where the district will go on. The streets are measured
+    // between the cornices and pilasters, not between the walls behind them.
     draft
         .owner("streets", 0)
-        .void("low/west", [-14.0, 15.8], [1.6, 6.9], [0.0, SKY])
-        .void("low/yard", [5.2, 15.3], [7.2, 14.8], [0.0, HIGH - 1.7])
-        .void("low/east", [24.2, 46.0], [0.2, 6.8], [0.0, SKY])
+        .void("low/west", [-13.7, 15.8], [1.6, 6.7], [0.0, SKY])
+        .void("low/yard", [5.4, 15.3], [7.2, 14.8], [0.0, HIGH - 1.7])
+        .void("low/east", [24.2, 46.0], [0.4, 6.8], [0.0, SKY])
         .void("high", [-13.8, 16.0], [7.5, 12.3], [HIGH, SKY])
         .void("to-north", [LINE[0] + 0.2, LINE[1] - 0.2], [-60.0, NORTH_END], [HIGH, HIGH + 5.0])
         .void("to-east", [16.4, 23.2], [7.4, 12.4], [HIGH, HIGH + 5.0])

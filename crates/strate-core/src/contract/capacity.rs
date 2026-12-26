@@ -47,7 +47,12 @@ pub enum Misfit {
         b: String,
         area: f32,
     },
-    /// Takes the space above a floor that is already walked on.
+    /// Something was admitted that does not exist, so the permission is out of date.
+    UnknownOccupant {
+        reserve: String,
+        occupant: String,
+    },
+    /// Takes the space above a floor that is already walked on, or a void that a floor crosses.
     OnWalkway {
         reserve: String,
         surface: String,
@@ -163,6 +168,10 @@ pub fn misfits(
                 out.push(Misfit::Overlap { a, b, area: both.area() });
             }
         }
+        for occupant in reserve.strangers(structure, map) {
+            let (reserve, occupant) = (name(), occupant.into());
+            out.push(Misfit::UnknownOccupant { reserve, occupant });
+        }
         for surface in map.surfaces() {
             if let Some(taken) = taken(reserve, surface, headroom) {
                 let (surface, area) = (surface.name.clone(), taken.area());
@@ -185,11 +194,13 @@ pub fn misfits(
 
 /// Where a volume and the space that a walkway needs meet.
 fn taken(reserve: &Reserve, surface: &Surface, headroom: f32) -> Option<ConvexPolygon> {
-    // A void keeps the space over a walkway free, so it may well cover one.
-    if reserve.purpose == Purpose::Void {
-        return None;
-    }
-    let (low, high) = (reserve.base - headroom, reserve.top());
+    let (low, high) = match reserve.purpose {
+        Purpose::Interior => (reserve.base - headroom, reserve.top()),
+        Purpose::Shaft | Purpose::Void if reserve.admits_walkway(surface.id) => return None,
+        Purpose::Shaft => (reserve.base - headroom, reserve.top()),
+        // It keeps the space over a walkway free, so one may well run along its foot.
+        Purpose::Void => (reserve.base + JOINT_TOLERANCE, reserve.top() - JOINT_TOLERANCE),
+    };
     let (least, most) = surface.elevation_range();
     if most <= low || least >= high {
         return None;

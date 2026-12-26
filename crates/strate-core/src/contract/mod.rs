@@ -10,6 +10,7 @@ mod clearance;
 mod continuity;
 mod cover;
 mod envelope;
+mod occupancy;
 mod opening;
 mod stairs;
 
@@ -17,9 +18,10 @@ pub use account::{Account, account};
 pub use capacity::{Capacity, Misfit, measure, misfits};
 pub use clearance::headroom;
 pub use continuity::{Drift, Overhang, drifts, overhangs};
-pub use envelope::{Envelope, Purpose, Reserve, Tier};
+pub use envelope::{Envelope, Occupant, Purpose, Reserve, Tier};
+pub use occupancy::shaft_blockers;
 pub use opening::{
     Doorway, Entrance, EntranceFault, Window, WindowFault, clear_opening, entrance_fault,
     window_fault,
 };
-pub use stairs::{Flight, StairFault, StairRule, flights, shaft_blockers, stair_faults};
+pub use stairs::{Flight, StairFault, StairRule, flights, stair_faults};

@@ -4,6 +4,9 @@
 //! second one goes on from there to the upper street. Neither runs the whole height, because
 //! the block was let floor by floor and the upper street came later.
 
+use std::ops::Range;
+
+use strate_core::contract::Occupant;
 use strate_core::structure::Role;
 
 use super::draft::{Bay, Draft, FLAT, Front, PAVING, SHOP, SLAB, Side, WALL};
@@ -139,6 +142,20 @@ fn climb(ways: &mut Ways, stair: &str, x: Span, storey: u8) {
     }
 }
 
+/// What belongs in a stairwell: the landing of every storey, the flights and half landings
+/// between them, and the wall that they turn around.
+fn flight_of(stair: &str, storeys: Range<u8>) -> Vec<Occupant> {
+    let last = storeys.end - 1;
+    let storey = |k: u8| {
+        let name = format!("{NAME}/{stair}/{k}");
+        let climb = ["/up", "/half", "/on"].map(|part| Occupant::Walkway(format!("{name}{part}")));
+        let spine = Occupant::Part(format!("{NAME}/{stair}/spine/{k}"));
+        let climb = climb.into_iter().filter(move |_| k < last);
+        [Occupant::Walkway(name), spine].into_iter().chain(climb)
+    };
+    storeys.flat_map(storey).collect()
+}
+
 pub fn build(draft: &mut Draft) {
     let [k6, k7, k8] = [level(6), level(7), level(8)];
     draft.owner(NAME, 0).envelope(&[
@@ -150,6 +167,16 @@ pub fn build(draft: &mut Draft) {
     // The hall takes the height of two storeys.
     draft.void("hall", SOUTH[2], [SOUTH_Z[0], -2.4], [level(1), level(2) - SLAB - 0.25]);
     draft.shaft("first-shaft", FIRST, NORTH_Z, [level(3) + 3.0, k8 - SLAB]);
+    draft.stairwell(
+        "first-stair",
+        (FIRST, NORTH_Z, [0.0, level(3) + 3.0]),
+        flight_of("first", 0..4),
+    );
+    draft.stairwell(
+        "second-stair",
+        (SECOND, NORTH_Z, [level(3), k6 - SLAB]),
+        flight_of("second", 3..6),
+    );
     for (name, x, storeys) in [("first", FIRST, 0..4), ("second", SECOND, 3..6)] {
         let wall = [x[0] + FLIGHT, x[1] - FLIGHT];
         let run = [HALF_LANDING[1], LANDING[0]];

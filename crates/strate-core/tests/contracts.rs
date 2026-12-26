@@ -85,7 +85,7 @@ fn envelope() -> Envelope {
 fn room(name: &str, x: [f32; 2], z: [f32; 2], base: f32, height: f32) -> Reserve {
     let owner = Some("house".into());
     let purpose = Purpose::Interior;
-    Reserve { name: name.into(), owner, purpose, outline: rect(x, z), base, height }
+    Reserve { name: name.into(), owner, purpose, outline: rect(x, z), base, height, admits: vec![] }
 }
 
 fn check(reserves: &[Reserve], structure: &Structure) -> Vec<Misfit> {

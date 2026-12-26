@@ -44,6 +44,7 @@ fn room() -> Reserve {
         outline: rect([0.0, 6.0], [0.0, 6.0]),
         base: 0.0,
         height: HEIGHT,
+        admits: vec![],
     }
 }
 

@@ -50,6 +50,15 @@ pub enum Purpose {
     Void,
 }
 
+/// Something that belongs in a shaft or a void.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Occupant {
+    /// A walkable surface by its name, with the plate under it.
+    Walkway(String),
+    /// A part by its name, such as the wall between two flights or a beam allowed to cross.
+    Part(String),
+}
+
 /// A volume set apart inside or beside a building. It is no playable room.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Reserve {
@@ -62,6 +71,8 @@ pub struct Reserve {
     pub base: f32,
     /// Clear height that it promises.
     pub height: f32,
+    /// The only things that may stand in a shaft or a void. An interior admits nothing.
+    pub admits: Vec<Occupant>,
 }
 
 impl Reserve {

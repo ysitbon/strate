@@ -3,7 +3,9 @@
 //! Walls are given whole. Walkways cut their own openings into them, so a door exists once.
 
 use glam::{Vec2, Vec3};
-use strate_core::contract::{Doorway, Entrance, Envelope, Purpose, Reserve, Tier, Window};
+use strate_core::contract::{
+    Doorway, Entrance, Envelope, Occupant, Purpose, Reserve, Tier, Window,
+};
 use strate_core::geometry::ConvexPolygon;
 use strate_core::structure::Role;
 
@@ -112,6 +114,7 @@ impl Draft {
             outline: outline(x, z),
             base: y[0],
             height: y[1] - y[0],
+            admits: Vec::new(),
         });
         self
     }
@@ -125,6 +128,18 @@ impl Draft {
     pub fn shaft(&mut self, name: &str, x: Span, z: Span, y: Span) -> &mut Self {
         self.site.keep_open(x, z, y);
         self.reserve(name, Purpose::Shaft, x, z, y)
+    }
+
+    /// The volume around a stair. It names what belongs in it, so that anything else is found.
+    pub fn stairwell(
+        &mut self,
+        name: &str,
+        (x, z, y): (Span, Span, Span),
+        admits: Vec<Occupant>,
+    ) -> &mut Self {
+        self.shaft(name, x, z, y);
+        self.program.reserves.last_mut().expect("just added").admits = admits;
+        self
     }
 
     pub fn void(&mut self, name: &str, x: Span, z: Span, y: Span) -> &mut Self {

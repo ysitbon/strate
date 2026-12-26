@@ -4,15 +4,16 @@ use std::collections::BTreeSet;
 
 use crate::explorer::Explorer;
 use district_demo::{BODY, CLEARANCE, District, Layout, PRIVATE, PUBLIC, STAIRS};
-use glam::{Vec2, Vec3Swizzles};
+use glam::{Vec2, Vec3, Vec3Swizzles};
 use strate_core::contract::{
     Purpose, StairRule, clear_opening, drifts, entrance_fault, flights, headroom, misfits,
     overhangs, shaft_blockers, stair_faults, window_fault,
 };
 use strate_core::convex::ConvexSolid;
+use strate_core::geometry::{Bounds, OrientedBox};
 use strate_core::id::{PassageId, SurfaceId};
 use strate_core::routes::{reachable, shortest_route};
-use strate_core::structure::{Part, all_obstructions};
+use strate_core::structure::{Era, Part, Role, Structure, all_obstructions};
 use strate_core::surface::{Access, Surface};
 
 fn district() -> District {
@@ -64,6 +65,25 @@ fn volumes_fit_and_keep_their_promise() {
             .map(|id| part_name(&district, id))
             .collect();
         assert!(blockers.is_empty(), "{} is crossed by {blockers:?}", reserve.name);
+    }
+}
+
+#[test]
+fn a_slab_added_to_a_stairwell_is_reported() {
+    let district = district();
+    for name in ["residence/first-stair", "residence/second-stair"] {
+        let well = district.program.reserves.iter().find(|r| r.name == name).unwrap();
+        let (min, max) = well.outline.bounds();
+        let middle = well.base + well.height * 0.5;
+        let across = Bounds::new(
+            Vec3::new(min.x - 1.0, middle, min.y + 1.0),
+            Vec3::new(max.x + 1.0, middle + 0.2, min.y + 1.4),
+        );
+        let slab =
+            Part::new("late/slab", "late", Era(1), Role::Slab, OrientedBox::from_bounds(across));
+        let parts = district.structure.parts().cloned().chain([slab.clone()]);
+        let rebuilt = Structure::new(parts).unwrap();
+        assert_eq!(shaft_blockers(&rebuilt, well), [slab.id].into(), "{name}");
     }
 }
 
