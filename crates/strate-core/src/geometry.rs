@@ -56,26 +56,8 @@ impl ConvexPolygon {
 
     /// Convex hull of a point cloud. Returns `None` when the points are collinear.
     #[must_use]
-    pub fn hull(mut points: Vec<Vec2>) -> Option<Self> {
-        points.sort_by(|a, b| a.x.total_cmp(&b.x).then(a.y.total_cmp(&b.y)));
-        let mut hull: Vec<Vec2> = Vec::with_capacity(points.len() + 1);
-        for pass in 0..2 {
-            let floor = hull.len();
-            for &p in &points {
-                while hull.len() >= floor + 2 {
-                    let (a, b) = (hull[hull.len() - 2], hull[hull.len() - 1]);
-                    if (b - a).perp_dot(p - b) > 1e-6 {
-                        break;
-                    }
-                    hull.pop();
-                }
-                hull.push(p);
-            }
-            hull.pop();
-            if pass == 0 {
-                points.reverse();
-            }
-        }
+    pub fn hull(points: Vec<Vec2>) -> Option<Self> {
+        let hull = hull_corners(points, 1e-6);
         (hull.len() >= 3 && signed_area(&hull) > 1e-6).then_some(Self { points: hull })
     }
 
@@ -173,6 +155,53 @@ impl ConvexPolygon {
         Some(out)
     }
 
+    /// What is left once `hole` is taken out, as convex pieces that do not overlap.
+    #[must_use]
+    pub fn without(&self, hole: &Self) -> Vec<Self> {
+        if self.intersection(hole).is_none() {
+            return vec![self.clone()];
+        }
+        let mut rest = self.clone();
+        let mut out = Vec::new();
+        for (a, b) in hole.edges() {
+            let n = perp((b - a).normalize());
+            let offset = n.dot(a);
+            out.extend(rest.clip(-n, -offset));
+            match rest.clip(n, offset) {
+                Some(inside) => rest = inside,
+                None => break,
+            }
+        }
+        out
+    }
+
+    /// Moves every edge outward by `distance`, or inward when it is negative. Returns `None`
+    /// when nothing remains.
+    ///
+    /// Sharp corners are cut back, so that no point of the result lies farther than
+    /// `distance * 2.0.sqrt()` from the original. They still reach farther than `distance`, so a
+    /// result cannot decide whether something is that close.
+    #[must_use]
+    pub fn offset(&self, distance: f32) -> Option<Self> {
+        let (min, max) = self.bounds();
+        let room = Vec2::splat(distance.max(0.0) * 2.0 + 0.1);
+        let mut out = Self::rect(min - room, max + room);
+        for (a, b) in self.edges() {
+            let n = perp((b - a).normalize());
+            out = out.clip(n, n.dot(a) - distance)?;
+        }
+        let n = self.points.len();
+        for i in 0..n {
+            let (a, b, c) = (self.points[i], self.points[(i + 1) % n], self.points[(i + 2) % n]);
+            let (before, after) = (perp((b - a).normalize()), perp((c - b).normalize()));
+            if distance > 0.0 && before.dot(after) < -1e-3 {
+                let middle = (before + after).normalize();
+                out = out.clip(middle, middle.dot(b) - distance)?;
+            }
+        }
+        Some(out)
+    }
+
     /// Displacement that moves a disk clear of the polygon, or `None` if it already is.
     #[must_use]
     pub fn push_out(&self, p: Vec2, radius: f32) -> Option<Vec2> {
@@ -197,9 +226,36 @@ impl ConvexPolygon {
     }
 }
 
+/// Corners of a convex hull in order. A corner that turns by `least` or less is left out, twice
+/// the area in square meters that it adds. Points on one line leave its two ends.
+fn hull_corners(mut points: Vec<Vec2>, least: f32) -> Vec<Vec2> {
+    points.sort_by(|a, b| a.x.total_cmp(&b.x).then(a.y.total_cmp(&b.y)));
+    let mut hull: Vec<Vec2> = Vec::with_capacity(points.len() + 1);
+    for pass in 0..2 {
+        let floor = hull.len();
+        for &p in &points {
+            while hull.len() >= floor + 2 {
+                let (a, b) = (hull[hull.len() - 2], hull[hull.len() - 1]);
+                if (b - a).perp_dot(p - b) > least {
+                    break;
+                }
+                hull.pop();
+            }
+            hull.push(p);
+        }
+        hull.pop();
+        if pass == 0 {
+            points.reverse();
+        }
+    }
+    hull
+}
+
+/// Measured from the first point. From the origin, the area of a small polygon far away would
+/// drown in rounding.
 fn signed_area(points: &[Vec2]) -> f32 {
-    let n = points.len();
-    (0..n).map(|i| points[i].perp_dot(points[(i + 1) % n])).sum::<f32>() * 0.5
+    let Some((&first, rest)) = points.split_first() else { return 0.0 };
+    rest.windows(2).map(|w| (w[0] - first).perp_dot(w[1] - first)).sum::<f32>() * 0.5
 }
 
 /// Axis-aligned bounds.
@@ -324,6 +380,28 @@ impl OrientedBox {
         widest
     }
 
+    /// Lowest and highest elevations of the box over a plan position.
+    #[must_use]
+    pub fn span_over(&self, p: Vec2) -> Option<(f32, f32)> {
+        let inverse = self.rotation.inverse();
+        let start = inverse * (Vec3::new(p.x, 0.0, p.y) - self.center);
+        let up = inverse * Vec3::Y;
+        let (mut low, mut high) = (f32::MIN, f32::MAX);
+        for i in 0..3 {
+            if up[i].abs() < 1e-6 {
+                if start[i].abs() > self.half[i] {
+                    return None;
+                }
+                continue;
+            }
+            let t0 = (-self.half[i] - start[i]) / up[i];
+            let t1 = (self.half[i] - start[i]) / up[i];
+            low = low.max(t0.min(t1));
+            high = high.min(t0.max(t1));
+        }
+        (low < high).then_some((low, high))
+    }
+
     /// Whether the segment meets the box after growing it by `inflate` on every side.
     #[must_use]
     pub fn meets_segment(&self, from: Vec3, to: Vec3, inflate: f32) -> bool {
@@ -362,6 +440,23 @@ impl OrientedBox {
             let [a, b, c, d] = [0, 1, 5, 4].map(|i: usize| corners[i].xz());
             return ConvexPolygon::new(vec![a, b, c, d]);
         }
+        ConvexPolygon::hull(self.points_between(low, high))
+    }
+
+    /// Corners of the same outline in order, however thin it is. A post of a millimeter leaves
+    /// too little area for a polygon, and at least two corners here.
+    #[must_use]
+    pub fn outline_between(&self, low: f32, high: f32) -> Vec<Vec2> {
+        if self.is_upright() {
+            let corners = self.corners();
+            return [0, 1, 5, 4].map(|i: usize| corners[i].xz()).to_vec();
+        }
+        hull_corners(self.points_between(low, high), 0.0)
+    }
+
+    /// Corners between two elevations, and points where edges cross either one.
+    fn points_between(&self, low: f32, high: f32) -> Vec<Vec2> {
+        let corners = self.corners();
         let mut points = Vec::with_capacity(32);
         points.extend(corners.iter().filter(|c| c.y >= low && c.y <= high).map(|c| c.xz()));
         for i in 0..8_usize {
@@ -378,7 +473,7 @@ impl OrientedBox {
                 }
             }
         }
-        ConvexPolygon::hull(points)
+        points
     }
 
     #[must_use]
@@ -440,6 +535,16 @@ mod tests {
     }
 
     #[test]
+    fn a_leaning_box_is_measured_over_each_point() {
+        let flight = OrientedBox::beam(Vec3::ZERO, Vec3::new(4.0, 3.0, 0.0), 2.0, 0.4);
+        let (low, high) = flight.span_over(Vec2::new(2.0, 0.5)).unwrap();
+        assert!((low + high - 3.0).abs() < 1e-4 && (high - low - 0.5).abs() < 1e-4, "{low} {high}");
+        assert_eq!(flight.span_over(Vec2::new(2.0, 1.5)), None);
+        let (low, high) = cube(Vec3::Y).span_over(Vec2::ZERO).unwrap();
+        assert!((low - 0.5).abs() < 1e-6 && (high - 1.5).abs() < 1e-6);
+    }
+
+    #[test]
     fn subtraction_preserves_volume_around_an_opening() {
         let wall = OrientedBox::from_bounds(Bounds::new(Vec3::ZERO, Vec3::new(6.0, 4.0, 1.0)));
         let door = Bounds::new(Vec3::new(2.0, 0.0, -1.0), Vec3::new(4.0, 3.0, 2.0));
@@ -457,6 +562,36 @@ mod tests {
         let low = beam.footprint_between(0.0, 2.0).unwrap().bounds();
         assert!(low.1.x < 2.5, "the slice must not cover the whole beam: {low:?}");
         assert!(beam.footprint_between(12.0, 14.0).is_none());
+    }
+
+    #[test]
+    fn a_hole_leaves_pieces_that_add_up() {
+        // Far from the origin, where rounding is at its worst.
+        let at = Vec2::new(900.0, -700.0);
+        let floor = ConvexPolygon::rect(at, at + Vec2::splat(6.0));
+        let turned = [(3.0, 1.0), (5.0, 3.0), (3.0, 5.0), (1.0, 3.0)];
+        let hole = ConvexPolygon::new(turned.map(|(x, z)| at + Vec2::new(x, z)).to_vec()).unwrap();
+        let pieces = floor.without(&hole);
+        let area: f32 = pieces.iter().map(ConvexPolygon::area).sum();
+        assert!((area - 28.0).abs() < 1e-2, "{area}");
+        assert!(pieces.iter().all(|p| p.intersection(&hole).is_none_or(|s| s.area() < 1e-2)));
+        let away = ConvexPolygon::rect(at + Vec2::splat(7.0), at + Vec2::splat(8.0));
+        assert_eq!(floor.without(&away).len(), 1, "not cut for nothing");
+        assert!(hole.without(&floor).is_empty());
+    }
+
+    #[test]
+    fn an_offset_moves_edges_without_growing_spikes() {
+        let square = ConvexPolygon::rect(Vec2::ZERO, Vec2::splat(2.0));
+        assert!((square.offset(0.5).unwrap().area() - 9.0).abs() < 1e-4);
+        assert!((square.offset(-0.5).unwrap().area() - 1.0).abs() < 1e-4);
+        assert!(square.offset(-1.1).is_none());
+        // A plain miter would send the sharp corner ten times farther.
+        let blade = vec![Vec2::ZERO, Vec2::new(10.0, -1.0), Vec2::new(10.0, 1.0)];
+        let blade = ConvexPolygon::new(blade).unwrap();
+        let grown = blade.offset(0.1).unwrap();
+        assert!(blade.points().iter().all(|p| grown.contains(*p, -0.09)));
+        assert!(grown.points().iter().all(|p| blade.distance(*p) < 0.1415), "{grown:?}");
     }
 
     #[test]

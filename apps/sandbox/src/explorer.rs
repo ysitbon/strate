@@ -3,7 +3,7 @@
 use std::time::Instant;
 
 use bevy::prelude::*;
-use district_demo::{BODY, Landmark};
+use district_demo::BODY;
 use strate_core::surface::Footing;
 use strate_core::walk::walk;
 
@@ -99,18 +99,19 @@ fn jump(
     world: Res<LogicalWorld>,
     mut explorer: Single<&mut Explorer>,
 ) {
+    const KEYS: [KeyCode; 6] = [
+        KeyCode::Digit1,
+        KeyCode::Digit2,
+        KeyCode::Digit3,
+        KeyCode::Digit4,
+        KeyCode::Digit5,
+        KeyCode::Digit6,
+    ];
     let target = if keys.just_pressed(KeyCode::Backspace) {
         Some(world.0.spawn())
     } else {
-        [
-            (KeyCode::Digit1, Landmark::LowerPlaza),
-            (KeyCode::Digit2, Landmark::WestDock),
-            (KeyCode::Digit3, Landmark::UpperNave),
-            (KeyCode::Digit4, Landmark::EastDock),
-        ]
-        .into_iter()
-        .find(|(key, _)| keys.just_pressed(*key))
-        .map(|(_, landmark)| world.0.landmark(landmark))
+        let mut places = KEYS.into_iter().zip(world.0.places());
+        places.find(|(key, _)| keys.just_pressed(*key)).map(|(_, place)| world.0.footing(place))
     };
     if let Some(footing) = target {
         explorer.footing = footing;

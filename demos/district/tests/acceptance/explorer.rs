@@ -22,7 +22,12 @@ impl<'a> Explorer<'a> {
     pub fn on(district: &'a District, surface: &str) -> Self {
         let surface = district.map.surface_named(surface).unwrap();
         let footing = Footing { surface: surface.id, position: surface.center() };
-        Self { district, footing, visited: vec![surface.id] }
+        Self::resume(district, footing)
+    }
+
+    /// Goes on from where a body stands, for example after a door was closed.
+    pub fn resume(district: &'a District, footing: Footing) -> Self {
+        Self { district, footing, visited: vec![footing.surface] }
     }
 
     fn floor(&self) -> &'a Surface {
@@ -58,6 +63,8 @@ impl<'a> Explorer<'a> {
             self.push(offset.clamp_length_max(4.3 / 60.0));
             let after = self.footing.position;
             let rise = (after.y - before.y).abs();
+            let run = after.xz().distance(before.xz());
+            assert!(run < 4.4 / 60.0, "moved by {run} m in one step on {}", self.surface());
             assert!(rise < 0.06, "jumped by {rise} m on {}", self.surface());
             assert!(
                 after.distance(before) > 1e-4,
@@ -77,6 +84,11 @@ impl<'a> Explorer<'a> {
             self.walk_to(point.x, point.z);
         }
         assert_eq!(self.footing.surface, goal);
+    }
+
+    /// Whether the walk stepped from one of two floors to the other.
+    pub fn crossed(&self, a: SurfaceId, b: SurfaceId) -> bool {
+        self.visited.windows(2).any(|w| w == [a, b] || w == [b, a])
     }
 
     /// Visits named surfaces in order.

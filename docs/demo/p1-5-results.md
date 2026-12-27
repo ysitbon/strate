@@ -1,8 +1,8 @@
 # P1.5 results
 
-This page records what P1.5 changed, how it was checked, and what is still open. It covers steps V1–V6 of [ADR-0003](../adr/ADR-0003-player-visibility.md) on the unchanged P1 district. P1.6 and later slices are not started.
+This page records what P1.5 changed, how it was checked, and what is still open. It covers steps V1–V6 of [ADR-0003](../adr/ADR-0003-player-visibility.md) on the unchanged P1 district.
 
-**The project owner has played the hybrid view twice and reported four defects, all fixed below. They have not yet played the last two fixes.** Every image and clip below comes from a scripted run.
+**Accepted for this iteration.** The project owner played the hybrid view, reported four defects, all fixed below, then reviewed the result by hand and accepted it. The hybrid view is now the reference implementation. The [known limitations](#known-limitations) still apply. Every image and clip below comes from a scripted run.
 
 ## The hybrid view
 
@@ -295,9 +295,7 @@ The peak of "In and out" is the large roof in front of the gallery, which sinks 
 
 ## Next
 
-1. The project owner walks the district and compares the modes with F9.
-2. Remove the older modes once the hybrid view is accepted.
-3. P1.6 follows [plan V5](plan-v5.md). It should keep these view settings and declare a space for each room.
+P1.6 reuses this view in a denser section and declares a space for each room. See its [results](p1-6-results.md). The older modes stay available with F9 for comparisons.
 
 ## First version: the local dissolve
 

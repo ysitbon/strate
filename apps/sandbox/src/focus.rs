@@ -24,6 +24,8 @@ pub struct Site<'a> {
 
 /// Points in one patch, so that a set of them fits in a word.
 const SAMPLES: usize = 64;
+/// Height between the feet and a doorway from which it belongs to another storey, in meters.
+const STOREY: f32 = 2.5;
 /// Distance added before a space that was shown is left out again.
 const LEAVE: f32 = 1.0;
 /// Height of the point that stands for a doorway or a gate.
@@ -88,7 +90,8 @@ impl Focus {
         let occupied = spaces.of_floor(footing.surface);
         let near = |portal: &Portal, beyond: Option<SpaceId>| {
             let shown = beyond.is_some() && previous.patches.iter().any(|p| p.space == beyond);
-            away(portal) < reach.doorway + if shown { LEAVE } else { 0.0 }
+            let apart = (portal.middle().y - footing.position.y).abs();
+            apart < STOREY && away(portal) < reach.doorway + if shown { LEAVE } else { 0.0 }
         };
         let mut entered: Vec<&Space> = occupied.into_iter().collect();
         let mut open: VecDeque<SurfaceId> = VecDeque::new();
@@ -245,7 +248,7 @@ fn outdoors(map: &WalkMap, floors: Vec<SurfaceId>, feet: Vec2, reach: f32) -> Pa
 #[cfg(test)]
 mod tests {
     use super::*;
-    use district_demo::District;
+    use district_demo::{District, Layout};
 
     const REACH: Reach = Reach { ground: 8.0, doorway: 3.5 };
 
@@ -315,13 +318,14 @@ mod tests {
 
     #[test]
     fn a_set_of_samples_fits_in_a_word_everywhere() {
-        let district = District::reference();
-        for surface in district.map.surfaces() {
-            let at = surface.boundary.center();
-            let focus = seen(&district, &surface.name, at.x, at.y, &Focus::default());
-            assert!(!focus.patches.is_empty(), "{}", surface.name);
-            for patch in &focus.patches {
-                assert!((1..=SAMPLES).contains(&patch.samples.len()), "{}", surface.name);
+        for district in Layout::ALL.map(District::of) {
+            for surface in district.map.surfaces() {
+                let at = surface.boundary.center();
+                let focus = seen(&district, &surface.name, at.x, at.y, &Focus::default());
+                assert!(!focus.patches.is_empty(), "{}", surface.name);
+                for patch in &focus.patches {
+                    assert!((1..=SAMPLES).contains(&patch.samples.len()), "{}", surface.name);
+                }
             }
         }
     }

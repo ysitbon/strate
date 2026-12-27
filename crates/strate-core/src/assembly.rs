@@ -176,7 +176,7 @@ enum State {
 }
 
 /// Rails, pilasters, and brackets. They belong to a mass.
-fn is_detail(part: &Part) -> bool {
+pub(crate) fn is_detail(part: &Part) -> bool {
     matches!(part.role, Role::Trim | Role::Bracket)
 }
 

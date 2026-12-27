@@ -1,4 +1,4 @@
-//! Playable graybox of the reference district.
+//! Playable graybox of the authored layouts.
 
 mod bench;
 mod camera;
@@ -32,6 +32,7 @@ mod record;
 mod region;
 mod reveal;
 mod route;
+mod scenes;
 mod schedule;
 mod still;
 mod trace;
@@ -73,7 +74,7 @@ fn main() -> AppExit {
         }
         None => WindowResolution::new(1600, 900),
     };
-    let district = District::reference();
+    let district = District::of(options.layout);
     let district_ready = launched.elapsed();
     let mut app = App::new();
     app.add_plugins(DefaultPlugins.set(WindowPlugin {

@@ -4,8 +4,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use glam::{Vec2, Vec3, Vec3Swizzles};
+use glam::{Vec3, Vec3Swizzles};
 
+use crate::convex::ConvexSolid;
 use crate::geometry::{Bounds, ConvexPolygon, OrientedBox};
 use crate::id::{GroupId, PartId, SurfaceId};
 use crate::solids::SolidIndex;
@@ -289,62 +290,30 @@ pub struct Clearance {
     pub headroom: f32,
 }
 
-/// Slices the free volume above a surface into upright boxes following its slope.
-/// Each slice is a plan polygon with its lowest and highest obstructed elevations.
-#[must_use]
-pub fn walking_envelope(surface: &Surface, clearance: Clearance) -> Vec<(ConvexPolygon, f32, f32)> {
-    let gradient = surface.gradient();
-    if surface.is_flat() {
-        let y = surface.center().y;
-        return vec![(surface.boundary.clone(), y + clearance.step, y + clearance.headroom)];
-    }
-    let uphill = gradient.normalize();
-    let along = |p: &Vec2| uphill.dot(*p);
-    let points = surface.boundary.points();
-    let start = points.iter().map(along).fold(f32::MAX, f32::min);
-    let end = points.iter().map(along).fold(f32::MIN, f32::max);
-    let count = ((end - start) / 0.5).ceil().max(1.0);
-    let length = (end - start) / count;
-    let base = surface.elevation_range().0;
-    (0..count as u32)
-        .filter_map(|i| {
-            let (from, to) = (length * i as f32, length * (i + 1) as f32);
-            let strip =
-                surface.boundary.clip(uphill, start + from)?.clip(-uphill, -(start + to))?;
-            let rise = gradient.length();
-            Some((
-                strip,
-                base + rise * to + clearance.step,
-                base + rise * from + clearance.headroom,
-            ))
-        })
-        .collect()
-}
-
-/// Parts that intrude into the free space above a walkable surface.
+/// Parts that intrude into the free space above a walkable surface, which follows its slope.
 #[must_use]
 pub fn obstructions(
     structure: &Structure,
     surface: &Surface,
     clearance: Clearance,
 ) -> BTreeSet<PartId> {
-    let mut out = BTreeSet::new();
-    for (strip, low, high) in walking_envelope(surface, clearance) {
-        let (min, max) = strip.bounds();
-        let request =
-            Bounds { min: Vec3::new(min.x, low, min.y), max: Vec3::new(max.x, high, max.y) };
-        structure.solids.for_each_near(&request, 0.0, |solid| {
-            let intrudes = solid
-                .shape
-                .footprint_between(low, high)
-                .and_then(|f| f.intersection(&strip))
-                .is_some_and(|shared| shared.area() > 0.01);
-            if intrudes {
-                out.insert(solid.part);
-            }
-        });
-    }
-    out
+    let floor = surface.plane();
+    let (min, max) = surface.boundary.bounds();
+    let (low, high) = surface.elevation_range();
+    let request = Bounds {
+        min: Vec3::new(min.x, low + clearance.step, min.y),
+        max: Vec3::new(max.x, high + clearance.headroom, max.y),
+    };
+    let intrudes = |part: &Part| {
+        ConvexSolid::from(&part.shape)
+            .within(&surface.boundary)
+            .and_then(|s| s.clip(floor.raised(clearance.step)))
+            .and_then(|s| s.clip(floor.raised(clearance.headroom).flipped()))
+            .and_then(|s| s.plan())
+            .is_some_and(|shared| shared.area() > 0.01)
+    };
+    let near = structure.solids.parts_near(&request, 0.0);
+    near.into_iter().filter(|id| structure.part(*id).is_some_and(intrudes)).collect()
 }
 
 /// Every obstruction in a map, as pairs of surface and part.

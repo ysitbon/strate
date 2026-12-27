@@ -3,16 +3,18 @@
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, BinaryHeap};
 
-use glam::Vec3;
+use glam::{Vec3, Vec3Swizzles};
 
 use crate::id::SurfaceId;
-use crate::surface::{Portal, WalkMap};
+use crate::surface::{Portal, Surface, WalkMap};
+use crate::tolerance::JOINT_TOLERANCE;
 
 /// A walk from one surface to another.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Route {
     pub surfaces: Vec<SurfaceId>,
-    /// Start, the middle of each portal, then the end.
+    /// Start, the middle of each portal, then the end. A turn between two portals on one edge,
+    /// as on the landing of a stair, goes through the middle of the floor.
     pub waypoints: Vec<Vec3>,
     pub length: f32,
 }
@@ -55,6 +57,10 @@ pub fn shortest_route(
     let mut cursor = to;
     while cursor != from {
         let (_, previous, entered) = best.get(&cursor)?;
+        let floor = map.surface(cursor)?;
+        if waypoints.last().is_some_and(|left| hugs_an_edge(floor, *entered, *left)) {
+            waypoints.push(floor.center());
+        }
         waypoints.push(*entered);
         cursor = (*previous)?;
         surfaces.push(cursor);
@@ -64,6 +70,13 @@ pub fn shortest_route(
     waypoints.reverse();
     let length = waypoints.windows(2).map(|w| w[0].distance(w[1])).sum();
     Some(Route { surfaces, waypoints, length })
+}
+
+/// Whether a straight line across a floor runs along its boundary.
+fn hugs_an_edge(floor: &Surface, from: Vec3, to: Vec3) -> bool {
+    let middle = from.lerp(to, 0.5).xz();
+    from.distance(to) > JOINT_TOLERANCE
+        && floor.boundary.inside_distance(middle) < 2.0 * JOINT_TOLERANCE
 }
 
 /// Surfaces reachable through open portals accepted by `allowed`.

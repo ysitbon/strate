@@ -11,6 +11,8 @@ use crate::ways::Edging;
 /// Longest run between two posts.
 const BAY: f32 = 2.2;
 const HEIGHT: f32 = 1.0;
+/// Width of a post. One that stands at the end of an edge reaches past it by half of this.
+pub const POST: f32 = 0.12;
 
 /// Edging parts for one surface. Skips edges already closed by a wall or shared with
 /// another floor that carries the edging itself.
@@ -53,8 +55,8 @@ pub fn along(map: &WalkMap, structure: &Structure, id: SurfaceId, edging: Edging
                             OrientedBox::beam(
                                 foot - Vec3::Y * 0.35,
                                 foot + Vec3::Y * HEIGHT,
-                                0.12,
-                                0.12,
+                                POST,
+                                POST,
                             ),
                         );
                     }

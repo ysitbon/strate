@@ -7,6 +7,7 @@ use std::fmt;
 
 use glam::{Vec2, Vec3, Vec3Swizzles};
 
+use crate::convex::Plane;
 use crate::geometry::{ConvexPolygon, closest_on_segment, perp};
 use crate::id::{PassageId, PortalId, SurfaceId};
 use crate::tolerance::JOINT_TOLERANCE;
@@ -55,6 +56,13 @@ impl Surface {
     #[must_use]
     pub fn center(&self) -> Vec3 {
         self.at(self.boundary.center())
+    }
+
+    /// The plane of the floor, facing up. Heights are vertical, also above a slope.
+    #[must_use]
+    pub fn plane(&self) -> Plane {
+        let normal = Vec3::new(-self.gradient.x, 1.0, -self.gradient.y);
+        Plane { normal, offset: self.level }
     }
 
     /// Rise per meter in plan, pointing uphill.
@@ -310,7 +318,12 @@ pub struct WalkMap {
 }
 
 impl WalkMap {
-    fn assemble(surfaces: Vec<Surface>, portals: Vec<Portal>, passages: Vec<Passage>) -> Self {
+    /// Every list is sorted by identity.
+    pub(crate) fn assemble(
+        surfaces: Vec<Surface>,
+        portals: Vec<Portal>,
+        passages: Vec<Passage>,
+    ) -> Self {
         let mut map = Self {
             around: vec![Vec::new(); surfaces.len()],
             barriers: vec![Vec::new(); surfaces.len()],

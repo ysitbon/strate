@@ -1,6 +1,6 @@
 # ADR-0003 — Player visibility in layered spaces
 
-**Status** — V1–V6 implemented in P1.5, pending acceptance by the project owner. See [Outcome](#outcome) and the [P1.5 results](../demo/p1-5-results.md). Extends A02, A04, A05 and A10 of [ADR-0001](ADR-0001-STRATE.md). Applies to the player camera in the sandbox. Inspection and explicit diagnostic cutaways have their own controls.
+**Status** — Accepted. V1–V6 were implemented in P1.5. The project owner reviewed them by hand and accepted them for this iteration, so the hybrid view is the reference. Its known limits remain. P1.6 added [declared buildings](#declared-buildings), which await review with that slice. See [Outcome](#outcome), the [P1.5 results](../demo/p1-5-results.md), and the [P1.6 results](../demo/p1-6-results.md). Extends A02, A04, A05 and A10 of [ADR-0001](ADR-0001-STRATE.md). Applies to the player camera in the sandbox. Inspection and explicit diagnostic cutaways have their own controls.
 
 ## Problem observed in P1
 
@@ -143,6 +143,23 @@ A mass gives way when its owner hides at least 6 % of an area. Beside a room, a 
 
 **Cost.** Decisions are taken again only after the eye or the feet move by 0.2 m, or when the world or a setting changes. The assembly is rebuilt only when parts change.
 
+### Declared buildings
+
+Added in P1.6. V6 judges each mass by what it hides. That is enough around low buildings, but not inside an eight-storey one: it left slabs, walls, and stairs of other storeys in view, each for a good local reason.
+
+A building may now declare its **envelope**, the solid outline used by the contracts of [ADR-0002](ADR-0002-spatial-contracts.md). The view uses the same data. No rule knows a name, a district, or a landmark, and a world that declares nothing keeps the decisions of V6.
+
+| Situation | Rule |
+|---|---|
+| The figure is inside | The building opens at the storey in use. Everything above its ceiling is hidden, and the camera side is cut as in V6. |
+| The building stands in front | It leaves whole, instead of in slices |
+| Floors of the building | They behave like slabs. An upper floor of a building that opens keeps nothing in view. |
+| Buildings that touch | Neither holds the other up in the picture. Opening one does not bring back its neighbor. |
+| A doorway more than 2.5 m above or below the feet | It belongs to another storey and reveals nothing yet |
+| The camera is farther away | Open ground counts farther too, in proportion to the distance. At 30.7 m it is the 8 m of V6. |
+
+Masses of a declared building that leave together share one row of the table. If one of them has to return first, it gets a row of its own and continues from the same height.
+
 ## Regression protocol
 
 1. **Previously hidden floor.** Start beneath a deck, let it reach shadow-only, then make it active without clearing history. Test the first update and the next 30 frames. Repeat with a partially faded deck, a normal portal crossing and a stage relocation. Assert full opacity, camera visibility and no stale hiding state on every active section.
@@ -178,7 +195,7 @@ V1–V4 and V6 live in the sandbox. V5 adds two modules to `strate-core` and a l
 | Shadows of removed masses | Kept | The light in a room does not change when its roof leaves the view. The interior stays as dark as it really is. |
 | Docks and bridges | Never removed | Hiding the East Dock exposed the structure below it and revealed nothing |
 
-F9 cycles through the hybrid mode, the dissolve alone, and the P1 hiding. F4 turns everything off. `--occlusion` selects a mode for scripted runs. The older modes stay until the project owner accepts the hybrid one.
+F9 cycles through the hybrid mode, the dissolve alone, and the P1 hiding. F4 turns everything off. `--occlusion` selects a mode for scripted runs. The older modes stay for comparisons.
 
 ### Rejected options
 
@@ -192,5 +209,7 @@ F9 cycles through the hybrid mode, the dissolve alone, and the P1 hiding. F4 tur
 ### Limits
 
 - Spaces are declared by hand. A place without one is treated as open ground.
+- Envelopes are declared by hand too. Upper storeys of a building without one are judged mass by mass.
+- Structure above a tall hall leaves the view with its roof. A player on the floor of the hall does not see what spans it.
 - The table holds 511 masses at once. Beyond that, a mass stays whole. The busiest place in the district is covered by a test.
-- The search is limited to what lies between the eye and the area, so its cost follows local density, not the size of the city. Only this district has been measured.
+- The search is limited to what lies between the eye and the area, so its cost follows local density, not the size of the city. Two layouts have been measured.

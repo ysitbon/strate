@@ -1,6 +1,6 @@
 # ADR-0002 — Building envelopes and usable space
 
-**Status** — Proposed after the P1 walkthrough. Applies to buildings intended for entry. Extends A02, A03, A06, A09 and A10 of [ADR-0001](ADR-0001-STRATE.md). The [district plan](../demo/plan-v5.md) supplies example dimensions and milestones.
+**Status** — Proposed after the P1 walkthrough. S1, S2, S3 and S6 are implemented in [`strate-core::contract`](../../crates/strate-core/src/contract/mod.rs) and checked on the [P1.6 section](../demo/p1-6-results.md). S4 and S5 belong to P1.7. Applies to buildings intended for entry. Extends A02, A03, A06, A09 and A10 of [ADR-0001](ADR-0001-STRATE.md). The [district plan](../demo/plan-v5.md) supplies example dimensions and milestones.
 
 ## Decision
 
@@ -51,6 +51,12 @@ Count each region once per level using a documented boundary convention. Subtrac
 | S4 | Every retained structural part reaches an anchor. A merger has a supported shared floor and an actual opening connecting both sides. | A removed wall ID is replaced by solid fragments or the declared shared slab sits on an unrelated building. |
 | S5 | A change validates the final solids against affected routes, including cut fragments and previously existing solids beside newly opened routes. | Add a column in a lane and cut off its top in the same edit. The remaining column still blocks the lane. |
 | S6 | Regenerating a shell, entering a room or switching detail preserves world-space connections, access and IDs within the declared tolerances. | Loading a stair moves its upper threshold or reopens a closed gate. |
+
+### How the checks decide
+
+- **Validation is exact.** A pass or a failure comes from clipped shapes, or from bounds that prove the answer within a stated precision, never from sample points, because anything thinner than a grid slips through. The joint tolerance decides whether there is a fault. It does not change the areas and heights that are reported. It applies to contact, and never decides whether a solid exists.
+- **A protected volume names its occupants.** A shaft or a void lists the walkways and parts that belong in it. Everything else that crosses it is a fault, whatever its role, and even if it can be walked on. A void may cover a walkway along its foot.
+- **S6 applies to a world that nobody meant to change.** It compares what each threshold joins and which passage closes it, not only its shape. Additions pass. An edit that means to change a connection expects exactly that report.
 
 Use the controller on real passages as well as graph checks. A reserved future room only promises fit. Report it separately from rooms already reachable on foot.
 

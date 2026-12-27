@@ -3,7 +3,7 @@
 use bevy::asset::RenderAssetUsages;
 use bevy::mesh::{Indices, Mesh, PrimitiveTopology};
 use bevy::prelude::*;
-use district_demo::step_count;
+use district_demo::{Layout, Steps};
 use strate_core::geometry::{ConvexPolygon, OrientedBox};
 use strate_core::surface::Surface;
 
@@ -82,7 +82,12 @@ impl Facets {
 }
 
 /// Splits a surface into pieces no longer than `longest` and builds one mesh for each.
-pub fn floor_sections(surface: &Surface, thickness: f32, longest: f32) -> Vec<FloorSection> {
+pub fn floor_sections(
+    surface: &Surface,
+    layout: Layout,
+    thickness: f32,
+    longest: f32,
+) -> Vec<FloorSection> {
     let gradient = surface.gradient();
     let (min, max) = surface.boundary.bounds();
     let axis = if !surface.is_flat() {
@@ -104,7 +109,8 @@ pub fn floor_sections(surface: &Surface, thickness: f32, longest: f32) -> Vec<Fl
     let (start, end) = offsets.fold((f32::MAX, f32::MIN), |(a, b), v| (a.min(v), b.max(v)));
     let stepped = gradient.length() > STEPPED_GRADIENT;
     let (low, high) = surface.elevation_range();
-    let steps = if stepped { step_count(high - low) } else { 1 };
+    let flight = if stepped { layout.steps(high - low) } else { Steps { risers: 1, treads: 1 } };
+    let steps = flight.treads;
     let pieces = ((end - start) / longest).ceil().max(1.0) as u32;
     let slice = |from: f32, to: f32| {
         surface
@@ -132,7 +138,7 @@ pub fn floor_sections(surface: &Surface, thickness: f32, longest: f32) -> Vec<Fl
                     let bounds = (step as f32 / steps as f32, (step + 1) as f32 / steps as f32);
                     // Seen from above, treads need a contrast that light alone does not give.
                     facets.shade = if step % 2 == 0 { 0.8 } else { 1.0 };
-                    let tread = low + (high - low) * (step as f32 + 0.5) / steps as f32;
+                    let tread = low + (high - low) * flight.level(step);
                     facets.prism(&slice(bounds.0, bounds.1)?, |_| tread, soffit);
                 }
             } else {
@@ -224,9 +230,11 @@ mod tests {
     #[test]
     fn a_flight_covers_its_whole_run_once() {
         let flight = Surface::ramp("flight", Vec3::ZERO, Vec3::new(8.0, 3.0, 0.0), 3.0);
-        let sections = floor_sections(&flight, 0.5, 5.0);
-        assert_eq!(sections.len(), 2);
-        let length: f32 = sections.iter().map(|s| s.bounds.half.x * 2.0).sum();
-        assert!((length - Vec2::new(8.0, 3.0).length()).abs() < 0.01);
+        for layout in Layout::ALL {
+            let sections = floor_sections(&flight, layout, 0.5, 5.0);
+            assert_eq!(sections.len(), 2);
+            let length: f32 = sections.iter().map(|s| s.bounds.half.x * 2.0).sum();
+            assert!((length - Vec2::new(8.0, 3.0).length()).abs() < 0.01);
+        }
     }
 }

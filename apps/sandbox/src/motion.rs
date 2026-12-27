@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
-use district_demo::BODY;
+use district_demo::{BODY, Layout};
 use strate_core::geometry::OrientedBox;
 use strate_core::id::PartId;
 
@@ -18,7 +18,7 @@ use crate::LogicalWorld;
 use crate::dissolve::DissolveSettings;
 use crate::explorer::{Autopilot, Explorer, Intent};
 use crate::ground::Ground;
-use crate::headless::{app_with, camera_view, face, stands_behind};
+use crate::headless::{app_in, camera_view, face, stands_behind};
 use crate::occlusion::{Bulk, Masking, bulk, sight_targets};
 use crate::preview::look_ahead;
 use crate::projection::Section;
@@ -61,7 +61,7 @@ use Meets::{Bystanders, Obstacles};
 
 const RECESS: (&str, [f32; 2]) = ("foundry/rebuilt-recess", [-28.8, -2.0]);
 
-const SCENARIOS: &[Scenario] = &[
+const REFERENCE: &[Scenario] = &[
     Scenario {
         name: "straight to a rear wall, then stop",
         from: RECESS,
@@ -152,6 +152,45 @@ const SCENARIOS: &[Scenario] = &[
         name: "around a landing",
         from: ("lane/undercroft", [12.0, -17.0]),
         steps: &[(Vec2::NEG_Y, 1.2, false), (RIGHT, 0.6, false), (UP, 0.6, false)],
+        meets: Obstacles,
+    },
+];
+
+/// The section at human scale: through a facade, up a stair, and between buildings.
+const SCALE: &[Scenario] = &[
+    Scenario {
+        name: "from the street into the hall, and back",
+        from: ("low/street", [4.5, 3.0]),
+        steps: &[(Vec2::NEG_Y, 2.6, false), (Vec2::Y, 1.4, false), (REST, 0.3, false)],
+        meets: Obstacles,
+    },
+    Scenario {
+        name: "up a flight, around the landing, and up again",
+        from: ("residence/first/1", [2.2, -17.6]),
+        steps: &[
+            (Vec2::NEG_Y, 1.3, false),
+            (Vec2::X, 0.75, false),
+            (Vec2::Y, 1.2, false),
+            (REST, 0.3, false),
+        ],
+        meets: Obstacles,
+    },
+    Scenario {
+        name: "through a wall between two rooms",
+        from: ("residence/first/3", [2.2, -17.6]),
+        steps: &[(Vec2::NEG_X, 1.6, false), (REST, 0.3, false)],
+        meets: Obstacles,
+    },
+    Scenario {
+        name: "out onto the upper street",
+        from: ("residence/second/5", [-12.0, -17.6]),
+        steps: &[(Vec2::NEG_X, 1.2, false), (Vec2::Y, 1.6, false), (REST, 0.3, false)],
+        meets: Obstacles,
+    },
+    Scenario {
+        name: "below the viaduct",
+        from: ("low/street", [-8.0, 3.5]),
+        steps: &[(Vec2::NEG_X, 2.2, false), (Vec2::X, 0.6, false), (REST, 0.3, false)],
         meets: Obstacles,
     },
 ];
@@ -292,8 +331,11 @@ impl Judge {
 }
 
 fn run(masking: Masking, rate: f32) {
-    for scenario in SCENARIOS {
-        let mut app = app_with(masking);
+    let scenarios = [(Layout::Reference, REFERENCE), (Layout::Scale, SCALE)];
+    // The section was only ever meant for the hybrid mode.
+    let scenarios = &scenarios[..if masking == Masking::Hybrid { 2 } else { 1 }];
+    for (layout, scenario) in scenarios.iter().flat_map(|(l, all)| all.iter().map(|s| (*l, s))) {
+        let mut app = app_in(layout, masking);
         let seconds = 1.0 / rate;
         app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(seconds)));
         app.insert_resource(Autopilot);

@@ -5,13 +5,21 @@
 mod district;
 mod docks;
 mod foundry;
+mod layout;
 mod massing;
+mod program;
 mod rails;
+mod scale;
 mod site;
 mod spaces;
+mod storeys;
 mod three_thresholds;
 mod ways;
 
 pub use district::{BODY, CLEARANCE, District, GROUND, Landmark, Stage, UPPER_ASCENT};
 pub use foundry::GROUPS as FOUNDRY_GROUPS;
-pub use ways::step_count;
+pub use layout::{Layout, Place};
+pub use program::{PRIVATE, PUBLIC, Program, STAIRS};
+pub use scale::OWNERS as SCALE_OWNERS;
+pub use storeys::{CUT, Storey, stands_in};
+pub use ways::Steps;

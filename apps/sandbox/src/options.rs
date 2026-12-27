@@ -2,9 +2,12 @@
 
 use std::path::PathBuf;
 
+use district_demo::Layout;
+
 use crate::occlusion::Masking;
 
-const USAGE: &str = "usage: strate-sandbox [--occlusion off|legacy|dissolve|hybrid] [--size WIDTHxHEIGHT] \
+const USAGE: &str = "usage: strate-sandbox [--layout LAYOUT] [--occlusion off|legacy|dissolve|hybrid] \
+                     [--size WIDTHxHEIGHT] \
                      [--capture DIR | --record DIR | --still DIR | --bench | --bench-walk]";
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -27,6 +30,8 @@ pub enum Run {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Options {
     pub run: Run,
+    /// Which authored scene to open.
+    pub layout: Layout,
     /// How obstructions give way at launch.
     pub masking: Masking,
     /// Exact size in pixels, whatever the scale of the display.
@@ -35,9 +40,22 @@ pub struct Options {
 
 impl Options {
     pub fn parse(mut args: impl Iterator<Item = String>) -> Result<Self, String> {
-        let mut options = Self { run: Run::Play, masking: Masking::Hybrid, size: None };
+        let mut options = Self {
+            run: Run::Play,
+            layout: Layout::default(),
+            masking: Masking::Hybrid,
+            size: None,
+        };
         while let Some(argument) = args.next() {
             let run = match argument.as_str() {
+                "--layout" => {
+                    let layout = args.next().and_then(|name| Layout::named(&name));
+                    options.layout = layout.ok_or_else(|| {
+                        let known = Layout::ALL.map(Layout::name).join("|");
+                        format!("--layout needs {known}\n{USAGE}")
+                    })?;
+                    continue;
+                }
                 "--occlusion" => {
                     options.masking = match args.next().as_deref() {
                         Some("off") => Masking::Off,
@@ -84,7 +102,8 @@ mod tests {
     #[test]
     fn arguments_are_checked() {
         let parse = |line: &str| Options::parse(line.split_whitespace().map(String::from));
-        let options = |run, masking| Ok(Options { run, masking, size: None });
+        let layout = Layout::Reference;
+        let options = |run, masking| Ok(Options { run, layout, masking, size: None });
         assert_eq!(parse(""), options(Run::Play, Masking::Hybrid));
         assert_eq!(parse("--capture out"), options(Run::Capture("out".into()), Masking::Hybrid));
         assert_eq!(
@@ -102,5 +121,11 @@ mod tests {
         assert!(parse("--occlusion").is_err());
         assert!(parse("--occlusion maybe").is_err());
         assert!(parse("--seed 42").is_err());
+        assert!(parse("--layout").is_err());
+        assert!(parse("--layout dense").is_err());
+        for layout in Layout::ALL {
+            let line = format!("--layout {} --bench", layout.name());
+            assert_eq!(parse(&line).map(|o| o.layout), Ok(layout));
+        }
     }
 }

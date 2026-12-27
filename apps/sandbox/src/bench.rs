@@ -13,15 +13,16 @@ use district_demo::Stage;
 use strate_core::id::SurfaceId;
 
 use crate::LogicalWorld;
-use crate::camera::{OVERVIEW, Orbit, Tracking, ViewMode};
+use crate::camera::{Orbit, Tracking, ViewMode};
 use crate::dissolve::SectionMaterial;
 use crate::draws::{self, Draws};
-use crate::edits::{show_stage, toggle_ascent};
+use crate::edits::{show_stage, toggle_passage};
 use crate::explorer::{Autopilot, Explorer, Intent};
 use crate::measure::Costs;
 use crate::projection::Section;
 use crate::reveal::Reveal;
 use crate::route::Route;
+use crate::scenes::Scene;
 use crate::schedule::Phase;
 use crate::veil::Candidates;
 
@@ -32,16 +33,6 @@ const STILL: f32 = 2.0;
 const ORBIT: f32 = 3.0;
 /// Seconds between two edits, long enough for the frame time to settle.
 const PAUSE: f32 = 0.25;
-/// From the lane, through the porch, the gallery, and the courtyard.
-const WALK: [&str; 7] = [
-    "lane/foot",
-    "lane/forecourt",
-    "street/foot",
-    "street/terrace",
-    "house/crossing",
-    "house/courtyard",
-    "house/rear-arcade",
-];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Scenario {
@@ -143,6 +134,7 @@ fn drive(
     mut costs: ResMut<Costs>,
     mut explorer: Single<&mut Explorer>,
 ) {
+    let scene = Scene::of(world.0.layout());
     bench.clock += time.delta_secs();
     if !bench.warm {
         bench.warm = bench.clock > WARM_UP;
@@ -156,12 +148,12 @@ fn drive(
             Scenario::Orbit | Scenario::Stages => ViewMode::Inspect,
             _ => ViewMode::Player,
         });
-        *orbit = OVERVIEW;
+        *orbit = scene.overview;
         tracking.snap();
         explorer.footing = world.0.spawn();
         if next == Scenario::Walk {
-            bench.route = Route::through(&world, &WALK);
-            if let Some(start) = world.0.map.surface_named(WALK[0]) {
+            bench.route = Route::through(&world, scene.walk);
+            if let Some(start) = world.0.map.surface_named(scene.walk[0]) {
                 explorer.footing.surface = start.id;
                 explorer.footing.position = start.center();
             }
@@ -171,13 +163,14 @@ fn drive(
     let due = bench.edits < scenario.edits() && bench.clock > PAUSE * (bench.edits + 1) as f32;
     match scenario {
         Scenario::Still => {}
-        Scenario::Orbit => orbit.yaw = OVERVIEW.yaw + 120.0 * bench.clock / ORBIT,
+        Scenario::Orbit => orbit.yaw = scene.overview.yaw + 120.0 * bench.clock / ORBIT,
         Scenario::Walk => {
             intent.direction = bench.route.direction(explorer.footing.position);
         }
         Scenario::Closure if due => {
             bench.edits += 1;
-            toggle_ascent(&mut world, &explorer, &mut costs).expect("nobody is on the stairs");
+            toggle_passage(&mut world, &explorer, &mut costs)
+                .expect("nobody stands in the passage");
         }
         Scenario::Stages if due => {
             let stage = Stage::ALL[bench.edits % Stage::ALL.len()];
