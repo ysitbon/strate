@@ -9,7 +9,9 @@ P1 is the playable reference. [Plan V5](docs/demo/plan-v5.md) defines the next e
 - **P1.5** makes the figure and the space around it readable: roofs and foreground buildings leave the view, and walls on the camera side are cut. The project owner accepted it for this iteration. See its [results](docs/demo/p1-5-results.md).
 - **P1.6** adds a second layout at human scale. A lower street leads into a building, up its stairs, and out onto a street 17 m higher. The [merged study](https://github.com/ysitbon/strate/pull/7) is the baseline for scale and traversal. See its [results](docs/demo/p1-6-results.md).
 
-**Next — [P1.6.1](docs/demo/plan-v5.md#render-stability).** Investigate the reported flicker across both layouts. The [delivery order](docs/demo/plan-v5.md#delivery-order) separates that investigation from camera visibility and collision checks. Then build a sloping street loop, show how the block changed over time and try alternative ways up before expanding the district.
+- **P1.6.1** looks for the flicker reported during play. It corrects three causes found by experiment, and lets a player [report a defect with F12](#report-a-defect). Whether these were the defects seen in play is for the project owner to confirm. See its [results](docs/demo/p1-6-1-results.md).
+
+**Next — [P1.6.2](docs/demo/plan-v5.md#camera-and-visibility).** Make a flight of stairs, its landing and its exit readable without losing the city around them. The [delivery order](docs/demo/plan-v5.md#delivery-order) keeps camera visibility and collision checks apart. Then build a sloping street loop, show how the block changed over time and try alternative ways up before expanding the district.
 
 ## Explore the Docks
 
@@ -48,6 +50,7 @@ Both layouts share the engine, the controls, and the view.
 | 1, 2, 3, 4 | Jump to the Lower Plaza, West Dock, Upper Nave, or East Dock. In the scale layout, 1 to 6 follow the walk |
 | 7, 8, 9, 0 | Foundry stages 01 through 04, in the P1 district |
 | Backspace | Return to the start and restore the initial camera |
+| F12 | Save a [defect report](#report-a-defect) of the current view |
 
 Three routes lead from the Lower Plaza to the East Dock. [Results for P0 and P1](docs/demo/p1-results.md) include captures, a five-minute walkthrough, measurements, and known limitations.
 
@@ -56,10 +59,35 @@ Scripted modes ignore live input, then exit. `--layout reference|scale`, `--occl
 ```sh
 cargo run --release -- --capture <directory>  # saves the reference views as PNG files
 cargo run --release -- --record <directory>   # saves scripted walks as images, with a trace of what opens
-cargo run --release -- --still <directory>    # finds pixels that change at rest, under 2 min
+cargo run --release -- --still <directory>    # finds pixels that change at rest, under 3 min
+cargo run --release -- --sweep <directory>    # finds pixels that shimmer while walking, stopping and turning back
 cargo run --release -- --bench                # prints frame and system times, about 75 s
 cargo run --release -- --bench-walk           # the same, standing and walking only
 ```
+
+`--still` and `--sweep` visit the reference views. Add `--everywhere` to stand on every walkway instead, and `--share 2/3` to visit one third of the places. `--any-order` brings back the drawing order that varies from one image to the next, for comparison.
+
+### Report a defect
+
+1. Stop where the picture looks wrong, or keep walking if it only shows in motion. Press **F12**.
+2. The game saves `captures/defects/defect-001/`, then the next number. The overlays disappear for about a second meanwhile. F12 does nothing until they return.
+3. Send the whole folder.
+
+| File | Content |
+|---|---|
+| `report.txt` | Everything needed to come back: layout, stage, closed passages, camera, masking, tuning, window size, graphics card and driver, build, and the last 12 seconds of the walk frame by frame |
+| `view.png` | The view, as rendered |
+| `heat.png` | Pixels that changed over the next 60 images, on a dimmed view |
+| `changed.png` | The image that differs the most from the first one |
+| `summary.md` | How much changed, where, and which parts stand there |
+
+```sh
+cargo run --release -- --replay captures/defects/defect-001                      # walks there again, then hands over the controls
+cargo run --release -- --replay captures/defects/defect-001 --still <directory>  # looks for what changes at rest, one renderer feature removed at a time
+cargo run --release -- --replay captures/defects/defect-001 --sweep <directory>  # compares the end of the walk with itself
+```
+
+A replay plays the recorded frames with their exact durations. It then says whether the world, the walk, the camera and the masses that give way are those of the report.
 
 The survey draws plans and sections of the scale layout from its model, and prints its areas and clearances.
 
@@ -84,6 +112,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 - [ADR-0003 — Player visibility](docs/adr/ADR-0003-player-visibility.md) defines floor protection, removed and cut masses, the local dissolve, and visual tests.
 - [V5 district study](docs/demo/plan-v5.md) sequences P1.5–P1.8 and sets the review criteria for P2.
 - [V4 prototype plan — Docks of the Absent](docs/demo/plan-v4.md) records the original P0–P1 specification and regression fixtures.
+- [P1.6.1 results](docs/demo/p1-6-1-results.md) explain what flickered, how each cause was isolated, and what remains open.
 - [P1.6 results](docs/demo/p1-6-results.md) give the plans, areas, clearances, camera distances, and measurements of the scale layout.
 - [P1.5 results](docs/demo/p1-5-results.md) compare the P1 view, the local dissolve, and the hybrid view, in images, clips, and measurements.
 - [P0 and P1 results](docs/demo/p1-results.md) record captures, measurements, and differences from the plan.

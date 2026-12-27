@@ -356,7 +356,7 @@ Keys 1 to 6 jump to the lower street, the residence door, the works hall, the co
 
 These observations concern the first playable version. The [delivery order](plan-v5.md#delivery-order) tracks the follow-up work.
 
-**Rendering stability** — The owner also reports patches that flicker near overlapping geometry, dating back to P1.5. The earlier [fix for flush faces](p1-5-results.md#flicker-at-rest) and the 22 scripted views above do not establish the cause of this report. The exact pose and a controlled comparison are still missing.
+**Rendering stability** — The owner also reports patches that flicker near overlapping geometry, dating back to P1.5. The earlier [fix for flush faces](p1-5-results.md#flicker-at-rest) and the 22 scripted views above do not establish the cause of this report. The exact pose and a controlled comparison are still missing. [P1.6.1](p1-6-1-results.md) found and corrected three causes of flicker. The owner has not yet confirmed that they explain this report.
 
 The human scale is a useful improvement. The section does not yet feel like part of a megacity.
 

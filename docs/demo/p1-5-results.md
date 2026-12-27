@@ -80,6 +80,8 @@ A pixel counts as soon as it moves by more than 4 levels of 256 within 24 consec
 
 A fixed drawing order was not kept as the fix. It needs 399 draw calls instead of 15, adds about 0.15 ms to a frame, and leaves a still pattern that would crawl while walking.
 
+**Later.** [P1.6.1](p1-6-1-results.md) visited every walkway instead of 16 views, with frames of varying length. It found causes that this study could not see, and added a fixed order on top of these joints.
+
 ### Walls dissolving behind the figure
 
 **What happened.** Facing a wall behind the figure opened a hole in it, although it hid nothing. Over 1,856 poses, 301 had more than 0.5 m² of such openings, and the worst had 8 m². The way ahead caused 58 % of that area and the body 42 %.

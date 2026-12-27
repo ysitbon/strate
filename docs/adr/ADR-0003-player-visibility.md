@@ -169,21 +169,24 @@ Masses of a declared building that leave together share one row of the table. If
 5. **Masses.** Enter and leave each space. Hesitate at a threshold, turn back during a transition, change the foundry stage, and rebuild the projection. Assert that no shown floor gives way, that nothing is left floating, and that the decision does not depend on the order of the parts.
 6. **Walls behind.** Face, leave, and slide along a wall that hides nothing, at a dead end, beside a doorway, and at a closed gate. Assert that it stays whole, and that a wall crossing the line of sight still opens.
 7. **Every frame of a walk.** Replay walks at 30, 60, and 120 Hz and judge each frame, not only the pose at the end. Assert that the path shown is the one predicted, that no part opens without hiding the body or its way, and that real obstacles still open in time. The judge must not reuse the rule it checks.
-8. **Rest.** Stand still in many places and compare consecutive images pixel by pixel, with one rendering feature removed at a time. Report patches, not a share of the image.
+8. **Rest.** Stand still in many places and compare consecutive images pixel by pixel, with one rendering feature removed at a time, and with frames of varying length. Report patches, not a share of the image. Without a GPU, assert that the camera and the figure stop exactly, that no cut lies in a natural top from any walkway, and that systems sharing data have an order.
 9. **Cost.** Repeat the [reference measurements](../demo/p1-results.md) with the same build settings, hardware, route and resolution. Report candidates, CPU and GPU timings, frame p95/p99, materials and draw calls where available. Separate shader warm-up and stage edits from steady walking.
 
 Headless tests cover state and ordering. The existing geometric visibility test can miss an opaque pixel in a newly fading section. Review actual frames before accepting V2–V4. If the shader path is unavailable, ship the independent V1 fix and record the remaining visual work explicitly.
 
 ### Isolating flicker
 
-P1.6.1 starts with an unresolved player report. The [P1.5 investigation](../demo/p1-5-results.md#flicker-at-rest) showed that coplanar faces competed as draw order varied. That evidence applies to the patches measured then. Test depth conflicts, shadows, ambient occlusion and changing mask decisions independently on the new case.
+The [P1.6.1 study](../demo/p1-6-1-results.md) followed these steps. Test depth conflicts, shadows, ambient occlusion, timing and changing mask decisions independently on each new case.
 
-1. Save a pose at the reported spot. Record camera transform, footing, visible layers, active cuts, GPU, backend, resolution and render settings. Retain the walk into that pose. Freeze the view after it settles and check that transforms really stop changing.
-2. Run [`--still`](../../apps/sandbox/src/still.rs) on the reference layouts and replay the extra pose. Keep its 24-frame window and threshold of more than four levels in any color channel between successive frames. Report the largest cluster of changing pixels, its position and change amplitude alongside the total. Extend the observation for intermittent flicker.
-3. Compare hybrid with masking off. The current probe disables masking for its lighting variants. Compare `no-shadows` and `no-ssao` against `off`, and `no-prepass` against `no-ssao`. To isolate shadows with the hybrid view active, hold the mask fixed and change only shadows. Treat unlit output as a broader diagnostic.
-4. Trace a changing pixel back to candidate sections. Check the drawn faces after cuts and [joint adjustments](../../apps/sandbox/src/joints.rs), including pairs of floors and apparently identical parts excluded by the current pair test. Confirm which fragments actually reach the pixel. A ray through bounds alone cannot identify the winning fragment.
+1. **Save the view** with F12 at the reported spot. The [report](../../README.md#report-a-defect) holds the state, the walk into the pose, and the machine. Replay it first in the game, and read whether it is faithful.
+2. **Look at rest.** Run [`--still`](../../apps/sandbox/src/still.rs) with the report, then on the reference views, then with `--everywhere`. A pixel counts beyond four levels in any color channel between two of 24 consecutive images. Report the largest cluster, its position and its amplitude. The number of images that differ tells a surface without an owner from a single event.
+3. **Vary time.** Compare `hybrid` with `hybrid-uneven`. A fixed frame time hides whatever depends on the duration of a frame.
+4. **Remove one feature.** Compare each variant with the one that differs by that feature only: `hybrid-no-shadows` and `hybrid-no-ssao` with `hybrid`, `no-shadows` and `no-ssao` with `off`, `no-prepass` with `no-ssao`. Then compare the default with `--any-order`: what only that option brings back is made of surfaces at one depth.
+5. **Look in motion.** Run [`--sweep`](../../apps/sandbox/src/sweep.rs). Two passes of the same walk must give the same images. Pixels that go back and forth while the camera creeps shimmer.
+6. **Find the parts.** Both studies name the parts under a cluster, as drawn after cuts and [joints](../../apps/sandbox/src/joints.rs), and say when two share a plane. This is a lead. A ray cannot tell which fragment wins.
+7. **Run one process** for the final figures. Several at once compete for the GPU, and ambient occlusion then changes a few pixels by itself.
 
-Keep a failing replay for each confirmed cause. Compare identical traces before and after the change, at rest and in motion. Preserve supports, collisions, logical geometry and walkable elevations. Track draw calls and frame times. Do not prescribe a larger global offset or fixed draw order without evidence.
+Keep a failing test or replay for each confirmed cause. Compare identical traces before and after the change, at rest and in motion. Preserve supports, collisions, logical geometry and walkable elevations. Track draw calls and frame times.
 
 ### Reading a stair in motion
 
@@ -209,7 +212,10 @@ V1–V4 and V6 live in the sandbox. V5 adds two modules to `strate-core` and a l
 | What cannot hide a target | A part with one face that has both the eye and the target in front | Depth in plan alone opened walls behind the figure, because the way ahead runs along them. This test is exact for a box and costs a few products per target. |
 | Path on screen | Exactly the predicted one. Only its openness changes over time. | A path shifted or blended to look smooth went through the wall that stops the body, and opened it. |
 | Right to open | A part within 0.45 m of a line of sight to the body, now or shortly, or to the way ahead. It keeps that right up to 0.75 m. | The soft rim of an opening reaches parts that hide nothing. The rim shapes an opening, it does not justify one. |
-| Shared planes | Found from the shapes, then one part is drawn a few millimeters proud | Bevy draws instances in an order that changes each frame, so flush faces flicker. The logical shapes stay exact. A fixed order costs 26 times more draw calls and leaves a still pattern. |
+| Shared planes | Found from the shapes, then one part is drawn a few millimeters proud | Flush faces have no owner, so they flicker at rest and crawl in motion. The logical shapes stay exact. |
+| Cut planes | A cut stops 6 mm under any natural top it would share a plane with | Floors, sills and ledges share round heights, and cuts follow the floor in view. Joints are settled before any cut exists. |
+| Draw order | Fixed. Instances are culled on the CPU, not on the GPU. | Two surfaces that cross are exactly as far at a few pixels. GPU culling lists instances in the order its threads finish, so these pixels blinked. A fixed order alone would leave a pattern on shared planes, which is why these still get an owner. P1.5 had rejected it before [this evidence](../demo/p1-6-1-results.md#pixels-exactly-as-far-on-two-surfaces). |
+| Rest | The camera and the figure end exactly where they aim | An interpolation never arrives when frames vary in length. It kept trembling by a few micrometers, enough to change edges. |
 | State of a section | One mask buffer for the scene, a few bits in the `MeshTag` of each section | No material per section and no extra draw state |
 | Depth prepass | Leaves out every fragment that is open at all. The color pass draws the grain. | Ambient occlusion would read near and far pixels side by side and darken the whole band. The grain uses its own normal and the occlusion of an open plane. |
 | Shadows | Shadow maps run no fragment stage for opaque sections | Whole buildings keep casting their shadow |
