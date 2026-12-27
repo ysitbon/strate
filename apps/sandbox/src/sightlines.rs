@@ -11,10 +11,11 @@ use bevy::math::Vec3Swizzles;
 use bevy::prelude::*;
 use strate_core::geometry::{Bounds, OrientedBox};
 use strate_core::id::{GroupId, PartId, SurfaceId};
+use strate_core::prism::SightCone;
 use strate_core::structure::{Part, Role, Structure};
 
 use crate::occlusion::{Bulk, bulk};
-use crate::places::{Place, PlaceId};
+use crate::places::{FIGURE, Place, PlaceId};
 use crate::verdict::Masses;
 
 /// What opens and closes together.
@@ -76,6 +77,11 @@ impl Decision {
 /// Share of the body and of the ground around its feet that has to be hidden before anything
 /// opens for them alone.
 const BODY_SHARE: f32 = 0.2;
+/// Share of the figure that will be hidden a moment later. What only passes by one side of it
+/// would open and close for nothing.
+const SOON_SHARE: f32 = 0.5;
+/// Positions looked at on the way there. They are closer to each other than a column is wide.
+const STEPS: usize = 4;
 /// Share of the ground underfoot that a lone column has to hide.
 const POST_SHARE: f32 = 0.2;
 /// Distance to a place that the figure is about to step into, in meters.
@@ -100,6 +106,8 @@ pub struct Sightlines<'a> {
     /// Places of this moment, the figure first.
     pub places: &'a [Place],
     pub eye: Vec3,
+    /// Way that the figure makes while an opening grows. What will hide it there opens now.
+    pub ahead: Vec3,
     /// Share of a place that a unit has to hide before it opens.
     pub obstruction: f32,
 }
@@ -121,6 +129,8 @@ struct Candidate<'a> {
     unit: Unit,
     /// Samples hidden of each place.
     hidden: Vec<u64>,
+    /// Samples of the figure that it will hide, at each step of the way.
+    soon: [u32; STEPS],
 }
 
 impl Sightlines<'_> {
@@ -154,12 +164,22 @@ impl Sightlines<'_> {
         let corners = all().flat_map(|p| p.prism.corners());
         let (low, high) = corners.fold((self.eye, self.eye), |(a, b), p| (a.min(p), b.max(p)));
         let cones: Vec<_> = all().map(|p| p.prism.sight_cone(self.eye)).collect();
+        // The figure comes first, and the camera moves along with it.
+        let coming = |shape: &OrientedBox, step: usize| {
+            let way = self.ahead * (step + 1) as f32 / STEPS as f32;
+            OrientedBox { center: shape.center - way, ..*shape }
+        };
         let mut out = Vec::new();
-        self.structure.solids().for_each_near(&Bounds { min: low, max: high }, SLACK, |solid| {
-            if !cones.iter().any(|cone| cone.may_meet(&solid.shape, SLACK)) {
-                return;
+        let around = Bounds { min: low, max: high };
+        let slack = SLACK + self.ahead.length();
+        // One solid lies in many cells. Each part is judged once, in the order of its identity.
+        for id in self.structure.solids().parts_near(&around, slack) {
+            let Some(part) = self.structure.part(id) else { continue };
+            let meets = |cone: &SightCone| cone.may_meet(&part.shape, SLACK);
+            let later = cones.first().is_some_and(|c| c.may_meet(&part.shape, slack));
+            if !later && !cones.iter().any(meets) {
+                continue;
             }
-            let Some(part) = self.structure.part(solid.part) else { return };
             let host = self.structure.part(self.host(part.id));
             let floor = part.surface.or_else(|| host?.surface);
             let used = floor.filter(|f| self.places.iter().any(|p| p.floors.contains(f)));
@@ -173,10 +193,19 @@ impl Sightlines<'_> {
                 let hits = samples.filter(|(_, p)| part.shape.meets_segment(**p, self.eye, 0.0));
                 hits.fold(0_u64, |mask, (k, _)| mask | 1 << k)
             });
-            out.push(Candidate { part, unit, hidden: hidden.collect() });
-        });
-        out.sort_by_key(|c| c.part.id);
-        out.dedup_by_key(|c| c.part.id);
+            let hidden = hidden.collect();
+            let mut soon = [0; STEPS];
+            let figure = self.places.first().filter(|_| solid && self.ahead != Vec3::ZERO);
+            if let Some(figure) = figure {
+                for (step, soon) in soon.iter_mut().enumerate() {
+                    let shape = coming(&part.shape, step);
+                    let samples = figure.samples.iter().take(FIGURE).enumerate();
+                    let hits = samples.filter(|(_, p)| shape.meets_segment(**p, self.eye, 0.0));
+                    *soon = hits.fold(0, |mask, (k, _)| mask | 1 << k);
+                }
+            }
+            out.push(Candidate { part, unit, hidden, soon });
+        }
         out
     }
 
@@ -184,9 +213,14 @@ impl Sightlines<'_> {
     fn weigh(&self, candidates: &[Candidate], previous: &Decision) -> BTreeMap<Unit, Finding> {
         let mut findings = BTreeMap::new();
         let mut hidden: BTreeMap<Unit, Vec<u64>> = BTreeMap::new();
-        for c in candidates.iter().filter(|c| c.hidden.iter().any(|m| *m != 0)) {
+        let mut soon: BTreeMap<Unit, [u32; STEPS]> = BTreeMap::new();
+        for c in
+            candidates.iter().filter(|c| c.soon != [0; STEPS] || c.hidden.iter().any(|m| *m != 0))
+        {
             let sum = hidden.entry(c.unit).or_insert_with(|| vec![0; self.places.len()]);
             sum.iter_mut().zip(&c.hidden).for_each(|(sum, mask)| *sum |= mask);
+            let sum = soon.entry(c.unit).or_default();
+            sum.iter_mut().zip(c.soon).for_each(|(sum, mask)| *sum |= mask);
         }
         // A part that changes unit brings along what it was open for.
         let mut was: BTreeMap<Unit, BTreeSet<PlaceId>> = BTreeMap::new();
@@ -200,10 +234,14 @@ impl Sightlines<'_> {
             let mut hides = BTreeMap::new();
             let mut opens = BTreeSet::new();
             for (place, mask) in self.places.iter().zip(masks) {
-                if mask == 0 {
+                let most = soon[&unit].map(u32::count_ones).into_iter().max().unwrap_or(0);
+                let soon = Some(most as f32 / FIGURE as f32)
+                    .filter(|share| place.id == PlaceId::Body && *share >= SOON_SHARE);
+                if mask == 0 && soon.is_none() {
                     continue;
                 }
-                let share = mask.count_ones() as f32 / place.samples.len() as f32;
+                let share = (mask.count_ones() as f32 / place.samples.len() as f32)
+                    .max(soon.unwrap_or(0.0));
                 hides.insert(place.id, share);
                 let least = match (unit, place.id) {
                     (_, PlaceId::Body) => BODY_SHARE,

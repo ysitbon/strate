@@ -16,9 +16,11 @@ use strate_core::id::PartId;
 use crate::LogicalWorld;
 use crate::explorer::{Autopilot, Explorer, Intent};
 use crate::headless::{app_in, face, flaw_of_active_floor, hold};
-use crate::occlusion::Masking;
+use crate::occlusion::{Masking, Sight};
 use crate::places::PLACES;
 use crate::region::RegionSettings;
+use crate::route::Route;
+use crate::scenes::Scene;
 use crate::witness::{Witness, blockers, compare, ground_ahead, picture};
 
 const N: Vec2 = Vec2::NEG_Y;
@@ -28,8 +30,9 @@ const W: Vec2 = Vec2::NEG_X;
 const UP: Vec2 = Vec2::new(-FRAC_1_SQRT_2, -FRAC_1_SQRT_2);
 const REST: Vec2 = Vec2::ZERO;
 
-/// Longest time the figure may be out of sight, in seconds. An opening takes 0.22 to grow.
-const BLINK: f32 = 0.3;
+/// Longest time the figure may be out of sight, in seconds. An opening takes 0.22 to grow, so
+/// it has to start before it is needed.
+const BLINK: f32 = 0.1;
 /// An opening that comes back this soon after it closed is a flicker, in seconds.
 const SOON: f32 = 0.8;
 
@@ -99,6 +102,13 @@ const REFERENCE: &[Stride] = &[
 ];
 
 const SCALE: &[Stride] = &[
+    Stride {
+        name: "along the lower street",
+        from: ("low/street", [13.0, 2.6]),
+        acts: &[Walk(W, 1.9), Walk(N, 0.4), Walk(W, 0.4), Walk(REST, 2.5)],
+        ends_on: "low/street",
+        turns: false,
+    },
     Stride {
         name: "from the street into the hall",
         from: ("low/street", [4.5, 3.0]),
@@ -398,4 +408,37 @@ fn every_stride_is_steady_at_120_hz() {
 fn every_stride_is_steady_on_an_uneven_clock() {
     run(Layout::Reference, REFERENCE, Clock::Uneven);
     run(Layout::Scale, SCALE, Clock::Uneven);
+}
+
+/// The route of the benchmark, which crosses each layout from end to end. The check in the game
+/// is stricter than the witness: one frame with every point of the figure covered counts.
+fn tour(layout: Layout) {
+    let mut app = app_in(layout, Masking::Sightlines);
+    app.insert_resource(Autopilot);
+    let world = app.world().resource::<LogicalWorld>();
+    let floors = Scene::of(layout).walk;
+    let mut route = Route::through(world, floors);
+    let start = world.0.map.surface_named(floors[0]).unwrap().center();
+    face(&mut app, floors[0], [start.x, start.z], W);
+    let step = Duration::from_secs_f32(1.0 / 60.0);
+    app.insert_resource(TimeUpdateStrategy::ManualDuration(step));
+    for _ in 0..60 * 120 {
+        let explorer = app.world_mut().query::<&Explorer>().single(app.world()).unwrap();
+        let at = explorer.footing.position;
+        let direction = route.direction(at);
+        if route.is_done() {
+            return;
+        }
+        *app.world_mut().resource_mut::<Intent>() = Intent { direction, slow: false };
+        app.update();
+        let lost = app.world().resource::<Sight>().lost;
+        assert!(!lost, "the figure is hidden at {at} by {:?}", blockers(&mut app));
+    }
+    panic!("the route does not end");
+}
+
+#[test]
+fn the_figure_stays_in_sight_on_the_whole_route() {
+    tour(Layout::Reference);
+    tour(Layout::Scale);
 }

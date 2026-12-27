@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fmt::Write;
 use std::time::Instant;
 
+use bevy::math::Vec3Swizzles;
 use bevy::prelude::*;
 use strate_core::id::PartId;
 use strate_core::prism::Prism;
@@ -15,7 +16,7 @@ use strate_core::prism::Prism;
 use crate::LogicalWorld;
 use crate::camera::{Framing, Lens, ViewMode};
 use crate::dissolve::{self, Paint};
-use crate::explorer::Explorer;
+use crate::explorer::{Explorer, Intent, SPEED};
 use crate::measure::Costs;
 use crate::occlusion::OcclusionSettings;
 use crate::places::{self, PLACES, Place, PlaceId, Reach};
@@ -338,7 +339,7 @@ fn update(
     paint: Res<Paint>,
     masses: Res<Masses>,
     projection: Res<Projection>,
-    explorer: Single<&Explorer>,
+    (explorer, intent): (Single<&Explorer>, Res<Intent>),
     camera: Single<&Transform, With<Camera3d>>,
     mut apertures: ResMut<Apertures>,
     mut costs: ResMut<Costs>,
@@ -401,6 +402,8 @@ fn update(
             masses: &masses,
             places: &places,
             eye,
+            ahead: intent.velocity().extend(0.0).xzy()
+                * (settings.timing.fade_out + STRIDE / SPEED),
             obstruction: rules.obstruction,
         };
         let decision = lines.decide(&closing, &state.decision, &mut state.lonely);

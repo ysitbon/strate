@@ -286,22 +286,36 @@ fn opening(instance: u32, shape: vec4<f32>, lobe: Lobe, eye: vec3<f32>, ray: vec
 }
 
 // Whether a point stands between the eye and a place, outside of it or in front. Mirrors
-// `Prism::is_hidden_by`. The place is that much larger on every side.
+// `Prism::is_hidden_by`. The place is that much larger on every side. It is read where it lies:
+// a copy of it for every fragment costs more than all the rest.
 @if(!PREPASS_PIPELINE || PREPASS_FRAGMENT)
-fn stands_before(instance: u32, place: Place, raised: f32, larger: f32, eye: vec3<f32>, point: vec3<f32>) -> bool {
+fn stands_before(instance: u32, index: u32, number: u32, raised: f32, larger: f32, eye: vec3<f32>, point: vec3<f32>) -> bool {
+@if(BINDLESS)
+    let base = masks[index].places[number].base;
+@else
+    let base = mask.places[number].base;
+@if(BINDLESS)
+    let shape = masks[index].places[number].shape;
+@else
+    let shape = mask.places[number].shape;
     let step = point - eye;
-    let above = eye.y - dot(place.base.xy, eye.xz) - place.base.z + larger;
-    let climb = step.y - dot(place.base.xy, step.xz);
+    let above = eye.y - dot(base.xy, eye.xz) - base.z + larger;
+    let climb = step.y - dot(base.xy, step.xz);
+    var foot = 0.0;
     var enter = -1e9;
     var leave = 1e9;
-    let count = u32(place.shape.x);
+    let count = u32(shape.x);
     for (var i = 0u; i < count + 2u; i++) {
         var line = vec2(above, climb);
         if i < count {
-            let side = place.sides[i];
+@if(BINDLESS)
+            let side = masks[index].places[number].sides[i];
+@else
+            let side = mask.places[number].sides[i];
+            foot = side.w;
             line = vec2(dot(side.xy, eye.xz) + side.z + larger, dot(side.xy, step.xz));
         } else if i > count {
-            line = vec2(place.base.w * raised + 2.0 * larger - above, -climb);
+            line = vec2(base.w * raised + 2.0 * larger - above, -climb);
         }
         if abs(line.y) < 1e-9 {
             if line.x < 0.0 {
@@ -312,14 +326,17 @@ fn stands_before(instance: u32, place: Place, raised: f32, larger: f32, eye: vec
         } else {
             leave = min(leave, -line.x / line.y);
         }
+        if enter >= leave || leave <= 1.0 {
+            return false;
+        }
     }
-    let front = dot(place.shape.yz, point.xz) + place.shape.w > 0.0;
+    let front = dot(shape.yz, point.xz) + shape.w > 0.0;
     if enter + 1e-5 >= leave || !(enter > 1.0 || (front && leave > 1.0)) {
         return false;
     }
     // The foot of a wall that touches the place stays. The answer is the same for all points of
     // the box on one line of sight, so that no cut shows its inside.
-    if above - larger + climb * enter >= place.sides[0].w - larger {
+    if above - larger + climb * enter >= foot - larger {
         return true;
     }
     if ((get_tag(instance) >> DEPTH_SHIFT) & 0x3fu) == 0x3fu {
@@ -350,20 +367,17 @@ fn opens_for_a_place(instance: u32, larger: f32, eye: vec3<f32>, point: vec3<f32
     let opens = masks[index].slots[number].opens;
 @else
     let opens = mask.slots[number].opens;
-    if all(opens == vec4(0u)) {
-        return false;
-    }
-    for (var i = 0u; i < PLACES; i++) {
-        let share = f32((opens[i / 4u] >> (8u * (i % 4u))) & 0xffu) / 255.0;
-        if share == 0.0 {
-            continue;
-        }
-@if(BINDLESS)
-        let place = masks[index].places[i];
-@else
-        let place = mask.places[i];
-        if stands_before(instance, place, share, larger, eye, point) {
-            return true;
+@if(!BINDLESS)
+    let index = 0u;
+    for (var word = 0u; word < PLACES / 4u; word++) {
+        var rest = opens[word];
+        while rest != 0u {
+            let byte = firstTrailingBit(rest) / 8u;
+            let share = f32((rest >> (8u * byte)) & 0xffu) / 255.0;
+            rest &= ~(0xffu << (8u * byte));
+            if stands_before(instance, index, 4u * word + byte, share, larger, eye, point) {
+                return true;
+            }
         }
     }
     return false;
