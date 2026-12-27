@@ -2,7 +2,7 @@
 
 **After the [P1.6 playtest](p1-6-results.md#manual-playtest)** — The 17 m climb works at human scale. The player still loses the route on stairs and sees two mostly level streets. Keep both layouts for comparisons. First stabilize the view and check collisions. Then build one loop where the street itself climbs, bends, disappears into buildings and comes back into view from above.
 
-[ADR-0001](../adr/ADR-0001-STRATE.md) governs engine design. [ADR-0002](../adr/ADR-0002-spatial-contracts.md) defines spatial checks S1–S6. [ADR-0003](../adr/ADR-0003-player-visibility.md) defines player visibility V1–V6. [V4](plan-v4.md) remains the reference for the existing district, controls and route tests. V5 supersedes its proposed sequence after P1. The [P1 report](p1-results.md) and its images are historical measurements. The HTML tour illustrates the original design.
+[ADR-0001](../adr/ADR-0001-STRATE.md) governs engine design. [ADR-0002](../adr/ADR-0002-spatial-contracts.md) defines spatial checks S1–S6. [ADR-0003](../adr/ADR-0003-player-visibility.md) defines player visibility V1–V7. [V4](plan-v4.md) remains the reference for the existing district, controls and route tests. V5 supersedes its proposed sequence after P1. The [P1 report](p1-results.md) and its images are historical measurements. The HTML tour illustrates the original design.
 
 ## Delivery order
 
@@ -19,7 +19,7 @@
 | P1.8 | Navigate a second district with loops at several heights | Controller traces, closures, first-time player walkthrough |
 | P2 | Generate varied routes and histories with the same checks | Reproducible seeds, distinct topology and honest fallback counts |
 
-P1.5 and P1.6 are the baselines. P1.6.1 is [delivered for review](p1-6-1-results.md). P1.6.2 comes next. Deliver each subsequent slice in a separate runnable PR. Keep P1 as the default and `--layout scale` reproducible. Preserve the reference tests, controls and scripted comparisons. Keep the study in plain gray so geometry and circulation carry the design. District examples and dimensions belong to the demo. They impose no names, floor grid or size limits on the engine.
+P1.5 and P1.6 are the baselines. P1.6.1 is [delivered](p1-6-1-results.md): the project owner tested it by hand and no longer sees the flicker. P1.6.2 is [delivered for review](p1-6-2-results.md). P1.6.3 comes next. Deliver each subsequent slice in a separate runnable PR. Keep P1 as the default and `--layout scale` reproducible. Preserve the reference tests, controls and scripted comparisons. Keep the study in plain gray so geometry and circulation carry the design. District examples and dimensions belong to the demo. They impose no names, floor grid or size limits on the engine.
 
 ## P1.5 — See where the next step lands
 
@@ -78,6 +78,8 @@ Compare identical views at 30.7, 40 and 50 m with pitch and field of view fixed.
 
 ## Render stability
 
+**Delivered.** The project owner tested the [result](p1-6-1-results.md) by hand. The reported flicker is no longer visible.
+
 **P1.6.1** investigates the [reported flicker](p1-6-results.md#manual-playtest). Start from the existing [stability probe](../../apps/sandbox/src/still.rs) and [P1.5 measurements](p1-5-results.md#flicker-at-rest).
 
 ```sh
@@ -90,6 +92,8 @@ These commands visit preset views. Extend the probe to save and replay an arbitr
 Use the [diagnostic protocol](../adr/ADR-0003-player-visibility.md#isolating-flicker). For each reproduced patch, record the affected region, candidate part IDs, a heat map and a matched before/after sequence. Preserve the existing views and measure frame cost. A fix should remove the recurring patch without moving the physical world or creating shimmer on approach. If the report cannot be reproduced, publish the replay tools and tested conditions, keep the report open and label the result diagnostic only.
 
 ## Camera and visibility
+
+**Delivered for review.** The [results](p1-6-2-results.md) compare the hybrid view, the same cuts without the halo, no handling, and the new lines of sight. The questions to an unaided player below are still open.
 
 **P1.6.2** revisits the hybrid view with the scene, lens and input held constant. Use the [visibility review](../adr/ADR-0003-player-visibility.md#reading-a-stair-in-motion) on the residence switchback, the works, the upper door and the P1 crossing.
 

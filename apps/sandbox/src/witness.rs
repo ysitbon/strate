@@ -334,10 +334,12 @@ impl Witness {
     }
 }
 
+/// The part and the point that a ray meets first.
+type Hit = Option<(PartId, Vec3)>;
+
 /// A coarse picture: what each ray meets first.
 pub struct Picture {
-    /// Part and point.
-    pub hits: Vec<Option<(PartId, Vec3)>>,
+    pub hits: Vec<Hit>,
 }
 
 pub fn picture(app: &mut App) -> Picture {
@@ -388,12 +390,12 @@ pub struct Loss {
 
 pub fn compare(whole: &Picture, shown: &Picture, ground: &[Vec3]) -> Loss {
     let count = whole.hits.len() as f32;
-    let changed = |(a, b): &(&Option<(PartId, Vec3)>, &Option<(PartId, Vec3)>)| match (a, b) {
+    let changed = |(a, b): &(&Hit, &Hit)| match (a, b) {
         (Some((_, a)), Some((_, b))) => a.distance(*b) > 0.05,
         (a, b) => a.is_some() != b.is_some(),
     };
     let pairs: Vec<_> = whole.hits.iter().zip(&shown.hits).filter(changed).collect();
-    let useful = |hit: &Option<(PartId, Vec3)>| {
+    let useful = |hit: &Hit| {
         hit.is_some_and(|(_, at)| {
             ground
                 .iter()

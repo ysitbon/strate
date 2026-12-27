@@ -238,6 +238,9 @@ struct Judge {
     last: Option<(Witness, Vec<Opens>)>,
     /// When each opening last began to close.
     closed: HashMap<(PartId, usize), (f32, [f32; 4])>,
+    /// When the figure last walked in front of a part that had closed. Past the end of a wall
+    /// between two flights, it needs the wall open again.
+    passed: HashMap<PartId, f32>,
     flickers: Vec<String>,
 }
 
@@ -267,6 +270,13 @@ impl Judge {
         let now = witness.openings();
         // The steepest point of the easing, and the rounding of the table.
         let fastest = 1.5 * seconds / RegionSettings::default().timing.fade_out + 0.01;
+        for (solid, (part, ..)) in now.iter().enumerate() {
+            if self.closed.keys().any(|(id, _)| id == part)
+                && witness.stands_behind(solid, footing.position)
+            {
+                self.passed.insert(*part, self.clock);
+            }
+        }
         let last = self.last.take();
         let pairs = last.iter().flat_map(|(_, before)| before.iter().zip(&now).enumerate());
         for (solid, (a, b)) in pairs.filter(|(_, (a, b))| a.0 == b.0) {
@@ -288,14 +298,13 @@ impl Judge {
                 if !seen.contains(&true) {
                     continue;
                 }
-                if is < was && witness.stands_behind(solid, footing.position) {
-                    // The figure walks in front of a wall, then past its end.
-                } else if is < was {
+                if is < was {
                     self.closed.insert((b.0, i), (self.clock, then.plane(i)));
                 } else if self
                     .closed
                     .remove(&(b.0, i))
                     .is_some_and(|(at, plane)| self.clock - at < SOON && plane == witness.plane(i))
+                    && self.passed.get(&b.0).is_none_or(|at| self.clock - at > SOON)
                 {
                     self.flickers.push(format!(
                         "{} at {:.2} s for {:.1?}",
@@ -445,37 +454,68 @@ fn the_figure_stays_in_sight_on_the_whole_route() {
     tour(Layout::Scale);
 }
 
-/// Stairs of both buildings turn around a wall. On the flight before it, seen from the camera,
-/// the wall is whole again soon after the first steps and stays so. Behind it, it is open.
+/// Stairs of both buildings turn around a wall. The figure climbs and comes down without a
+/// stop. On the flight before the wall, seen from the camera, the wall has to be there. On the
+/// flight behind it, it has to be open.
 #[test]
 fn the_wall_between_two_flights_shows_behind_the_figure() {
     let stairs = [
-        ("residence/first/1/up", "residence/first/1/on", "residence/first/spine/1"),
-        ("residence/second/4/up", "residence/second/4/on", "residence/second/spine/4"),
-        ("works/stairs/0/up", "works/stairs/0/on", "works/stairs/spine/0"),
+        ("residence/first", 1, "residence/first/spine/1"),
+        ("residence/second", 4, "residence/second/spine/4"),
+        ("works/stairs", 0, "works/stairs/spine/0"),
     ];
-    let mut app = app_in(Layout::Scale, Masking::Sightlines);
-    app.insert_resource(Autopilot);
-    for (behind, before, wall) in stairs {
-        for (flight, direction, stays) in
-            [(behind, N, false), (before, S, true), (before, N, true), (behind, S, false)]
-        {
-            let map = &app.world().resource::<LogicalWorld>().0.map;
-            let center = map.surface_named(flight).unwrap().center();
-            let start = [center.x, center.z - direction.y];
-            face(&mut app, flight, start, direction);
-            for frame in 0..24 {
-                *app.world_mut().resource_mut::<Intent>() = Intent { direction, slow: false };
-                app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(16)));
-                app.update();
-                let part = PartId::from_name(wall);
-                let opens = Witness::of(&mut app).openings();
-                let open = opens
-                    .iter()
-                    .filter(|(id, ..)| *id == part)
-                    .any(|(_, _, opens)| opens.iter().any(|share| *share > 0.0));
-                assert_eq!(!open, stays, "{wall} from {flight}, going {direction}, {frame}");
-            }
+    for (stair, storey, wall) in stairs {
+        let floor = |part: &str| format!("{stair}/{storey}{part}");
+        let map = &app_in(Layout::Scale, Masking::Off);
+        let world = map.world().resource::<LogicalWorld>();
+        let ends = |flight: &str| -> Vec<String> {
+            let map = &world.0.map;
+            let id = map.surface_named(flight).unwrap().id;
+            let beyond = map.exits(id).map(|p| map.surface(p.other(id)).unwrap().name.clone());
+            beyond.filter(|name| *name != floor("/half")).collect()
+        };
+        let (low, high) = (ends(&floor("/up"))[0].clone(), ends(&floor("/on"))[0].clone());
+        let up = vec![low, floor("/up"), floor("/half"), floor("/on"), high];
+        let down: Vec<String> = up.iter().rev().cloned().collect();
+        for way in [up, down] {
+            let names: Vec<&str> = way.iter().map(String::as_str).collect();
+            let shares = wall_along(&names, wall);
+            let [open, whole] = [("/up", 1), ("/on", 0)].map(|(part, i)| shares[&floor(part)][i]);
+            assert!(open > 0.85, "{wall} is open for {open} of the way behind it, {way:?}");
+            assert!(whole > 0.85, "{wall} is whole for {whole} of the way before it, {way:?}");
         }
     }
+}
+
+/// Share of the frames on each floor where a wall is whole, then where it is open.
+fn wall_along(way: &[&str], wall: &str) -> HashMap<String, [f32; 2]> {
+    let mut app = app_in(Layout::Scale, Masking::Sightlines);
+    app.insert_resource(Autopilot);
+    let world = app.world().resource::<LogicalWorld>();
+    let mut route = Route::through(world, way);
+    let start = world.0.map.surface_named(way[0]).unwrap().center();
+    face(&mut app, way[0], [start.x, start.z], N);
+    app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(16)));
+    let mut counts: HashMap<String, [f32; 3]> = HashMap::new();
+    for _ in 0..600 {
+        let explorer = app.world_mut().query::<&Explorer>().single(app.world()).unwrap();
+        let footing = explorer.footing;
+        let direction = route.direction(footing.position);
+        if route.is_done() {
+            break;
+        }
+        *app.world_mut().resource_mut::<Intent>() = Intent { direction, slow: false };
+        app.update();
+        let part = PartId::from_name(wall);
+        let opens = Witness::of(&mut app).openings();
+        let of_wall = opens.iter().filter(|(id, ..)| *id == part).flat_map(|(_, _, o)| o);
+        let most = of_wall.fold(0.0_f32, |most, share| most.max(*share));
+        let map = &app.world().resource::<LogicalWorld>().0.map;
+        let name = map.surface(footing.surface).unwrap().name.clone();
+        let count = counts.entry(name).or_default();
+        count[0] += f32::from(u8::from(most < 0.05));
+        count[1] += f32::from(u8::from(most > 0.95));
+        count[2] += 1.0;
+    }
+    counts.into_iter().map(|(name, [a, b, n])| (name, [a / n, b / n])).collect()
 }

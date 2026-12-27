@@ -28,7 +28,7 @@ pub enum Unit {
     /// A floor that the figure is about to use, with its rails.
     Floor(SurfaceId),
     /// The walls along the far sides of the floor in use.
-    Back(SurfaceId),
+    Back,
 }
 
 /// Why a unit that stands in the way opens or stays.
@@ -149,14 +149,15 @@ impl Sightlines<'_> {
     /// some masses are still open.
     pub fn decide(&self, closing: &[&Place], previous: &Decision, lonely: &mut Lonely) -> Decision {
         let mut candidates = self.candidates(closing);
+        let underfoot = self.underfoot();
         for c in &mut candidates {
             if !matches!(c.unit, Unit::Owner(_)) {
                 continue;
             }
             // A detail goes with the mass it is fixed to.
             let host = self.structure.part(self.host(c.part.id)).unwrap_or(c.part);
-            if let Some(floor) = self.closes(&host.shape) {
-                c.unit = Unit::Back(floor);
+            if underfoot.iter().any(|floor| self.closes(floor, &host.shape)) {
+                c.unit = Unit::Back;
                 continue;
             }
             if *lonely.0.entry(host.id).or_insert_with(|| self.stands_alone(host)) {
@@ -264,7 +265,7 @@ impl Sightlines<'_> {
                     (Unit::Floor(_), _) => continue,
                     // So is the wall behind it. What it hides lies on the other side, where no
                     // way leads from here.
-                    (Unit::Back(_), _) => continue,
+                    (Unit::Back, _) => continue,
                     (Unit::Owner(_), _) => self.obstruction,
                     // Cut at the edge of a place, a column falls into pieces that stand on
                     // nothing. Left whole, it says how the city stands, and the place shows on
@@ -284,18 +285,30 @@ impl Sightlines<'_> {
                 Unit::Owner(_) => Reason::HidesLittle,
                 Unit::Post(_) => Reason::StandsAlone,
                 Unit::Floor(_) => Reason::FloorInUse,
-                Unit::Back(_) => Reason::ClosesFloor,
+                Unit::Back => Reason::ClosesFloor,
             };
             findings.insert(unit, Finding { reason, hides, opens });
         }
         findings
     }
 
-    /// The floor in use, if a part runs along one of its sides, away from the camera, and no way
-    /// leads through that side. Between two flights of a stair, the same wall stands before the
-    /// first one and closes the second.
-    fn closes(&self, shape: &OrientedBox) -> Option<SurfaceId> {
-        let place = self.places.iter().find(|p| p.id != PlaceId::Body && p.away == 0.0)?;
+    /// The floor in use, then the one that the figure is about to step on. It crosses a flight
+    /// in less than a second, so what closes the next one has to be back in time.
+    fn underfoot(&self) -> Vec<&Place> {
+        let (figure, places) = self.places.split_first().expect("the figure is always a place");
+        let feet = figure.prism.outline().center();
+        let steps = (1..=STEPS).map(|k| feet + self.ahead.xz() * k as f32 / STEPS as f32);
+        let reach = self.ahead.length();
+        let is_next = |p: &Place| {
+            p.away <= reach && steps.clone().any(|at| p.prism.outline().contains(at, 0.0))
+        };
+        places.iter().filter(|p| p.away == 0.0 || is_next(p)).collect()
+    }
+
+    /// Whether a part runs along one side of a floor, away from the camera, and no way leads
+    /// through that side. Between two flights of a stair, the same wall stands before the first
+    /// one and closes the second.
+    fn closes(&self, place: &Place, shape: &OrientedBox) -> bool {
         let corners = shape.corners();
         let heights = corners.iter().map(|p| p.y);
         let (low, high) =
@@ -319,8 +332,7 @@ impl Sightlines<'_> {
             // The end of a wall that meets the side at an angle does not close it.
             is_level && (-TOUCH..FLUSH).contains(&front) && shared >= (front - back).max(BROAD)
         };
-        let is_closed = place.closed.iter().any(runs_along);
-        is_closed.then(|| place.floors.first().copied()).flatten()
+        place.closed.iter().any(runs_along)
     }
 
     /// Whether a column has nothing broad of the same owner beside most of its length. Between
