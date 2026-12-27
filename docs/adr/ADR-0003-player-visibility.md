@@ -215,6 +215,7 @@ flowchart LR
 | Case | Decision | Example |
 |---|---|---|
 | Parts of one owner hide 6 % or more of a place | They open together, for that place only | Front of the residence before the landing |
+| They hide half of a doorway that leads out of a room in view, on a side that faces the camera | They open together, even if they hide no ground | Gallery above the way from the hall to the stairs |
 | They hide a fifth of the figure or of the ground around its feet | They open for the figure | Bridge deck over the lane |
 | Floor in use, or a few steps away | Stays. Opens for the figure alone | Next flight above the landing |
 | Wall along the far side of the floor in use, with no way through that side | Stays, whatever it hides | Wall between two flights, on the flight nearer the camera |
@@ -223,6 +224,21 @@ flowchart LR
 | Beam | Goes with its owner, or it would hang in the opening | Truss under the roof of the nave |
 | Wall that touches the place | Keeps its foot, 0.8 m in a room and 0.3 m in the open | Near wall of the hall |
 | Everything else | Stays | A tower keeps its top and its base |
+
+**Ways out.** Ground alone is not enough to understand a room. A gallery can hang in front of a far wall, leave the whole floor in sight, and hide the only door. So each open portal that leads out of a room counts by itself, between the knees and the head of a person. A doorway near the camera is seen from its back and does not count.
+
+```text
+  wall                              eye
+   |                            .
+   |                       .
+   |  gallery      [P] .
+   |===============[P]             The parapet P hides no ground,
+   |           .   [P]             but it stands on the line from
+   |      .                        the eye to the door.
+  door
+   |______________________________
+     corridor     hall, all its ground in sight
+```
 
 **A wall between two flights.** The same wall plays two parts. The project owner asked for this rule.
 

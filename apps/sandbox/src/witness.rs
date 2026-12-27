@@ -13,7 +13,8 @@ use bevy::render::storage::ShaderBuffer;
 use district_demo::Layout;
 use strate_core::geometry::{Bounds, OrientedBox};
 use strate_core::id::{PartId, SurfaceId};
-use strate_core::surface::{Footing, WalkMap};
+use strate_core::structure::Role;
+use strate_core::surface::{Footing, Surface, WalkMap};
 
 use crate::LogicalWorld;
 use crate::apertures::Apertures;
@@ -334,6 +335,51 @@ impl Witness {
     }
 }
 
+/// Ways out of the rooms that a person sees within a few steps, and how much of each opening is
+/// in sight. A doorway seen from its back tells nothing, so those near the camera do not count.
+pub fn doorways(app: &mut App) -> Vec<(String, f32, BTreeSet<String>)> {
+    let witness = Witness::of(app);
+    let footing = app.world_mut().query::<&Explorer>().single(app.world()).unwrap().footing;
+    let world = &app.world().resource::<LogicalWorld>().0;
+    let (_, reached) = ground_ahead(&world.map, footing, SOON);
+    let among = witness.near(footing.position, SOON + 6.0);
+    let mut out = Vec::new();
+    // A level room is read as a whole. Of a stair, only the flights within reach are.
+    let height = |floor: &SurfaceId| world.map.surface(*floor).map(|s| (s.is_flat(), s.center().y));
+    let mut floors = BTreeMap::new();
+    for floor in &reached {
+        let Some(room) = world.spaces.of_floor(*floor) else { continue };
+        let is_level = room.floors.iter().all(|f| height(f) == height(floor));
+        let seen = room.floors.iter().filter(|f| is_level || *f == floor);
+        floors.extend(seen.map(|f| (*f, room)));
+    }
+    for (floor, room) in floors {
+        for portal in world.map.exits(floor) {
+            let beyond = world.map.surface(portal.other(floor)).unwrap();
+            if room.floors.contains(&beyond.id) {
+                continue;
+            }
+            let [a, b] = portal.ends;
+            let within = world.map.surface(floor).unwrap().center() - portal.middle();
+            let across = (b - a).cross(Vec3::Y);
+            let inward = across * across.dot(within).signum();
+            if inward.dot(witness.eye - a) <= 0.0 {
+                continue;
+            }
+            let points = [0.2, 0.5, 0.8].map(|t| a.lerp(b, t));
+            let points =
+                points.into_iter().flat_map(|p| [0.4, 1.0, 1.6].map(|up| p + Vec3::Y * up));
+            let hides = points.filter_map(|p| witness.first(p, &among));
+            let hides: Vec<_> = hides.map(|(i, _)| witness.solids[i].part).collect();
+            let seen = 1.0 - hides.len() as f32 / 9.0;
+            let name = |id: PartId| world.structure.part(id).unwrap().name.clone();
+            let hides = hides.into_iter().map(name).collect();
+            out.push((format!("{} to {}", room.name, beyond.name), seen, hides));
+        }
+    }
+    out
+}
+
 /// The part and the point that a ray meets first.
 type Hit = Option<(PartId, Vec3)>;
 
@@ -579,4 +625,43 @@ fn the_witness_notices_what_the_whole_city_hides() {
             assert!(reading.body < 0.1 && reading.route < 0.1, "{pose}: {reading:?}");
         }
     }
+}
+
+/// A room is understood by its ways out. Its ground can be in sight while something above it
+/// hides the doorway in its far wall. Lone columns stay whole, and may stand before one.
+#[test]
+fn the_ways_out_of_a_room_are_in_sight() {
+    let mut flaws = BTreeMap::new();
+    let mut count = 0;
+    for layout in Layout::ALL {
+        let mut app = app_in(layout, Masking::Sightlines);
+        let (_, far, away, _) = Scene::of(layout).places().next().unwrap();
+        let world = &app.world().resource::<LogicalWorld>().0;
+        let inside = |s: &&Surface| world.spaces.of_floor(s.id).is_some();
+        let spots = world.map.surfaces().iter().filter(inside).flat_map(|floor| {
+            let middle = floor.center().xz();
+            let gates = world.map.exits(floor.id).map(|p| p.middle().xz());
+            let gates = gates.map(|gate| gate.lerp(middle, 0.3));
+            let spots = gates.chain(floor.boundary.grid(1.5)).chain([middle]);
+            spots.map(|at| (floor.name.clone(), at.to_array())).collect::<Vec<_>>()
+        });
+        for (floor, at) in spots.collect::<Vec<_>>() {
+            // From far away, everything is open at once.
+            face(&mut app, far, [away.x, away.y], Vec2::NEG_Y);
+            face(&mut app, &floor, at, Vec2::NEG_Y);
+            for (way, share, hides) in doorways(&mut app) {
+                count += 1;
+                let world = &app.world().resource::<LogicalWorld>().0;
+                let part = |name: &String| world.structure.part(PartId::from_name(name)).unwrap();
+                if share < 0.4 && hides.iter().any(|name| part(name).role != Role::Column) {
+                    flaws
+                        .entry(way)
+                        .or_insert_with(Vec::new)
+                        .push(format!("{share:.2} from {floor} {at:.1?}: {hides:?}"));
+                }
+            }
+        }
+    }
+    assert!(count > 100, "{count} ways");
+    assert!(flaws.is_empty(), "of {count}: {flaws:#?}");
 }

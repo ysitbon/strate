@@ -15,7 +15,7 @@ use strate_core::prism::{SightCone, TOUCH};
 use strate_core::structure::{Part, Role, Structure};
 
 use crate::occlusion::{Bulk, bulk};
-use crate::places::{FIGURE, Place, PlaceId};
+use crate::places::{FIGURE, Place, PlaceId, WAY};
 use crate::verdict::Masses;
 
 /// What opens and closes together.
@@ -35,6 +35,7 @@ pub enum Unit {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reason {
     HidesPlace,
+    HidesWay,
     HidesBody,
     HidesLittle,
     StandsAlone,
@@ -46,6 +47,7 @@ impl Reason {
     pub fn describe(self) -> &'static str {
         match self {
             Self::HidesPlace => "opens: hides a place within a few steps",
+            Self::HidesWay => "opens: hides a way out of a place within a few steps",
             Self::HidesBody => "opens: hides the figure",
             Self::HidesLittle => "stays: hides too little",
             Self::StandsAlone => "stays: the place shows on both sides of it",
@@ -58,7 +60,7 @@ impl Reason {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Finding {
     pub reason: Reason,
-    /// Share hidden of each place that the unit stands before.
+    /// Share hidden of the ground of each place that the unit stands before.
     pub hides: BTreeMap<PlaceId, f32>,
     pub opens: BTreeSet<PlaceId>,
 }
@@ -86,6 +88,9 @@ const BODY_SHARE: f32 = 0.2;
 const SOON_SHARE: f32 = 0.5;
 /// Positions looked at on the way there. They are closer to each other than a column is wide.
 const STEPS: usize = 4;
+/// Share of a doorway that has to be hidden before what hides it opens. The rest of it still
+/// tells where the way leads.
+const WAY_SHARE: f32 = 0.5;
 /// Share of the ground underfoot that a lone column has to hide.
 const POST_SHARE: f32 = 0.2;
 /// Distance to a place that the figure is about to step into, in meters.
@@ -128,6 +133,30 @@ fn is_slim(shape: &OrientedBox) -> bool {
     shape.half.to_array().into_iter().filter(|h| *h < SLIM).count() >= 2
 }
 
+/// What a part hides of one place, one bit for each sample.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Shade {
+    ground: u64,
+    ways: u64,
+}
+
+impl Shade {
+    fn is_empty(self) -> bool {
+        self == Self::default()
+    }
+
+    fn add(&mut self, other: Self) {
+        self.ground |= other.ground;
+        self.ways |= other.ways;
+    }
+
+    /// Share hidden of the doorway that is hidden the most.
+    fn worst_way(self) -> f32 {
+        let of_one = |way: usize| (self.ways >> (way * WAY) & ((1 << WAY) - 1)).count_ones();
+        (0..64 / WAY).map(of_one).max().unwrap_or(0) as f32 / WAY as f32
+    }
+}
+
 /// Parapets and rails belong to the floor they run along. They hide a strip of it, as they do
 /// for a person who walks there.
 fn guards(shape: &OrientedBox, place: &Place) -> bool {
@@ -138,8 +167,8 @@ fn guards(shape: &OrientedBox, place: &Place) -> bool {
 struct Candidate<'a> {
     part: &'a Part,
     unit: Unit,
-    /// Samples hidden of each place.
-    hidden: Vec<u64>,
+    /// What it hides of each place.
+    hidden: Vec<Shade>,
     /// Samples of the figure that it will hide, at each step of the way.
     soon: [u32; STEPS],
 }
@@ -202,12 +231,23 @@ impl Sightlines<'_> {
             let unit = used.map_or(Unit::Owner(part.group), Unit::Floor);
             let solid = bulk(&part.shape) != Bulk::Thin;
             let hidden = self.places.iter().zip(&cones).map(|(place, cone)| {
-                if !solid || !cone.may_meet(&part.shape, 0.0) || guards(&part.shape, place) {
-                    return 0;
+                // A doorway stands on the edge of its room.
+                if !solid || !cone.may_meet(&part.shape, FLUSH) || guards(&part.shape, place) {
+                    return Shade::default();
                 }
-                let samples = place.samples.iter().enumerate();
-                let hits = samples.filter(|(_, p)| part.shape.meets_segment(**p, self.eye, 0.0));
-                hits.fold(0_u64, |mask, (k, _)| mask | 1 << k)
+                let hides = |mask: u64, (k, p): (usize, &Vec3)| {
+                    mask | u64::from(part.shape.meets_segment(*p, self.eye, 0.0)) << k
+                };
+                // Seen from its back, a doorway tells nothing.
+                let faces = |k: usize| {
+                    let way = &place.ways[k / WAY];
+                    way.inward.dot(self.eye.xz() - way.samples[0].xz()) > 0.0
+                };
+                let ways = place.ways.iter().flat_map(|way| &way.samples).enumerate();
+                Shade {
+                    ground: place.samples.iter().enumerate().fold(0, hides),
+                    ways: ways.filter(|(k, _)| faces(*k)).fold(0, hides),
+                }
             });
             let hidden = hidden.collect();
             let mut soon = [0; STEPS];
@@ -228,13 +268,15 @@ impl Sightlines<'_> {
     /// Adds up what the members of each unit hide together, and decides for the unit.
     fn weigh(&self, candidates: &[Candidate], previous: &Decision) -> BTreeMap<Unit, Finding> {
         let mut findings = BTreeMap::new();
-        let mut hidden: BTreeMap<Unit, Vec<u64>> = BTreeMap::new();
+        let mut hidden: BTreeMap<Unit, Vec<Shade>> = BTreeMap::new();
         let mut soon: BTreeMap<Unit, [u32; STEPS]> = BTreeMap::new();
-        for c in
-            candidates.iter().filter(|c| c.soon != [0; STEPS] || c.hidden.iter().any(|m| *m != 0))
+        for c in candidates
+            .iter()
+            .filter(|c| c.soon != [0; STEPS] || c.hidden.iter().any(|m| !m.is_empty()))
         {
-            let sum = hidden.entry(c.unit).or_insert_with(|| vec![0; self.places.len()]);
-            sum.iter_mut().zip(&c.hidden).for_each(|(sum, mask)| *sum |= mask);
+            let sum =
+                hidden.entry(c.unit).or_insert_with(|| vec![Shade::default(); self.places.len()]);
+            sum.iter_mut().zip(&c.hidden).for_each(|(sum, shade)| sum.add(*shade));
             let sum = soon.entry(c.unit).or_default();
             sum.iter_mut().zip(c.soon).for_each(|(sum, mask)| *sum |= mask);
         }
@@ -249,14 +291,15 @@ impl Sightlines<'_> {
             let was_open = |id: &PlaceId| was.get(&unit).is_some_and(|opens| opens.contains(id));
             let mut hides = BTreeMap::new();
             let mut opens = BTreeSet::new();
-            for (place, mask) in self.places.iter().zip(masks) {
+            let mut is_for_way = true;
+            for (place, shade) in self.places.iter().zip(masks) {
                 let most = soon[&unit].map(u32::count_ones).into_iter().max().unwrap_or(0);
                 let soon = Some(most as f32 / FIGURE as f32)
                     .filter(|share| place.id == PlaceId::Body && *share >= SOON_SHARE);
-                if mask == 0 && soon.is_none() {
+                if shade.is_empty() && soon.is_none() {
                     continue;
                 }
-                let share = (mask.count_ones() as f32 / place.samples.len() as f32)
+                let share = (shade.ground.count_ones() as f32 / place.samples.len() as f32)
                     .max(soon.unwrap_or(0.0));
                 hides.insert(place.id, share);
                 let least = match (unit, place.id) {
@@ -275,11 +318,15 @@ impl Sightlines<'_> {
                 };
                 // Flights and columns pass by one after another, and floors change unit when they
                 // come into use. What has opened for a place stays open while it hides any of it.
-                if share >= least || was_open(&place.id) {
+                // A lone column stands beside a doorway, not over it.
+                let hides_way = matches!(unit, Unit::Owner(_)) && shade.worst_way() >= WAY_SHARE;
+                if share >= least || hides_way || was_open(&place.id) {
                     opens.insert(place.id);
+                    is_for_way &= share < least && hides_way;
                 }
             }
             let reason = match unit {
+                _ if !opens.is_empty() && is_for_way => Reason::HidesWay,
                 _ if opens.iter().any(|id| *id != PlaceId::Body) => Reason::HidesPlace,
                 _ if !opens.is_empty() => Reason::HidesBody,
                 Unit::Owner(_) => Reason::HidesLittle,

@@ -443,6 +443,29 @@ fn a_bridge_opens_over_the_lane_and_keeps_its_ends() {
     assert!(unit.is_none_or(|u| *u == Unit::Floor(deck.id)) && !opens(&seen, bridge));
 }
 
+/// A gallery above the far end of a hall. It hides none of the ground, only the doorway below.
+/// The same gallery over a plain wall hides nothing that a person needs.
+#[test]
+fn a_gallery_opens_when_it_hides_the_way_out() {
+    for has_door in [true, false] {
+        let mut plan = WalkPlan::default();
+        plan.add(Surface::flat("hall", rect([0.0, 0.0], [6.0, 8.0]), 0.0));
+        plan.add(Surface::flat("beyond", rect([1.0, -30.0], [5.0, 0.0]), 0.0));
+        if has_door {
+            plan.link("hall", "beyond");
+        }
+        let parts = vec![solid("gallery/parapet", Role::Trim, [-2.0, 2.2, 2.4], [9.0, 4.4, 2.7])];
+        let quarter = Quarter::new(plan, vec![room("hall", &["hall"], 2.6)], parts);
+        let seen = quarter.look(quarter.footing("hall", [3.0, 6.0]), None);
+        let gallery = quarter.part("gallery/parapet");
+        assert_eq!(opens(&seen, gallery), has_door);
+        let mut shares = seen.decision.findings.values().flat_map(|f| f.hides.values());
+        assert!(shares.all(|share| *share < 0.06), "the ground shows either way");
+        let sees = |up: f32| quarter.blocker(&seen, Vec3::new(3.0, up, 0.0)).is_none();
+        assert_eq!([0.5, 1.1].map(sees), [has_door; 2]);
+    }
+}
+
 /// Two flights with a wall between them. Behind it, the figure needs it open. In front of it,
 /// the wall is the back of the stair: opened, it would show what the figure has already left.
 #[test]

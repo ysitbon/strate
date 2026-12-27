@@ -42,6 +42,9 @@ const BODY_TALL: f32 = 1.95;
 pub const GIRTH: f32 = 0.05;
 /// Samples of the body itself. They come first, before the ground around the feet.
 pub const FIGURE: usize = 5;
+/// Samples of one doorway, and the most doorways looked at in one room.
+pub const WAY: usize = 6;
+pub const WAYS: usize = 64 / WAY;
 /// Height from which that room starts. What is lower is the ground itself.
 const ANKLE: f32 = 0.15;
 
@@ -68,6 +71,17 @@ pub struct Place {
     pub away: f32,
     /// Sides of the floor that no open way leads through. A wall along one of them closes it.
     pub closed: Vec<[Vec2; 2]>,
+    /// Openings that lead out of a room.
+    pub ways: Vec<Way>,
+}
+
+/// A doorway, seen from the room that it leads out of.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Way {
+    /// Points of the opening, between the knees and the head of a person.
+    pub samples: [Vec3; WAY],
+    /// Direction into the room.
+    pub inward: Vec2,
 }
 
 /// How far to look, in meters.
@@ -125,10 +139,13 @@ pub fn around(
         let slope = surface.gradient();
         let level = surface.height_at(Vec2::ZERO);
         let samples = ground(&outline, |p| surface.at(p));
+        let outline_center = outline.center();
         let mut prism = Prism::new(outline, slope, level + GROUND, height - GROUND - INSET);
         prism.foot = foot - GROUND;
         let closed = closed_sides(map, border, &floors);
-        out.push(Place { id, prism, foot: GROUND, floors, samples, away, closed });
+        let ways =
+            if space.is_some() { ways_out(map, outline_center, &floors) } else { Vec::new() };
+        out.push(Place { id, prism, foot: GROUND, floors, samples, away, closed, ways });
     }
     out
 }
@@ -151,7 +168,29 @@ pub fn body(feet: Vec3, slope: Vec2) -> Place {
         samples,
         away: 0.0,
         closed: Vec::new(),
+        ways: Vec::new(),
     }
+}
+
+/// Open portals that lead out of a room, in the order of its floors.
+fn ways_out(map: &WalkMap, center: Vec2, floors: &[SurfaceId]) -> Vec<Way> {
+    let exits = floors.iter().flat_map(|id| map.exits(*id).map(move |portal| (*id, portal)));
+    let ways = exits.filter(|(id, portal)| !floors.contains(&portal.other(*id))).map(|(_, p)| {
+        let [a, b] = p.ends;
+        let side = perp((b - a).xz().normalize_or_zero());
+        let inward = if side.dot(center - a.xz()) < 0.0 { -side } else { side };
+        let at = |across: f32, up: f32| a.lerp(b, across) + Vec3::Y * up;
+        let samples = [
+            at(0.25, 0.5),
+            at(0.75, 0.5),
+            at(0.25, 1.1),
+            at(0.75, 1.1),
+            at(0.25, 1.7),
+            at(0.75, 1.7),
+        ];
+        Way { samples, inward }
+    });
+    ways.take(WAYS).collect()
 }
 
 /// Sides of a floor, or of a room, without an open portal to somewhere else.
