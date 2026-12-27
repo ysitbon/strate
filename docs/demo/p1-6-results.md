@@ -260,6 +260,8 @@ A technical review of the first version raised five points. All five were confir
 
 **A second look at overhangs.** The first correction could still miss one. It grew each outline by moving its edges outward, which reaches √2 times too far at a right-angle corner, and then looked at the corners of the part and at the middle of what was left. A beam between two wings, 1.56 m from the closest one at the middle of its long side, passed a limit of 1.35 m. The greatest distance is now searched with an upper bound for each piece of the part. A piece is dropped only when its bound proves that it holds nothing more. The result is within 0.1 mm, and 1 mm over the limit is still allowed as rounding. The five new scenes, which include rotated buildings, three wings, and wings at other heights, all fail on the previous code. The section itself has no such overhang.
 
+**Thin parts.** The overhang check also skipped any part, and any stretch of a part between the limits of two tiers, up to 2 cm high. It used the joint tolerance, which is meant for volumes that touch, to decide whether a solid is there at all. Every height now counts, and so does a post too thin to have a footprint of 1 cm². The allowance of 1 mm for rounding is the same in height as in plan. A part may therefore pass the top or base of what is allowed by 1 mm, where it was 2 cm before. S1 keeps the joint tolerance between stacked tiers. Plates of 1, 10, 20, and 21 mm are tested on both sides of the limit, as is a tall wall that leaves its building over 5 mm only. The section still has no overhang, and the check takes as long as before.
+
 **Where the 168 m² came from.** No area was lost, unowned, or counted twice. The cells of 25 cm were laid over each building, and made many of its walls of 40 cm two cells thick.
 
 | Source, measured on the original code | m² |
@@ -276,7 +278,7 @@ With cells of 3 cm and a probe of 1 mm, the original code gives 10,540 m², whic
 **What remains**
 
 - Solids are boxes and outlines are convex. A curved or concave shape has to be split first.
-- The overhang check skips a part, or the stretch of a part beside the top or base of a tier, that is no more than 2 cm high. A thin plate outside its building is therefore not reported.
+- The width of a threshold ignores a post whose footprint is under 1 cm², such as a rod of 5 mm. The overhang check does not.
 - Portals have no direction, so S6 cannot compare one. One-way passages would need that first.
 - S6 compares thresholds and passages. It does not report a floor that changes shape away from its thresholds.
 
@@ -320,7 +322,7 @@ The index hands over 0.6 % of the pairs of volume and part at one copy, and 0.08
 
 | Automated | Result |
 |---|---|
-| `cargo test --workspace` | 269 tests pass: 106 in the core, 52 in the district, 111 in the headless application |
+| `cargo test --workspace` | 276 tests pass: 113 in the core, 52 in the district, 111 in the headless application |
 | `cargo fmt --all --check` and `cargo clippy --workspace --all-targets -- -D warnings` | Clean |
 | Scripted walk from the lower to the upper street and back, all doors open | Pass |
 | Scripted walk with the upper door closed: against the door from both sides, up and back through the works, then through the residence once the door is open again | Pass |

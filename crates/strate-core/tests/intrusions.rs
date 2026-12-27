@@ -126,6 +126,17 @@ fn a_missing_stretch_of_the_envelope_is_found_at_any_height() {
     assert!(matches!(faults[..], [Misfit::OutsideEnvelope { .. }]), "{faults:?}");
 }
 
+/// Tiers that leave a joint between them still cover a room. For a volume, that is contact.
+#[test]
+fn a_joint_between_two_tiers_is_no_gap_in_the_envelope() {
+    let tier = |base, top| Tier { outline: rect([-0.4, 6.4], [-0.4, 6.4]), base, top };
+    let faults = |gap: f32| {
+        let tiers = vec![tier(-0.4, 1.1), tier(1.1 + gap, 3.4)];
+        check(Envelope { name: "house".into(), tiers }, room(), &with([])).len()
+    };
+    assert_eq!([faults(0.015), faults(0.025)], [0, 1]);
+}
+
 #[test]
 fn contact_within_the_joint_tolerance_is_no_intrusion() {
     let lining = part("lining", Role::Trim, [0.0, 0.015], [0.0, 6.0], [1.0, 2.0]);
@@ -205,12 +216,15 @@ fn tier(x: [f32; 2], z: [f32; 2]) -> Tier {
     Tier { outline: rect(x, z), base: 0.0, top: HEIGHT }
 }
 
-/// How far a flat part leaves a building, if that is reported.
-fn overhang(tiers: &[Tier], x: [f32; 2], z: [f32; 2], allowed: f32) -> Option<f32> {
-    let beam = part("beam", Role::Beam, x, z, [1.0, 1.2]);
+/// How far a part leaves a building, if that is reported.
+fn reach(tiers: &[Tier], part: Part, allowed: f32) -> Option<f32> {
     let envelope = Envelope { name: "house".into(), tiers: tiers.to_vec() };
-    let found = overhangs(&Structure::new([beam]).unwrap(), &envelope, allowed);
+    let found = overhangs(&Structure::new([part]).unwrap(), &envelope, allowed);
     found.first().map(|o| o.reach)
+}
+
+fn overhang(tiers: &[Tier], x: [f32; 2], z: [f32; 2], allowed: f32) -> Option<f32> {
+    reach(tiers, part("beam", Role::Beam, x, z, [1.0, 1.2]), allowed)
 }
 
 fn near(found: Option<f32>, expected: f32) -> bool {
@@ -290,4 +304,108 @@ fn an_overhang_does_not_depend_on_the_direction_of_a_building() {
             assert!(agrees, "turn {step}, {allowed} m: {found:?} instead of {expected:?}");
         }
     }
+}
+
+const PLATES: [f32; 4] = [0.001, 0.01, 0.02, 0.021];
+
+#[test]
+fn a_plate_of_any_thickness_may_leave_by_the_projection_and_no_more() {
+    let wing = [tier([0.0, 4.0], [0.0, 6.0])];
+    for thickness in PLATES {
+        let to = |x: f32, y: f32| {
+            let plate = part("plate", Role::Slab, [3.0, x], [1.0, 5.0], [y, y + thickness]);
+            reach(&wing, plate, 1.35)
+        };
+        assert_eq!(to(5.35, 1.0), None, "{thickness}");
+        assert!(near(to(5.36, 1.0), 1.36), "{thickness}: {:?}", to(5.36, 1.0));
+        // The projection also applies above and below the building.
+        assert_eq!([to(5.0, 4.35 - thickness), to(5.0, -1.35)], [None; 2], "{thickness}");
+        let beyond = [to(5.0, 4.36), to(5.0, -1.36 - thickness)];
+        assert_eq!(beyond, [Some(f32::INFINITY); 2], "{thickness}");
+    }
+}
+
+#[test]
+fn a_thin_plate_is_farthest_between_two_wings_too() {
+    for thickness in PLATES {
+        let to = |z: f32| {
+            let y = [1.0, 1.0 + thickness];
+            reach(&wings(), part("plate", Role::Slab, [3.0, 7.0], [5.9, z], y), 1.35)
+        };
+        assert!(near(to(7.2), 1.0_f32.hypot(1.2)), "{thickness}: {:?}", to(7.2));
+        assert_eq!(to(6.9), None, "{thickness}");
+    }
+}
+
+/// A canopy that slopes away from the building, and one that also turns with it.
+#[test]
+fn a_thin_plate_that_leans_is_measured_like_any_other() {
+    let wing = [tier([0.0, 4.0], [0.0, 6.0])];
+    for thickness in PLATES {
+        for lean in [0.01_f32, 0.2, 0.7] {
+            let to = |x: f32| {
+                let size = Vec3::new(2.0, thickness, 3.0);
+                let turn = Quat::from_rotation_z(-lean);
+                // Its upper outer corners are the farthest, half a thickness beyond its axis.
+                let end = lean.cos() + 0.5 * thickness * lean.sin();
+                let center = Vec3::new(x - end, 1.5, 3.0);
+                reach(&wing, turned("canopy", Role::Slab, center, size, turn), 1.35)
+            };
+            assert_eq!(to(5.349), None, "{thickness}, {lean}");
+            assert!(near(to(5.36), 1.36), "{thickness}, {lean}: {:?}", to(5.36));
+        }
+    }
+}
+
+/// Its footprint is smaller than a square centimeter.
+#[test]
+fn a_thin_post_is_not_too_small_to_leave_a_building() {
+    let wing = [tier([0.0, 4.0], [0.0, 6.0])];
+    for lean in [0.0, 0.1] {
+        for width in [0.001, 0.005] {
+            let at = |x: f32| {
+                let size = Vec3::new(width, 2.0, width);
+                let post = turned(
+                    "post",
+                    Role::Column,
+                    Vec3::new(x, 1.5, 3.0),
+                    size,
+                    Quat::from_rotation_x(lean),
+                );
+                reach(&wing, post, 1.35)
+            };
+            assert_eq!(at(5.34), None, "{width}, {lean}");
+            assert!(near(at(5.4), 1.4 + width * 0.5), "{width}, {lean}: {:?}", at(5.4));
+        }
+    }
+}
+
+/// A tall wall stands under one wide storey and above another. Between what the two allow, only
+/// the narrow core of the building is left, over a height that may be tiny.
+#[test]
+fn a_wall_that_leaves_only_between_two_tiers_is_reported() {
+    let narrow = Tier { top: 9.0, ..tier([0.0, 4.0], [0.0, 6.0]) };
+    let across = |gap: f32, x: f32| {
+        let wide = tier([0.0, 8.0], [0.0, 6.0]);
+        let upper = Tier { base: HEIGHT + 2.0 * 1.35 + gap, top: 9.0, ..wide.clone() };
+        let wall = part("wall", Role::Wall, [3.0, x], [1.0, 1.4], [1.0, 8.0]);
+        reach(&[narrow.clone(), wide, upper], wall, 1.35)
+    };
+    for gap in [0.005, 0.01, 0.02, 0.021, 0.5] {
+        assert!(near(across(gap, 8.0), 4.0), "{gap}: {:?}", across(gap, 8.0));
+        assert_eq!(across(gap, 5.35), None, "{gap}");
+    }
+    // Both storeys are within a millimeter, which is rounding.
+    assert_eq!([across(0.0, 8.0), across(0.001, 8.0)], [None; 2]);
+}
+
+/// A thick part whose last centimeter rises above everything its building allows.
+#[test]
+fn a_wall_that_rises_too_high_by_a_centimeter_is_reported() {
+    let up_to = |top: f32| {
+        let wall = part("wall", Role::Wall, [1.0, 3.0], [1.0, 1.4], [0.0, top]);
+        reach(&[tier([0.0, 4.0], [0.0, 6.0])], wall, 1.35)
+    };
+    assert_eq!([up_to(4.35), up_to(4.3505)], [None; 2]);
+    assert_eq!([up_to(4.355), up_to(4.36)], [Some(f32::INFINITY); 2]);
 }

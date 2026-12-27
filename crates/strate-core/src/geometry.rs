@@ -56,26 +56,8 @@ impl ConvexPolygon {
 
     /// Convex hull of a point cloud. Returns `None` when the points are collinear.
     #[must_use]
-    pub fn hull(mut points: Vec<Vec2>) -> Option<Self> {
-        points.sort_by(|a, b| a.x.total_cmp(&b.x).then(a.y.total_cmp(&b.y)));
-        let mut hull: Vec<Vec2> = Vec::with_capacity(points.len() + 1);
-        for pass in 0..2 {
-            let floor = hull.len();
-            for &p in &points {
-                while hull.len() >= floor + 2 {
-                    let (a, b) = (hull[hull.len() - 2], hull[hull.len() - 1]);
-                    if (b - a).perp_dot(p - b) > 1e-6 {
-                        break;
-                    }
-                    hull.pop();
-                }
-                hull.push(p);
-            }
-            hull.pop();
-            if pass == 0 {
-                points.reverse();
-            }
-        }
+    pub fn hull(points: Vec<Vec2>) -> Option<Self> {
+        let hull = hull_corners(points, 1e-6);
         (hull.len() >= 3 && signed_area(&hull) > 1e-6).then_some(Self { points: hull })
     }
 
@@ -242,6 +224,31 @@ impl ConvexPolygon {
         }
         (nearest.0 < radius).then(|| nearest.1 / nearest.0 * (radius - nearest.0))
     }
+}
+
+/// Corners of a convex hull in order. A corner that turns by `least` or less is left out, twice
+/// the area in square meters that it adds. Points on one line leave its two ends.
+fn hull_corners(mut points: Vec<Vec2>, least: f32) -> Vec<Vec2> {
+    points.sort_by(|a, b| a.x.total_cmp(&b.x).then(a.y.total_cmp(&b.y)));
+    let mut hull: Vec<Vec2> = Vec::with_capacity(points.len() + 1);
+    for pass in 0..2 {
+        let floor = hull.len();
+        for &p in &points {
+            while hull.len() >= floor + 2 {
+                let (a, b) = (hull[hull.len() - 2], hull[hull.len() - 1]);
+                if (b - a).perp_dot(p - b) > least {
+                    break;
+                }
+                hull.pop();
+            }
+            hull.push(p);
+        }
+        hull.pop();
+        if pass == 0 {
+            points.reverse();
+        }
+    }
+    hull
 }
 
 /// Measured from the first point. From the origin, the area of a small polygon far away would
@@ -433,6 +440,23 @@ impl OrientedBox {
             let [a, b, c, d] = [0, 1, 5, 4].map(|i: usize| corners[i].xz());
             return ConvexPolygon::new(vec![a, b, c, d]);
         }
+        ConvexPolygon::hull(self.points_between(low, high))
+    }
+
+    /// Corners of the same outline in order, however thin it is. A post of a millimeter leaves
+    /// too little area for a polygon, and at least two corners here.
+    #[must_use]
+    pub fn outline_between(&self, low: f32, high: f32) -> Vec<Vec2> {
+        if self.is_upright() {
+            let corners = self.corners();
+            return [0, 1, 5, 4].map(|i: usize| corners[i].xz()).to_vec();
+        }
+        hull_corners(self.points_between(low, high), 0.0)
+    }
+
+    /// Corners between two elevations, and points where edges cross either one.
+    fn points_between(&self, low: f32, high: f32) -> Vec<Vec2> {
+        let corners = self.corners();
         let mut points = Vec::with_capacity(32);
         points.extend(corners.iter().filter(|c| c.y >= low && c.y <= high).map(|c| c.xz()));
         for i in 0..8_usize {
@@ -449,7 +473,7 @@ impl OrientedBox {
                 }
             }
         }
-        ConvexPolygon::hull(points)
+        points
     }
 
     #[must_use]

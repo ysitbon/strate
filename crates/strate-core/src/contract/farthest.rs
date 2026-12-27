@@ -18,19 +18,23 @@ pub(super) const PRECISION: f32 = 1e-4;
 
 type Triangle = [Vec2; 3];
 
-/// Greatest distance from a point of the region to the closest outline.
+/// Greatest distance from a point of the region to the closest outline. The region is convex and
+/// given by its corners in order. It may be as thin as a line.
 ///
 /// The result belongs to an actual point, so it is never too large. It falls short of the
 /// greatest distance by [`PRECISION`] at most, unless that distance is `enough` or less: then the
 /// result is only known not to exceed it. Infinite without outlines.
-pub(super) fn farthest(region: &ConvexPolygon, outlines: &[&ConvexPolygon], enough: f32) -> f32 {
+pub(super) fn farthest(region: &[Vec2], outlines: &[&ConvexPolygon], enough: f32) -> f32 {
     if outlines.is_empty() {
         return f32::INFINITY;
     }
     let distance = |p: Vec2| outlines.iter().map(|o| o.distance(p)).fold(f32::MAX, f32::min);
-    let points = region.points();
-    let mut found = points.iter().map(|p| distance(*p)).fold(0.0, f32::max);
-    let mut open: Vec<Triangle> = points[1..].windows(2).map(|w| [points[0], w[0], w[1]]).collect();
+    let mut found = region.iter().map(|p| distance(*p)).fold(0.0, f32::max);
+    let mut open: Vec<Triangle> = match *region {
+        [] | [_] => vec![],
+        [a, b] => vec![[a, b, b]],
+        [first, ref rest @ ..] => rest.windows(2).map(|w| [first, w[0], w[1]]).collect(),
+    };
     while let Some(triangle) = open.pop() {
         if bound(&triangle, outlines) <= enough.max(found + PRECISION) {
             continue;
@@ -99,15 +103,16 @@ mod tests {
                 .collect();
             let outlines: Vec<&ConvexPolygon> = outlines.iter().collect();
             let region = turned_rect(Vec2::ZERO, Vec2::new(1.8, 0.4 + t * 0.03), t * 0.23);
-            let found = farthest(&region, &outlines, 0.0);
+            let corners = region.points();
+            let found = farthest(corners, &outlines, 0.0);
             let near = |p: &Vec2| outlines.iter().map(|o| o.distance(*p)).fold(f32::MAX, f32::min);
             let sampled = region.grid(SPACING).iter().map(near).fold(0.0, f32::max);
             assert!(found >= sampled - PRECISION, "case {case}: {found} < {sampled}");
             // Close to the farthest point there is a sample, unless it sits in a sharp corner.
             assert!(found <= sampled + SPACING * 1.5, "case {case}: {found} > {sampled}");
             // What is of no interest changes the effort, never the verdict.
-            assert!(farthest(&region, &outlines, found + 0.01) <= found + PRECISION);
-            assert!((farthest(&region, &outlines, found - 0.01) - found).abs() <= PRECISION);
+            assert!(farthest(corners, &outlines, found + 0.01) <= found + PRECISION);
+            assert!((farthest(corners, &outlines, found - 0.01) - found).abs() <= PRECISION);
         }
     }
 
@@ -116,8 +121,12 @@ mod tests {
         let wall = |x| ConvexPolygon::rect(Vec2::new(x, -50.0), Vec2::new(x + 1.0, 50.0));
         let walls = [wall(-1.0), wall(2.0)];
         let gap = ConvexPolygon::rect(Vec2::new(0.0, -50.0), Vec2::new(2.0, 50.0));
-        let found = farthest(&gap, &[&walls[0], &walls[1]], 0.0);
+        let found = farthest(gap.points(), &[&walls[0], &walls[1]], 0.0);
         assert!((found - 1.0).abs() <= PRECISION, "{found}");
-        assert_eq!(farthest(&gap, &[], 0.0), f32::INFINITY);
+        assert_eq!(farthest(gap.points(), &[], 0.0), f32::INFINITY);
+        // A region without any width peaks between the walls all the same.
+        let across = [Vec2::ZERO, Vec2::new(2.0, 0.3)];
+        let found = farthest(&across, &[&walls[0], &walls[1]], 0.0);
+        assert!((found - 1.0).abs() <= PRECISION, "{found}");
     }
 }

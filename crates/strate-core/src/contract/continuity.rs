@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use glam::Vec3;
 
-use crate::contract::cover::stretches;
+use crate::contract::cover::intervals;
 use crate::contract::envelope::Envelope;
 use crate::contract::farthest::{PRECISION, farthest};
 use crate::geometry::OrientedBox;
@@ -177,16 +177,19 @@ pub fn overhangs(structure: &Structure, envelope: &Envelope, projection: f32) ->
 }
 
 /// How far a solid leaves an envelope, if that is more than `projection`.
+///
+/// The allowance for rounding widens what each tier permits, in height as in plan. Nothing is
+/// left out for being thin.
 fn reach(shape: &OrientedBox, envelope: &Envelope, projection: f32) -> Option<f32> {
     /// Less than a millimeter is rounding.
     const HAIR: f32 = 1e-3;
     let bounds = shape.bounds();
-    let spans = envelope.tiers.iter().map(|t| (t.base - projection, t.top + projection, t));
-    let levels = spans.clone().flat_map(|(base, top, _)| [base, top]).collect();
     let allowed = projection + HAIR;
+    let spans = envelope.tiers.iter().map(|t| (t.base - allowed, t.top + allowed, t));
+    let levels = spans.clone().flat_map(|(base, top, _)| [base, top]).collect();
     let mut greatest: Option<f32> = None;
-    for (low, high) in stretches(levels, (bounds.min.y, bounds.max.y)) {
-        let Some(slice) = shape.footprint_between(low, high) else { continue };
+    for (low, high) in intervals(levels, (bounds.min.y, bounds.max.y)) {
+        let slice = shape.outline_between(low, high);
         let middle = (low + high) * 0.5;
         let tiers = spans.clone().filter(|(base, top, _)| *base <= middle && middle <= *top);
         let tiers: Vec<_> = tiers.map(|(.., tier)| &tier.outline).collect();

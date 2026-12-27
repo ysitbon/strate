@@ -47,12 +47,20 @@ pub(super) fn shared(a: &ConvexPolygon, b: &ConvexPolygon) -> Option<ConvexPolyg
     a.intersection(b)
 }
 
-/// Stretches between consecutive levels, joints left out.
-pub(super) fn stretches(mut levels: Vec<f32>, (low, high): (f32, f32)) -> Vec<(f32, f32)> {
+/// Everything between consecutive levels, however thin. A solid exists at any thickness, so a
+/// question about one must not leave anything out.
+pub(super) fn intervals(mut levels: Vec<f32>, (low, high): (f32, f32)) -> Vec<(f32, f32)> {
     levels.retain(|y| *y > low && *y < high);
     levels.extend([low, high]);
     levels.sort_by(f32::total_cmp);
-    levels.windows(2).map(|w| (w[0], w[1])).filter(|(a, b)| b - a > JOINT_TOLERANCE).collect()
+    levels.windows(2).map(|w| (w[0], w[1])).filter(|(a, b)| a < b).collect()
+}
+
+/// The same without joints, for volumes that are meant to touch.
+pub(super) fn stretches(levels: Vec<f32>, range: (f32, f32)) -> Vec<(f32, f32)> {
+    let mut out = intervals(levels, range);
+    out.retain(|(low, high)| high - low > JOINT_TOLERANCE);
+    out
 }
 
 /// Parts whose bounds reach a region between two elevations, in stable identity order.
