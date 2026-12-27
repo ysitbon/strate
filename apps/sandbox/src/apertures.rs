@@ -154,6 +154,7 @@ impl Apertures {
                 Unit::Owner(_) => owner.to_string(),
                 Unit::Post(_) => example.map_or("?".into(), |p| p.name.clone()),
                 Unit::Floor(id) => place(&PlaceId::Floor(*id)),
+                Unit::Back(id) => format!("back of {}", place(&PlaceId::Floor(*id))),
             };
             let hides = finding
                 .hides
@@ -257,7 +258,10 @@ impl Apertures {
                 if cut {
                     *ease = if on { Ease::OPEN } else { Ease::default() };
                 } else {
-                    let patience = if near.contains(id) { PATIENCE } else { 0.0 };
+                    // A wall that comes to stand behind the figure still hides something, so
+                    // it shows that it is open. It has nothing to wait for.
+                    let shows = matches!(unit, Some(Unit::Back(_)));
+                    let patience = if near.contains(id) && !shows { PATIENCE } else { 0.0 };
                     let return_delay = timing.return_delay + patience;
                     ease.advance(on, &Timing { return_delay, ..*timing }, seconds);
                 }

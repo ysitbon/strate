@@ -80,6 +80,10 @@ const SHOTS: &[Shot] = &[
     shot("upper-door-open", &[KeyCode::KeyC], walk("residence/second/5", -11.0, -17.6, WEST)),
     shot("upper-door-closed", &[KeyCode::F6], walk("residence/second/5", -11.0, -17.6, WEST)),
     shot("upper-door-closed-outside", &[], walk("high/forecourt", -17.0, -18.0, EAST)),
+    // Both sides of the wall between two flights.
+    shot("behind-the-wall", &[], walk("residence/first/1/up", 2.2, -20.0, NORTH)),
+    shot("before-the-wall", &[], walk("residence/first/1/on", 4.7, -20.0, SOUTH)),
+    shot("works-before-the-wall", &[], walk("works/stairs/0/on", -37.7, -2.5, SOUTH)),
     shot("section", &[KeyCode::F6, KeyCode::F7, KeyCode::F8], View::Orbit(SECTION)),
 ];
 

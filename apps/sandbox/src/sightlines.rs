@@ -9,9 +9,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use bevy::math::Vec3Swizzles;
 use bevy::prelude::*;
-use strate_core::geometry::{Bounds, OrientedBox};
+use strate_core::geometry::{Bounds, OrientedBox, perp};
 use strate_core::id::{GroupId, PartId, SurfaceId};
-use strate_core::prism::SightCone;
+use strate_core::prism::{SightCone, TOUCH};
 use strate_core::structure::{Part, Role, Structure};
 
 use crate::occlusion::{Bulk, bulk};
@@ -27,6 +27,8 @@ pub enum Unit {
     Post(PartId),
     /// A floor that the figure is about to use, with its rails.
     Floor(SurfaceId),
+    /// The walls along the far sides of the floor in use.
+    Back(SurfaceId),
 }
 
 /// Why a unit that stands in the way opens or stays.
@@ -37,6 +39,7 @@ pub enum Reason {
     HidesLittle,
     StandsAlone,
     FloorInUse,
+    ClosesFloor,
 }
 
 impl Reason {
@@ -47,6 +50,7 @@ impl Reason {
             Self::HidesLittle => "stays: hides too little",
             Self::StandsAlone => "stays: the place shows on both sides of it",
             Self::FloorInUse => "stays: leads to a place within a few steps",
+            Self::ClosesFloor => "stays: stands behind the figure and closes its floor",
         }
     }
 }
@@ -86,6 +90,13 @@ const STEPS: usize = 4;
 const POST_SHARE: f32 = 0.2;
 /// Distance to a place that the figure is about to step into, in meters.
 const STEP: f32 = 1.0;
+/// A wall may reach this far over the side of the floor that it runs along, in meters.
+const FLUSH: f32 = 0.1;
+/// Height from which a wall no longer stands on a floor, in meters.
+const KNEE: f32 = 0.5;
+/// Shortest wall that closes a side of a floor, in meters. What the figure passes in half a
+/// second would close and open again at once.
+const BROAD: f32 = 2.4;
 /// Half width below which a part lets a place show around it.
 const SLIM: f32 = 0.6;
 /// Way made until the next decision, in meters: the stride, then one slow frame. What comes in
@@ -144,6 +155,10 @@ impl Sightlines<'_> {
             }
             // A detail goes with the mass it is fixed to.
             let host = self.structure.part(self.host(c.part.id)).unwrap_or(c.part);
+            if let Some(floor) = self.closes(&host.shape) {
+                c.unit = Unit::Back(floor);
+                continue;
+            }
             if *lonely.0.entry(host.id).or_insert_with(|| self.stands_alone(host)) {
                 c.unit = Unit::Post(host.id);
             }
@@ -247,6 +262,9 @@ impl Sightlines<'_> {
                     (_, PlaceId::Body) => BODY_SHARE,
                     // The floor in use is part of what has to stay readable.
                     (Unit::Floor(_), _) => continue,
+                    // So is the wall behind it. What it hides lies on the other side, where no
+                    // way leads from here.
+                    (Unit::Back(_), _) => continue,
                     (Unit::Owner(_), _) => self.obstruction,
                     // Cut at the edge of a place, a column falls into pieces that stand on
                     // nothing. Left whole, it says how the city stands, and the place shows on
@@ -266,10 +284,43 @@ impl Sightlines<'_> {
                 Unit::Owner(_) => Reason::HidesLittle,
                 Unit::Post(_) => Reason::StandsAlone,
                 Unit::Floor(_) => Reason::FloorInUse,
+                Unit::Back(_) => Reason::ClosesFloor,
             };
             findings.insert(unit, Finding { reason, hides, opens });
         }
         findings
+    }
+
+    /// The floor in use, if a part runs along one of its sides, away from the camera, and no way
+    /// leads through that side. Between two flights of a stair, the same wall stands before the
+    /// first one and closes the second.
+    fn closes(&self, shape: &OrientedBox) -> Option<SurfaceId> {
+        let place = self.places.iter().find(|p| p.id != PlaceId::Body && p.away == 0.0)?;
+        let corners = shape.corners();
+        let heights = corners.iter().map(|p| p.y);
+        let (low, high) =
+            heights.fold((f32::MAX, f32::MIN), |(low, high), y| (low.min(y), high.max(y)));
+        let runs_along = |[a, b]: &[Vec2; 2]| {
+            let along = (*b - *a).normalize_or_zero();
+            let inward = perp(along);
+            if inward.dot(self.eye.xz() - *a) <= 0.0 {
+                return false;
+            }
+            let span = |axis: Vec2| {
+                let reach = corners.iter().map(|p| axis.dot(p.xz() - *a));
+                reach.fold((f32::MAX, f32::MIN), |(low, high), at| (low.min(at), high.max(at)))
+            };
+            let ((back, front), (start, end)) = (span(inward), span(along));
+            let shared = end.min(a.distance(*b)) - start.max(0.0);
+            // A flight may run along the walls of two storeys, one above the other.
+            let floor = [*a, *b].map(|p| place.prism.base_at(p) - place.foot);
+            let is_level =
+                high > floor[0].min(floor[1]) + WAIST && low < floor[0].max(floor[1]) + KNEE;
+            // The end of a wall that meets the side at an angle does not close it.
+            is_level && (-TOUCH..FLUSH).contains(&front) && shared >= (front - back).max(BROAD)
+        };
+        let is_closed = place.closed.iter().any(runs_along);
+        is_closed.then(|| place.floors.first().copied()).flatten()
     }
 
     /// Whether a column has nothing broad of the same owner beside most of its length. Between
