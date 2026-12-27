@@ -168,7 +168,19 @@ The wall between two flights during one climb, from the half landing to the next
 
 ![The wall closes before the figure walks in front of it and opens on the next landing](captures/p1-6-2/wall-in-motion.jpg)
 
-@STILL@
+### Steadiness on screen
+
+**At rest**, `--still` finds no changing pixel: 39 reference views of both layouts, each drawn in 15 ways, 24 images each. The result of P1.6.1 holds, for the previous view and for the new one.
+
+**In motion**, `--sweep` played the residence entrance twice. Both passes give the same images. Edges and shadow borders still shimmer while the camera creeps, as [described in P1.6.1](p1-6-1-results.md):
+
+| Shimmering pixels while creeping, 1600 × 900 | Total | Largest patch |
+|---|---|---|
+| D | 1,542 | 266 |
+| A | 955 | 224 |
+| C | 1,133 | 259 |
+
+D keeps more of the city in the picture than A, so more edges can shimmer. The dark line around an opening adds some of its own. Only this place was measured in motion.
 
 ## Performance
 
@@ -191,7 +203,7 @@ The *After* column was measured before the last two changes: judging each part o
 | Human scale | 2.7 / 3.6 ms | 1.3 / 1.7 ms |
 | P1 | 0.5 / 0.8 ms | 0.6 / 0.7 ms |
 
-- **A decision** happens every 0.2 m. On the section it judges 270 to 450 parts, out of 700 to 1,200 near the lines of sight. In the final build it takes 0.6 ms at the median and at most 1.2 ms on a quiet machine.
+- **A decision** happens every 0.2 m. On the section it judges 270 to 450 parts, out of 700 to 1,200 near the lines of sight. On a quiet machine, just before the wall rule was added, one took 0.6 ms at the median and at most 1.2 ms.
 - **The GPU** pays for the exact cut: about 0.3 ms more per frame on the section, split between the depth prepass and the main pass. A first version took 1 ms more, because each pixel copied the whole shape of a place.
 - **Draw calls** do not change. The fixed drawing order of P1.6.1 is untouched.
 - **Memory** does not grow with the walk. The table has a fixed size, and its rows are given back when an opening closes.
@@ -221,9 +233,10 @@ Questions for the review: is the next landing clear without stopping? Does the d
 
 ## Limits
 
-- **Nobody has played it yet.** The judge measures what is in sight, not what is understood.
+- **Not accepted in play yet.** The judge measures what is in sight, not what is understood.
 - **Pillars can hide part of the street** for a few steps. See the residence entrance.
 - **A column can end in the open** where the beam above it opened with its bridge.
+- **The wall between two flights changes on every storey**, open behind it and whole in front of it. At a run up several storeys, this is the most visible movement left in the picture.
 - **Overlapping flights hide each other.** On a landing, about a quarter of the ground nearby stays hidden, mostly the flight just climbed.
 - **Large halls stay large openings.** The works hall and the nave still change much of the picture.
 - **Places are declared.** A room without a declared space is treated as open ground, 2.4 m high.

@@ -263,7 +263,7 @@ Climbing behind it, the figure needs it open. Climbing in front of it, the wall 
 - A place is convex and has at most 12 sides. A bent room is several places, as before.
 - A lone column can hide part of the street until the figure walks behind it.
 - Where a deck opens, its beams open too, so a column below may end in the open.
-- The table holds 16 places and 511 masses. The busiest pose of both layouts uses less than three quarters of the first and a quarter of the second.
+- The table holds 16 places and 511 masses. What finds no room stays whole. A test stands on every floor of both layouts, at every stage, and finds less than three quarters of the first in use and a quarter of the second.
 - A wall between two flights closes and opens once for each storey, since the figure passes in front of it, then behind.
 - The first meter above a floor in use is not opened for the way ahead. Two flights that overlap closely hide a part of each other, as they do in reality.
 
