@@ -196,7 +196,7 @@ D keeps more of the city in the picture than A, so more edges can shimmer. The d
 | Meshes / materials | 150 / 17 | 150 / 17 |
 | Process memory after three walks | 0.52 GiB | 0.53 GiB |
 
-The *After* column was measured before the last two changes: judging each part once, which divided the cost of a decision by four, and the wall between two flights. **The final build has no frame times from a quiet machine**, because a game was using the graphics card. Under that same load, the time spent on decisions still compares:
+The *After* column was measured before the last two changes: judging each part once, which divided the cost of a decision by four, and the wall between two flights. **The final build has no frame times from a quiet machine**, because a game was using the graphics card. Under that same load, the time spent on decisions still compares. This build has the wall rule, but not yet the last correction to its timing:
 
 | Decisions, with the machine shared | Before, 95th / 99th percentile | After |
 |---|---|---|
