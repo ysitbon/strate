@@ -16,6 +16,7 @@ use strate_core::id::{PartId, SurfaceId};
 use strate_core::surface::{Footing, WalkMap};
 
 use crate::LogicalWorld;
+use crate::apertures::Apertures;
 use crate::camera::{Framing, Lens};
 use crate::dissolve::{DissolveSettings, FIRST_SLOT, LOBE_ROWS, PLACE_ROWS, Shared, TIGHT};
 use crate::explorer::Explorer;
@@ -489,6 +490,42 @@ fn name_the_blockers() {
             }
         }
     }
+}
+
+/// The rule of the core, which studies use, against the rule of the shader, over every pose.
+#[test]
+fn the_core_and_the_shader_open_the_same_points() {
+    let (mut checked, mut opened) = (0, 0);
+    for layout in Layout::ALL {
+        let mut app = app_in(layout, Masking::Sightlines);
+        for (pose, surface, at, heading) in Scene::of(layout).places() {
+            face(&mut app, surface, at.to_array(), heading);
+            let witness = Witness::of(&mut app);
+            let state = app.world().resource::<Apertures>();
+            let rows = state.prisms().filter(|(_, p)| p.height > 0.0).collect::<Vec<_>>();
+            for (i, solid) in witness.solids.iter().enumerate().filter(|(_, s)| !s.is_floor) {
+                for (row, prism) in &rows {
+                    let seen = witness.shows(i, *row, 1.0);
+                    for (point, shader) in skin(&solid.shape).into_iter().zip(seen) {
+                        // On an edge of the volume, single precision may go either way.
+                        let is_open = |p: Vec3| prism.is_hidden_by(witness.eye, p, &solid.shape);
+                        let nudged = [Vec3::X, Vec3::Y, Vec3::Z].map(|v| v * 2e-3);
+                        let core = is_open(point);
+                        if nudged
+                            .iter()
+                            .any(|v| is_open(point + v) != core || is_open(point - v) != core)
+                        {
+                            continue;
+                        }
+                        assert_eq!(core, shader, "{pose}, {:?} at {point}", solid.shape);
+                        checked += 1;
+                        opened += usize::from(core);
+                    }
+                }
+            }
+        }
+    }
+    assert!(checked > 100_000 && opened > 1000, "{opened} of {checked}");
 }
 
 fn assert_poses(layout: Layout) {

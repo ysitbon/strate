@@ -11,7 +11,7 @@ use bevy::math::Vec3Swizzles;
 use bevy::prelude::*;
 use strate_core::geometry::{Bounds, OrientedBox};
 use strate_core::id::{GroupId, PartId, SurfaceId};
-use strate_core::structure::{Part, Structure};
+use strate_core::structure::{Part, Role, Structure};
 
 use crate::occlusion::{Bulk, bulk};
 use crate::places::{Place, PlaceId};
@@ -22,8 +22,8 @@ use crate::verdict::Masses;
 pub enum Unit {
     /// A building or a bridge, with everything fixed to it.
     Owner(GroupId),
-    /// Posts and beams of the same owner that stand alone in the view.
-    Posts(GroupId),
+    /// A column that stands alone in the view.
+    Post(PartId),
     /// A floor that the figure is about to use, with its rails.
     Floor(SurfaceId),
 }
@@ -75,19 +75,16 @@ impl Decision {
 
 /// Share of the body and of the ground around its feet that has to be hidden before anything
 /// opens for them alone.
-const BODY_SHARE: f32 = 0.3;
-/// Share of a place that lone posts have to hide. Around less than that, the place still reads,
-/// and an uncut post says how the city stands.
+const BODY_SHARE: f32 = 0.2;
+/// Share of the ground underfoot that a lone column has to hide.
 const POST_SHARE: f32 = 0.2;
-/// The same for a place farther than one step. A few more steps show what is beyond a post.
-const FAR_POST_SHARE: f32 = 0.4;
+/// Distance to a place that the figure is about to step into, in meters.
+const STEP: f32 = 1.0;
 /// Half width below which a part lets a place show around it.
 const SLIM: f32 = 0.6;
 /// Way made until the next decision, in meters: the stride, then one slow frame. What comes in
 /// front of a place meanwhile already belongs to its unit.
 const SLACK: f32 = 0.4;
-/// Distance to a place that the figure is about to step into, in meters.
-const STEP: f32 = 1.0;
 /// Highest edge that a person looks over, above the floor.
 const WAIST: f32 = 1.3;
 /// Distance to a wall or a floor from which a post stands on its own, in meters.
@@ -132,11 +129,13 @@ impl Sightlines<'_> {
     pub fn decide(&self, closing: &[&Place], previous: &Decision, lonely: &mut Lonely) -> Decision {
         let mut candidates = self.candidates(closing);
         for c in &mut candidates {
-            let Unit::Owner(owner) = c.unit else { continue };
+            if !matches!(c.unit, Unit::Owner(_)) {
+                continue;
+            }
             // A detail goes with the mass it is fixed to.
             let host = self.structure.part(self.host(c.part.id)).unwrap_or(c.part);
             if *lonely.0.entry(host.id).or_insert_with(|| self.stands_alone(host)) {
-                c.unit = Unit::Posts(owner);
+                c.unit = Unit::Post(host.id);
             }
         }
         let findings = self.weigh(&candidates, previous);
@@ -197,33 +196,37 @@ impl Sightlines<'_> {
             was.entry(c.unit).or_default().extend(opens);
         }
         for (unit, masks) in hidden {
-            let share = |(mask, place): (&u64, &Place)| {
-                (place.id, mask.count_ones() as f32 / place.samples.len() as f32)
-            };
-            let hides: BTreeMap<PlaceId, f32> =
-                masks.iter().zip(self.places).map(share).filter(|(_, s)| *s > 0.0).collect();
-            let was_open = |id: PlaceId| was.get(&unit).is_some_and(|opens| opens.contains(&id));
-            let is_far = |id| self.places.iter().any(|p| p.id == id && p.away >= STEP);
-            let enough = |id: PlaceId, share: f32| {
-                let least = match (unit, id) {
+            let was_open = |id: &PlaceId| was.get(&unit).is_some_and(|opens| opens.contains(id));
+            let mut hides = BTreeMap::new();
+            let mut opens = BTreeSet::new();
+            for (place, mask) in self.places.iter().zip(masks) {
+                if mask == 0 {
+                    continue;
+                }
+                let share = mask.count_ones() as f32 / place.samples.len() as f32;
+                hides.insert(place.id, share);
+                let least = match (unit, place.id) {
                     (_, PlaceId::Body) => BODY_SHARE,
                     // The floor in use is part of what has to stay readable.
-                    (Unit::Floor(_), _) => return false,
-                    (Unit::Posts(_), _) if is_far(id) => self.obstruction.max(FAR_POST_SHARE),
-                    (Unit::Posts(_), _) => self.obstruction.max(POST_SHARE),
+                    (Unit::Floor(_), _) => continue,
                     (Unit::Owner(_), _) => self.obstruction,
+                    // Cut at the edge of a place, a column falls into pieces that stand on
+                    // nothing. Left whole, it says how the city stands, and the place shows on
+                    // both sides of it. Only the ground underfoot matters more.
+                    (Unit::Post(_), _) if place.away < STEP => self.obstruction.max(POST_SHARE),
+                    (Unit::Post(_), _) => continue,
                 };
                 // Flights and columns pass by one after another, and floors change unit when they
                 // come into use. What has opened for a place stays open while it hides any of it.
-                share >= least || was_open(id)
-            };
-            let real = hides.iter().filter(|(id, share)| enough(**id, **share)).map(|(id, _)| *id);
-            let opens: BTreeSet<PlaceId> = real.collect();
+                if share >= least || was_open(&place.id) {
+                    opens.insert(place.id);
+                }
+            }
             let reason = match unit {
                 _ if opens.iter().any(|id| *id != PlaceId::Body) => Reason::HidesPlace,
                 _ if !opens.is_empty() => Reason::HidesBody,
                 Unit::Owner(_) => Reason::HidesLittle,
-                Unit::Posts(_) => Reason::StandsAlone,
+                Unit::Post(_) => Reason::StandsAlone,
                 Unit::Floor(_) => Reason::FloorInUse,
             };
             findings.insert(unit, Finding { reason, hides, opens });
@@ -231,12 +234,12 @@ impl Sightlines<'_> {
         findings
     }
 
-    /// Whether a post or a beam has nothing broad of the same owner beside most of its length.
-    /// Between two panels that open, a post would be a bar across the view. In the open, the
-    /// place shows on both sides of it. The answer comes from the structure alone, so that it
-    /// never changes on the way past.
+    /// Whether a column has nothing broad of the same owner beside most of its length. Between
+    /// two panels that open, it would be a bar across the view. In the open, the place shows on
+    /// both sides of it. The answer comes from the structure alone, so that it never changes on
+    /// the way past. Beams always go with their owner: what they hang from may open.
     fn stands_alone(&self, part: &Part) -> bool {
-        if !is_slim(&part.shape) {
+        if part.role != Role::Column || !is_slim(&part.shape) {
             return false;
         }
         let mut broad: Vec<OrientedBox> = Vec::new();

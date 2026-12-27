@@ -16,7 +16,7 @@ use crate::explorer::{Autopilot, Explorer};
 use crate::scenes::{Scene, View};
 
 /// Seconds before each capture, so that shadows settle and hidden sections finish fading.
-const SETTLE: f32 = 0.7;
+const SETTLE: f32 = 1.5;
 /// Pipelines compile during the first view.
 const FIRST_SETTLE: f32 = 2.0;
 
