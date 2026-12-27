@@ -98,7 +98,7 @@ const fn dial(
     Dial { label, unit, step, range, value }
 }
 
-const DIALS: [Dial; 18] = [
+const DIALS: [Dial; 19] = [
     dial("inner radius", "m", 0.1, [0.3, 6.0], |d| &mut d.shape.inner_radius),
     dial("outer radius", "m", 0.1, [0.4, 10.0], |d| &mut d.shape.outer_radius),
     dial("anticipation", "m", 0.25, [0.0, 10.0], |d| &mut d.region.anticipation),
@@ -111,6 +111,7 @@ const DIALS: [Dial; 18] = [
     dial("obstruction", "", 0.01, [0.01, 1.0], |d| &mut d.rules.obstruction),
     dial("ground reach", "m", 0.5, [3.0, 16.0], |d| &mut d.reveal.reach),
     dial("doorway reach", "m", 0.25, [0.0, 10.0], |d| &mut d.reveal.approach),
+    dial("walk reach", "m", 0.5, [0.0, 16.0], |d| &mut d.reveal.walk),
     dial("mass fade out", "s", 0.05, [0.0, 2.0], |d| &mut d.reveal.timing.fade_out),
     dial("mass fade in", "s", 0.05, [0.0, 2.0], |d| &mut d.reveal.timing.fade_in),
     dial("mass delay", "s", 0.05, [0.0, 2.0], |d| &mut d.reveal.timing.return_delay),

@@ -1,9 +1,11 @@
-//! Keeps the figure and its surroundings in sight, by one of three techniques.
+//! Keeps the figure and its surroundings in sight, by one of several techniques.
 //!
-//! The first one, from P1, hides whole sections that meet a line of sight. The second one
-//! opens them locally, see `veil` and `dissolve`. The third one also removes or cuts whole
-//! masses, see `verdict` and `reveal`. The older ones stay available for comparison. Only the
-//! view changes. Floors, collisions, and routes are untouched.
+//! The one in use opens masses along the lines of sight to the places within a few steps, see
+//! `places`, `sightlines`, and `apertures`. The older ones stay available for comparison. The
+//! first one, from P1, hides whole sections that meet a line of sight. The second one opens
+//! them locally, see `veil` and `dissolve`. The third one also removes or cuts whole masses,
+//! see `verdict` and `reveal`, and works with or without the local opening. Only the view
+//! changes. Floors, collisions, and routes are untouched.
 
 use std::time::Instant;
 
@@ -61,6 +63,10 @@ pub enum Masking {
     Dissolve,
     /// Masses that hide the surroundings are removed or cut, then the shader opens the rest.
     Hybrid,
+    /// The same masses are removed or cut, and nothing opens locally.
+    Cuts,
+    /// Masses open along the lines of sight to the places the figure can walk to.
+    Sightlines,
 }
 
 impl Masking {
@@ -69,12 +75,28 @@ impl Masking {
         matches!(self, Self::Dissolve | Self::Hybrid)
     }
 
+    /// Whether whole masses are removed or cut.
+    pub fn removes_masses(self) -> bool {
+        matches!(self, Self::Hybrid | Self::Cuts)
+    }
+
+    pub fn opens_along_sight(self) -> bool {
+        self == Self::Sightlines
+    }
+
+    /// Whether the shader realizes the decisions. The technique from P1 does without it.
+    pub fn uses_shader(self) -> bool {
+        self.opens_locally() || self.removes_masses() || self.opens_along_sight()
+    }
+
     /// Order of the comparison key.
     fn next(self) -> Self {
         match self {
-            Self::Hybrid => Self::Dissolve,
+            Self::Sightlines => Self::Hybrid,
+            Self::Hybrid => Self::Cuts,
+            Self::Cuts => Self::Dissolve,
             Self::Dissolve => Self::Legacy,
-            Self::Legacy | Self::Off => Self::Hybrid,
+            Self::Legacy | Self::Off => Self::Sightlines,
         }
     }
 }
@@ -90,7 +112,7 @@ impl OcclusionSettings {
     /// `Off` keeps the new technique ready for the first toggle.
     pub fn starting_with(masking: Masking) -> Self {
         match masking {
-            Masking::Off => Self { enabled: false, technique: Masking::Hybrid },
+            Masking::Off => Self { enabled: false, technique: Masking::Sightlines },
             technique => Self { enabled: true, technique },
         }
     }
@@ -114,7 +136,7 @@ pub struct Sight {
 struct Marker;
 
 pub fn plugin(app: &mut App) {
-    app.insert_resource(OcclusionSettings::starting_with(Masking::Hybrid))
+    app.insert_resource(OcclusionSettings::starting_with(Masking::Sightlines))
         .init_resource::<Sight>()
         .add_systems(Startup, spawn_marker)
         .add_systems(Update, toggle.in_set(Phase::Edit))
@@ -123,7 +145,7 @@ pub fn plugin(app: &mut App) {
             hide_occluders
                 .run_if(|settings: Res<OcclusionSettings>| {
                     // One last pass after a switch restores what is still hidden.
-                    !settings.masking().opens_locally() || settings.is_changed()
+                    !settings.masking().uses_shader() || settings.is_changed()
                 })
                 // Both report what they see. The one that no longer applies goes first.
                 .after(veil::veil)
@@ -250,7 +272,7 @@ fn hide_occluders(
             commands.entity(entity).insert(Hidden { clear_for: 0.0, level: 1.0 });
         }
     }
-    if settings.masking().opens_locally() {
+    if settings.masking().uses_shader() {
         // Only here to restore. The local opening judges what it leaves in view.
         return;
     }

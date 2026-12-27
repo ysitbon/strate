@@ -10,6 +10,7 @@ use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
 
 use crate::LogicalWorld;
+use crate::apertures::Apertures;
 use crate::camera::Tracking;
 use crate::cutaway::Cutaway;
 use crate::edits::Notice;
@@ -177,7 +178,7 @@ fn check(
     mut commands: Commands,
     time: Res<Time>,
     world: Res<LogicalWorld>,
-    reveal: Res<Reveal>,
+    (reveal, apertures): (Res<Reveal>, Res<Apertures>),
     explorer: Single<&Explorer>,
     camera: Single<&Transform, With<Camera3d>>,
     mut replay: ResMut<Replay>,
@@ -203,7 +204,8 @@ fn check(
         drift: replay.drift,
         eye: camera.translation.distance(replay.expected.eye),
         same_world: world_digest(&world.0) == replay.expected.world,
-        same_masses: masses_digest(reveal.verdicts()) == replay.expected.masses,
+        same_masses: masses_digest(reveal.verdicts(), apertures.decision())
+            == replay.expected.masses,
     };
     (replay.stage, replay.outcome) = (Stage::Done, Some(outcome));
     intent.direction = Vec2::ZERO;

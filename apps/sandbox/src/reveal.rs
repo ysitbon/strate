@@ -19,7 +19,7 @@ use crate::explorer::Explorer;
 use crate::focus::{Focus, Reach, Site};
 use crate::joints::UNDER_FLOOR;
 use crate::measure::Costs;
-use crate::occlusion::{Masking, OcclusionSettings};
+use crate::occlusion::OcclusionSettings;
 use crate::projection::{Projection, Section};
 use crate::region::{self, Ease, Region, Timing};
 use crate::schedule::Phase;
@@ -40,6 +40,8 @@ pub struct RevealSettings {
     pub reach: f32,
     /// Distance to a doorway at which the next room starts to show, in meters.
     pub approach: f32,
+    /// Distance walked to a place that still shows, when masses open along the lines of sight.
+    pub walk: f32,
     pub timing: Timing,
 }
 
@@ -48,6 +50,7 @@ impl Default for RevealSettings {
         Self {
             reach: 8.0,
             approach: 3.5,
+            walk: 5.0,
             timing: Timing { fade_out: 0.35, fade_in: 0.5, return_delay: 0.35 },
         }
     }
@@ -313,7 +316,7 @@ fn index(
     costs.index = start.elapsed();
 }
 
-fn update(
+pub fn update(
     time: Res<Time>,
     world: Res<LogicalWorld>,
     (mode, masking, region): (Res<ViewMode>, Res<OcclusionSettings>, Res<Region>),
@@ -330,7 +333,7 @@ fn update(
     if world.is_changed() {
         reveal.planes.clear();
     }
-    if *mode != ViewMode::Player || masking.masking() != Masking::Hybrid {
+    if *mode != ViewMode::Player || !masking.masking().removes_masses() {
         if !reveal.rows.is_empty() || reveal.judged_from.is_some() {
             reveal.clear();
             for (_, mut slot) in &mut sections {

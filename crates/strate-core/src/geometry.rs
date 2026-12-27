@@ -288,6 +288,13 @@ pub struct OrientedBox {
 }
 
 impl OrientedBox {
+    /// Distance from a point to the box. Zero inside.
+    #[must_use]
+    pub fn distance(&self, p: Vec3) -> f32 {
+        let local = self.rotation.inverse() * (p - self.center);
+        (local.abs() - self.half).max(Vec3::ZERO).length()
+    }
+
     #[must_use]
     pub fn from_bounds(bounds: Bounds) -> Self {
         Self {

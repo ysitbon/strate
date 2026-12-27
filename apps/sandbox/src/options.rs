@@ -7,7 +7,7 @@ use district_demo::Layout;
 use crate::occlusion::Masking;
 use crate::spots::Tour;
 
-const USAGE: &str = "usage: strate-sandbox [--layout LAYOUT] [--occlusion off|legacy|dissolve|hybrid] \
+const USAGE: &str = "usage: strate-sandbox [--layout LAYOUT] [--occlusion off|legacy|dissolve|hybrid|cuts|sightlines] \
                      [--size WIDTHxHEIGHT] \
                      [--replay REPORT] [--everywhere] [--share N/M] [--any-order] \
                      [--capture DIR | --record DIR | --still DIR | --sweep DIR | --bench | --bench-walk]";
@@ -54,7 +54,7 @@ impl Options {
         let mut options = Self {
             run: Run::Play,
             layout: Layout::default(),
-            masking: Masking::Hybrid,
+            masking: Masking::Sightlines,
             size: None,
             replay: None,
             tour: Tour::default(),
@@ -78,6 +78,8 @@ impl Options {
                         Some("legacy") => Masking::Legacy,
                         Some("dissolve") => Masking::Dissolve,
                         Some("hybrid") => Masking::Hybrid,
+                        Some("cuts") => Masking::Cuts,
+                        Some("sightlines") => Masking::Sightlines,
                         _ => return Err(format!("--occlusion needs a mode\n{USAGE}")),
                     };
                     continue;
@@ -164,8 +166,12 @@ mod tests {
             let (size, replay, tour) = (None, None, Tour::default());
             Ok(Options { run, layout, masking, size, replay, tour, any_order: false })
         };
-        assert_eq!(parse(""), options(Run::Play, Masking::Hybrid));
-        assert_eq!(parse("--capture out"), options(Run::Capture("out".into()), Masking::Hybrid));
+        assert_eq!(parse(""), options(Run::Play, Masking::Sightlines));
+        assert_eq!(
+            parse("--capture out"),
+            options(Run::Capture("out".into()), Masking::Sightlines)
+        );
+        assert_eq!(parse("--occlusion cuts"), options(Run::Play, Masking::Cuts));
         assert_eq!(
             parse("--bench --occlusion legacy"),
             options(Run::Bench { short: false }, Masking::Legacy)

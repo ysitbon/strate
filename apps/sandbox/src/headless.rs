@@ -16,6 +16,7 @@ use district_demo::{District, FOUNDRY_GROUPS, Landmark, Layout, Stage};
 use strate_core::geometry::OrientedBox;
 use strate_core::id::GroupId;
 
+use crate::apertures::Apertures;
 use crate::camera::{Framing, Lens, Orbit, Tracking, ViewMode, player_view};
 use crate::display::Opacity;
 use crate::dissolve::{DissolveSettings, SectionMaterial, TIGHT};
@@ -39,8 +40,8 @@ use crate::spots::Tour;
 use crate::trace::{room, skin};
 use crate::veil::{SLOT_SHIFT, Veil};
 use crate::{
-    LogicalWorld, camera, cutaway, display, dissolve, edits, explorer, gates, measure, occlusion,
-    projection, region, reveal, schedule, trail, veil,
+    LogicalWorld, apertures, camera, cutaway, display, dissolve, edits, explorer, gates, measure,
+    occlusion, projection, region, reveal, schedule, trail, veil,
 };
 
 fn app() -> App {
@@ -85,6 +86,7 @@ pub fn app_in(layout: Layout, masking: Masking) -> App {
             dissolve::plugin,
             veil::plugin,
             reveal::plugin,
+            apertures::plugin,
         ))
         .insert_resource(OcclusionSettings::starting_with(masking));
     app.update();
@@ -92,7 +94,7 @@ pub fn app_in(layout: Layout, masking: Masking) -> App {
     app
 }
 
-fn hold(app: &mut App, key: KeyCode, frames: u32) {
+pub fn hold(app: &mut App, key: KeyCode, frames: u32) {
     app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(key);
     for _ in 0..frames {
         app.update();
@@ -402,7 +404,7 @@ fn stand(app: &mut App, surface: &str, x: f32, z: f32) {
 /// Why a section of the active floor is not fully drawn right now, if any is not.
 ///
 /// Reads what the renderer extracts: the material and the layers, not the intended state.
-fn flaw_of_active_floor(app: &mut App) -> Option<String> {
+pub fn flaw_of_active_floor(app: &mut App) -> Option<String> {
     let surface = footing(app).surface;
     let mut query = app.world_mut().query::<(
         &Section,
@@ -977,7 +979,25 @@ fn switching_techniques_leaves_nothing_behind() {
     hold(&mut app, KeyCode::F4, 1);
     hold(&mut app, KeyCode::F9, 1);
     settle(&mut app);
+    let openings = |app: &App| app.world().resource::<Apertures>().opened().count();
+    assert!(openings(&app) > 0 && rows(&app) == 0, "masses open along the lines of sight");
+    // Halfway through a transition, so that something would be left.
+    place(&mut app, "house/hall", 36.0, 18.0);
+    walk_toward(&mut app, Vec2::NEG_Y, 20);
+    hold(&mut app, KeyCode::F9, 1);
+    assert_eq!(openings(&app), 0, "nothing stays open for the next technique");
+    settle(&mut app);
     assert!(rows(&app) > 0, "whole masses give way");
+    let used = |app: &App| -> Vec<u16> {
+        app.world().resource::<Reveal>().shown().map(|r| r.slot).collect()
+    };
+    let known = used(&app);
+    assert!(slotted(&mut app).iter().all(|(_, slot)| known.contains(slot)), "no stale row");
+    hold(&mut app, KeyCode::F9, 1);
+    settle(&mut app);
+    assert!(rows(&app) > 0 && marks(&mut app) == (true, false), "cuts without a local opening");
+    app.world_mut().remove_resource::<Autopilot>();
+    place(&mut app, "lane/bend", 3.0, -10.5);
     hold(&mut app, KeyCode::F9, 1);
     settle(&mut app);
     assert_eq!((rows(&app), slotted(&mut app).len()), (0, 0));

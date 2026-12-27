@@ -37,6 +37,7 @@ import bevy_pbr::render::{
 enable wgpu_binding_array;
 
 const LOBES: u32 = 20u;
+const PLACES: u32 = 16u;
 const NOISE_SIDE: u32 = 64u;
 
 // Ambient occlusion measured on a wide flat surface, so that the grain blends into it.
@@ -53,6 +54,14 @@ const CLEAR: vec2<f32> = vec2(0.05, 0.3);
 
 // Solid matter shown by a cut. Warm, so that it never passes for a floor or a roof.
 const SECTION_COLOR: vec3<f32> = vec3(0.3, 0.215, 0.16);
+// The line around an opening. Darker, because it often runs across a sunlit roof.
+const EDGE_COLOR: vec3<f32> = vec3(0.1, 0.065, 0.045);
+
+// Width of the line that marks where a mass was opened, in meters at the depth of the place.
+const EDGE: f32 = 0.08;
+
+// A box this close to the outline of a place touches it, in meters.
+const TOUCH: f32 = 0.5;
 
 const VIEW_MASK: u32 = 2u;
 const VIEW_PROTECTED: u32 = 3u;
@@ -69,14 +78,33 @@ struct Lobe {
     more: vec4<f32>,
 }
 
+// The room above a floor that has to stay in sight.
+struct Place {
+    // Slope along X and Z, elevation at the origin, height.
+    base: vec4<f32>,
+    // Count of sides, then the line beyond which what stands inside is in the way too.
+    shape: vec4<f32>,
+    // Inward normal, the offset that makes a point inside positive, then the height up to which
+    // the foot of a wall stays.
+    sides: array<vec4<f32>, 12>,
+}
+
+struct Slot {
+    // Reason and share removed, then the cut plane.
+    mass: vec4<f32>,
+    // How far it opens for each place, one byte each.
+    opens: vec4<u32>,
+}
+
 struct Mask {
     // Inner radius, outer radius, share of both kept by tight sections, count of lobes.
     shape: vec4<f32>,
     // Noise intensity, pixels per noise cell, diagnostic view.
     grain: vec4<f32>,
     lobes: array<Lobe, 20>,
-    // One row for each mass: reason and share removed, then the cut plane.
-    slots: array<vec4<f32>, 512>,
+    places: array<Place, 16>,
+    // One row for each mass that gives way.
+    slots: array<Slot, 512>,
 }
 
 struct Noise {
@@ -115,9 +143,9 @@ fn mass_of(instance: u32) -> Mass {
 @if(BINDLESS)
     let index = dissolve_indices[mesh[instance].material_and_lightmap_bind_group_slot & 0xffffu].mask;
 @if(BINDLESS)
-    let row = masks[index].slots[number];
+    let row = masks[index].slots[number].mass;
 @else
-    let row = mask.slots[number];
+    let row = mask.slots[number].mass;
 @if(BINDLESS)
     let view = u32(masks[index].grain.z);
 @else
@@ -257,6 +285,90 @@ fn opening(instance: u32, shape: vec4<f32>, lobe: Lobe, eye: vec3<f32>, ray: vec
     return open * (1.0 - smoothstep(CLEAR.x, CLEAR.y, clearance(instance, eye, target_point)));
 }
 
+// Whether a point stands between the eye and a place, outside of it or in front. Mirrors
+// `Prism::is_hidden_by`. The place is that much larger on every side.
+@if(!PREPASS_PIPELINE || PREPASS_FRAGMENT)
+fn stands_before(instance: u32, place: Place, raised: f32, larger: f32, eye: vec3<f32>, point: vec3<f32>) -> bool {
+    let step = point - eye;
+    let above = eye.y - dot(place.base.xy, eye.xz) - place.base.z + larger;
+    let climb = step.y - dot(place.base.xy, step.xz);
+    var enter = -1e9;
+    var leave = 1e9;
+    let count = u32(place.shape.x);
+    for (var i = 0u; i < count + 2u; i++) {
+        var line = vec2(above, climb);
+        if i < count {
+            let side = place.sides[i];
+            line = vec2(dot(side.xy, eye.xz) + side.z + larger, dot(side.xy, step.xz));
+        } else if i > count {
+            line = vec2(place.base.w * raised + 2.0 * larger - above, -climb);
+        }
+        if abs(line.y) < 1e-9 {
+            if line.x < 0.0 {
+                return false;
+            }
+        } else if line.y > 0.0 {
+            enter = max(enter, -line.x / line.y);
+        } else {
+            leave = min(leave, -line.x / line.y);
+        }
+    }
+    let front = dot(place.shape.yz, point.xz) + place.shape.w > 0.0;
+    if enter + 1e-5 >= leave || !(enter > 1.0 || (front && leave > 1.0)) {
+        return false;
+    }
+    // The foot of a wall that touches the place stays. The answer is the same for all points of
+    // the box on one line of sight, so that no cut shows its inside.
+    if above - larger + climb * enter >= place.sides[0].w - larger {
+        return true;
+    }
+    if ((get_tag(instance) >> DEPTH_SHIFT) & 0x3fu) == 0x3fu {
+        // A floor has a mesh of its own. It is thin, so its two faces are close.
+        return length(step) * (enter - 1.0) >= 2.0 * TOUCH;
+    }
+    let world_from_local = mesh_functions::get_world_from_local(instance);
+    let offset = eye + step * enter - world_from_local[3].xyz;
+    var beyond = vec3(0.0);
+    for (var i = 0u; i < 3u; i++) {
+        let size = length(world_from_local[i].xyz);
+        beyond[i] = max(abs(dot(offset, world_from_local[i].xyz / size)) - 0.5 * size, 0.0);
+    }
+    return length(beyond) >= TOUCH;
+}
+
+// Whether the row of a section opens it at this point.
+@if(!PREPASS_PIPELINE || PREPASS_FRAGMENT)
+fn opens_for_a_place(instance: u32, larger: f32, eye: vec3<f32>, point: vec3<f32>) -> bool {
+    let mass = mass_of(instance);
+    if is_whole(mass) {
+        return false;
+    }
+    let number = mass.number;
+@if(BINDLESS)
+    let index = dissolve_indices[mesh[instance].material_and_lightmap_bind_group_slot & 0xffffu].mask;
+@if(BINDLESS)
+    let opens = masks[index].slots[number].opens;
+@else
+    let opens = mask.slots[number].opens;
+    if all(opens == vec4(0u)) {
+        return false;
+    }
+    for (var i = 0u; i < PLACES; i++) {
+        let share = f32((opens[i / 4u] >> (8u * (i % 4u))) & 0xffu) / 255.0;
+        if share == 0.0 {
+            continue;
+        }
+@if(BINDLESS)
+        let place = masks[index].places[i];
+@else
+        let place = mask.places[i];
+        if stands_before(instance, place, share, larger, eye, point) {
+            return true;
+        }
+    }
+    return false;
+}
+
 @if(!PREPASS_PIPELINE || PREPASS_FRAGMENT)
 fn look(instance: u32, frag_coord: vec2<f32>, point: vec3<f32>) -> Look {
 @if(BINDLESS)
@@ -280,11 +392,21 @@ fn look(instance: u32, frag_coord: vec2<f32>, point: vec3<f32>) -> Look {
     if view.clip_from_view[3].w == 1.0 || out.view == VIEW_REASONS || out.view == VIEW_MASSES {
         return out;
     }
+    let eye = view.world_position;
+    // Slightly wider in the prepass, so that no pixel keeps the depth of what is not drawn.
+@if(PREPASS_PIPELINE)
+    let larger = 0.01;
+@else
+    let larger = 0.0;
+    if opens_for_a_place(instance, larger, eye, point) {
+        out.removal = 1.0;
+        out.discarded = !is_painted(out.view);
+        return out;
+    }
     let mass = mass_of(instance);
     if (strength == 0.0 || count == 0u) && mass.removal == 0.0 {
         return out;
     }
-    let eye = view.world_position;
     let ray = normalize(point - eye);
     let tight = f32((tag >> 8u) & 0x7fu) / 127.0;
     for (var i = 0u; i < count; i++) {
@@ -344,7 +466,14 @@ fn reason_color(reason: u32) -> vec3<f32> {
         case 0u: { return vec3(0.25, 0.55, 1.0); }
         case 1u: { return vec3(0.2, 0.9, 0.45); }
         case 2u: { return vec3(1.0, 0.35, 0.15); }
-        default: { return vec3(0.95, 0.8, 0.2); }
+        case 3u: { return vec3(0.95, 0.8, 0.2); }
+        // Opens for a place, then for the figure alone.
+        case 4u: { return vec3(1.0, 0.35, 0.15); }
+        case 5u: { return vec3(0.9, 0.2, 0.75); }
+        // Stays: hides little, stands alone, leads on.
+        case 6u: { return vec3(0.2, 0.75, 0.45); }
+        case 7u: { return vec3(0.95, 0.8, 0.2); }
+        default: { return vec3(0.25, 0.55, 1.0); }
     }
 }
 
@@ -372,6 +501,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     if !is_whole(mass) && in.world_normal.y > 0.5 && in.world_position.y > level - 0.005 {
         pbr_input.material.base_color = vec4(SECTION_COLOR, 1.0);
     }
+    if opens_for_a_place(in.instance_index, EDGE, view.world_position, in.world_position.xyz) {
+        pbr_input.material.base_color = vec4(EDGE_COLOR, 1.0);
+    }
     if !is_painted(seen.view) && seen.removal > 0.0 {
         pbr_input.N = normalize(pbr_input.world_normal);
         pbr_input.clearcoat_N = pbr_input.N;
@@ -394,7 +526,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     if mass.number != 0u && seen.view == VIEW_REASONS {
         tint = vec4(reason_color(mass.reason), 0.7);
         // The part of a mass that stays, below its cut.
-        if mass.removal == 0.0 && in.world_position.y < level {
+        if mass.removal == 0.0 && level < 1e6 && in.world_position.y < level {
             tint = vec4(tint.rgb, 0.25);
         }
     } else if mass.number != 0u && seen.view == VIEW_MASSES {
