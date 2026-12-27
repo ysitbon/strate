@@ -87,7 +87,7 @@ pub fn plugin(app: &mut App) {
     );
 }
 
-fn veil(
+pub fn veil(
     time: Res<Time>,
     (world, masses, mut evidence): (Res<LogicalWorld>, Res<Masses>, ResMut<Evidence>),
     mode: Res<ViewMode>,

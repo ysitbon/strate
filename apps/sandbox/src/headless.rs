@@ -1,8 +1,13 @@
 //! Runs the Bevy layer without a window or a GPU.
 
+use std::any::TypeId;
+use std::collections::HashMap;
 use std::time::Duration;
 
 use bevy::camera::visibility::RenderLayers;
+use bevy::ecs::component::ComponentId;
+use bevy::ecs::system::RunSystemOnce;
+use bevy::math::Vec3Swizzles;
 use bevy::mesh::MeshTag;
 use bevy::prelude::*;
 use bevy::render::storage::ShaderBuffer;
@@ -17,19 +22,25 @@ use crate::dissolve::{DissolveSettings, SectionMaterial, TIGHT};
 use crate::explorer::{Autopilot, Explorer, Intent};
 use crate::gates::Gate;
 use crate::ground::Ground;
+use crate::joints::top_of;
+use crate::measure::Costs;
 use crate::occlusion::{
     Bulk, Hidden, Masking, OcclusionSettings, SHADOW_ONLY, Sight, bulk, sight_targets,
 };
 use crate::preview::look_ahead;
 use crate::projection::{Projection as Shown, Section};
 use crate::region::{Lobe, Region, RegionSettings, served};
+use crate::replay::{self, Replay};
+use crate::report::Report;
 use crate::reveal::{Reveal, Shown as Row, Slot};
 use crate::scenes::Scene;
+use crate::snapshot::Scenery;
+use crate::spots::Tour;
 use crate::trace::{room, skin};
 use crate::veil::{SLOT_SHIFT, Veil};
 use crate::{
     LogicalWorld, camera, cutaway, display, dissolve, edits, explorer, gates, measure, occlusion,
-    projection, region, reveal, schedule, veil,
+    projection, region, reveal, schedule, trail, veil,
 };
 
 fn app() -> App {
@@ -1004,9 +1015,11 @@ fn entering_a_room_opens_it_and_leaving_closes_it() {
     assert!(row_of(&mut app, roof).is_none(), "seen from the far side of the plaza");
     place(&mut app, "house/hall", 35.0, 18.0);
     assert_eq!(row_of(&mut app, roof).map(|r| r.removal), Some(1.0), "a cut settles at once");
-    // The near wall stops at the cut height above the floor of the hall.
+    // The near wall stops at the cut height above the floor of the hall, or right under the
+    // ledge at the same height.
     let wall = row_of(&mut app, "toll-house/hall/wall/east").unwrap();
-    assert_eq!((wall.removal, wall.plane), (0.0, Vec3::new(0.0, 0.0, 0.8)));
+    assert_eq!((wall.removal, wall.plane.xy()), (0.0, Vec2::ZERO));
+    assert!((0.78..=0.8).contains(&wall.plane.z), "{}", wall.plane);
     place(&mut app, "lower-plaza", 14.0, 24.0);
     assert!(row_of(&mut app, roof).is_none());
 }
@@ -1286,4 +1299,179 @@ fn opening_a_layout_reports_no_defect() {
             assert!(sight.defects.is_empty(), "{layout:?}, {masking:?}: {:?}", sight.defects);
         }
     }
+}
+
+/// Real frames never last exactly as long as one another. Once the figure stands still, the
+/// image must not depend on it.
+#[test]
+fn nothing_moves_at_rest_when_frames_vary_in_length() {
+    let mut app = app_with(Masking::Hybrid);
+    // Far from the origin, where rounding is coarse enough to matter.
+    for (surface, x, z) in [("street/terrace", 22.0, 0.5), ("lane/descent", 9.5, 5.0)] {
+        place(&mut app, surface, x, z);
+        for direction in [Vec2::NEG_Y, Vec2::new(-0.6, 0.8)] {
+            walk_toward(&mut app, direction, 30);
+            app.world_mut().resource_mut::<Intent>().direction = Vec2::ZERO;
+            let mut settled = None;
+            for update in 0..900_u32 {
+                let scattered = u64::from(update.wrapping_mul(2_654_435_769) >> 16) % 1200;
+                let step = Duration::from_micros(16_066 + scattered);
+                app.insert_resource(TimeUpdateStrategy::ManualDuration(step));
+                app.update();
+                let mut body = app.world_mut().query_filtered::<&Transform, With<Explorer>>();
+                let body = *body.single(app.world()).unwrap();
+                let pose = (camera_view(&mut app), body);
+                // Every transition is over after two seconds.
+                if update > 120 {
+                    let expected = *settled.get_or_insert(pose);
+                    assert_eq!(pose, expected, "{surface}, {direction}, update {update}");
+                }
+            }
+            let at = footing(&mut app).position;
+            let view = player_view(at, app.world().resource::<Framing>().lens());
+            assert_eq!(camera_view(&mut app), view, "the camera ends where it aims");
+        }
+    }
+}
+
+/// Two systems that share data without an order run either way round. The picture then differs
+/// from one run to the next, by a frame that shows an outdated decision.
+#[test]
+fn systems_that_share_data_have_an_order() {
+    let mut app = app_with(Masking::Hybrid);
+    // Measurements, and storage for meshes that nobody else touches.
+    let harmless = [TypeId::of::<Costs>(), TypeId::of::<Assets<Mesh>>()];
+    app.world_mut().schedule_scope(Update, |world, schedule| {
+        // Release builds of Bevy keep no names. The rank in the schedule and the shared types
+        // are enough to find the pair: `--features bevy/debug` names both.
+        let ranks: HashMap<_, _> =
+            schedule.systems().unwrap().enumerate().map(|(i, (key, _))| (key, i)).collect();
+        let info = |id: &ComponentId| world.components().get_info(*id).unwrap();
+        let conflicts = schedule.graph().conflicting_systems().iter();
+        let found: Vec<String> = conflicts
+            .filter(|(.., data)| {
+                data.iter().any(|id| !info(id).type_id().is_some_and(|t| harmless.contains(&t)))
+            })
+            .map(|(a, b, data)| {
+                let data: Vec<String> = data.iter().map(|id| info(id).name().to_string()).collect();
+                format!("{} and {}: {data:?}", ranks[a], ranks[b])
+            })
+            .collect();
+        assert!(found.is_empty(), "{} {found:#?}", found.len());
+    });
+}
+
+/// A report is only worth sending if it brings the same view back, on a machine whose frames
+/// have nothing in common with the first one.
+#[test]
+fn a_report_brings_back_the_walk_the_view_and_the_masses() {
+    for (layout, surface, at, direction) in [
+        (Layout::Reference, "lower-plaza", [20.0, 20.0], Vec2::NEG_X),
+        (Layout::Reference, "street/terrace", [22.0, 0.5], Vec2::NEG_Y),
+        (Layout::Scale, "low/street", [10.0, 3.0], Vec2::new(0.8, -0.6)),
+    ] {
+        let mut app = app_in(layout, Masking::Hybrid);
+        app.insert_resource(Autopilot).add_plugins(trail::plugin);
+        place(&mut app, surface, at[0], at[1]);
+        let pace = |app: &mut App, update: u32| {
+            let scattered = u64::from(update.wrapping_mul(2_654_435_769) >> 16) % 9000;
+            let step = Duration::from_micros(12_000 + scattered);
+            app.insert_resource(TimeUpdateStrategy::ManualDuration(step));
+            app.update();
+        };
+        let start = footing(&mut app).position;
+        for (leg, sign) in [1.0, -1.0, 0.0, 1.0].into_iter().enumerate() {
+            app.world_mut().resource_mut::<Intent>().direction = direction * sign;
+            (0..40).for_each(|update| pace(&mut app, leg as u32 * 40 + update));
+        }
+        assert!(footing(&mut app).position.distance(start) > 0.5, "{surface}: it walks");
+        let report = app
+            .world_mut()
+            .run_system_once(|scenery: Scenery| scenery.report(Vec::new(), UVec2::new(1600, 900)))
+            .unwrap();
+        let (read, district) = Report::read(&report.to_string()).unwrap();
+
+        let mut again = app_in(layout, Masking::Dissolve);
+        again.insert_resource(LogicalWorld(district));
+        again.add_plugins(replay::plugin(read, false));
+        // A study plays the same walk once for each variant.
+        for pass in 0..2 {
+            for _ in 0..200 {
+                again.update();
+            }
+            let mut replay = again.world_mut().resource_mut::<Replay>();
+            let outcome = replay.outcome().expect("it ends");
+            assert!(outcome.is_faithful(), "{surface}, pass {pass}: {outcome}");
+            replay.rewind();
+        }
+    }
+}
+
+/// Pairs of visible faces where the cut of one mass lies in the natural top of another part.
+fn cuts_in_a_natural_top(app: &mut App) -> Vec<String> {
+    let world = &app.world().resource::<LogicalWorld>().0;
+    let structure = world.structure.clone();
+    let planes: HashMap<u16, Row> =
+        app.world().resource::<Reveal>().shown().map(|row| (row.slot, row)).collect();
+    let mut query = app.world_mut().query::<(&Section, &Slot)>();
+    let mut sections: HashMap<_, Vec<_>> = HashMap::new();
+    for (section, slot) in query.iter(app.world()) {
+        let row = planes.get(&slot.0).copied();
+        if row.is_none_or(|row| row.removal < 1.0) {
+            sections.entry(section.part).or_default().push((section.drawn, row.map(|r| r.plane)));
+        }
+    }
+    let level = |plane: Vec3, at: Vec2| plane.xy().dot(at) + plane.z;
+    let mut out = Vec::new();
+    for (part, pieces) in &sections {
+        for (piece, plane) in pieces {
+            let (Some(plane), Some(ground)) = (plane, piece.footprint()) else { continue };
+            let bounds = piece.bounds();
+            for other in structure.solids().parts_near(&bounds, 0.01) {
+                for (near, own) in sections.get(&other).into_iter().flatten() {
+                    let (Some(shared), Some(top)) =
+                        (near.footprint().and_then(|f| f.intersection(&ground)), top_of(near))
+                    else {
+                        continue;
+                    };
+                    let tied = shared.area() > 1e-4
+                        && shared.points().iter().all(|&at| {
+                            let cut = level(*plane, at);
+                            let natural = own.is_none_or(|p| level(p, at) > level(top, at) + 0.005);
+                            natural
+                                && (bounds.min.y..bounds.max.y).contains(&cut)
+                                && (cut - level(top, at)).abs() < 0.002
+                        });
+                    if tied {
+                        let name = |id| structure.part(id).unwrap().name.clone();
+                        out.push(format!("{} in {}", name(*part), name(other)));
+                    }
+                }
+            }
+        }
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// A wall cut at sill height next to a sill used to share its plane, and both fought for it.
+#[test]
+fn no_cut_lies_in_the_natural_top_of_a_neighbor() {
+    let mut found = Vec::new();
+    for layout in [Layout::Reference, Layout::Scale] {
+        let mut app = app_in(layout, Masking::Hybrid);
+        let tour = Tour { everywhere: true, ..Tour::default() };
+        for spot in tour.spots(&app.world().resource::<LogicalWorld>().0) {
+            let mut query = app.world_mut().query::<&mut Explorer>();
+            let mut explorer = query.single_mut(app.world_mut()).unwrap();
+            (explorer.footing, explorer.heading) = (spot.footing, spot.heading);
+            app.world_mut().resource_mut::<Tracking>().snap();
+            app.world_mut().resource_mut::<Region>().forget();
+            app.update();
+            let ties = cuts_in_a_natural_top(&mut app);
+            found.extend(ties.into_iter().map(|tie| format!("{}: {tie}", spot.name)));
+        }
+    }
+    assert!(found.is_empty(), "{} {found:#?}", found.len());
 }

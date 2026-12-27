@@ -8,8 +8,9 @@ use crate::occlusion::SHADOW_ONLY;
 
 pub const HAZE: Color = Color::srgb(0.21, 0.225, 0.245);
 
+/// The light that casts shadows.
 #[derive(Component)]
-struct Sun;
+pub struct Sun;
 
 pub fn plugin(app: &mut App) {
     app.insert_resource(ClearColor(HAZE))

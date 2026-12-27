@@ -58,6 +58,10 @@ impl Projection {
     pub fn entities(&self, part: PartId) -> &[Entity] {
         self.shown.get(&part).map_or(&[], |shown| &shown.entities)
     }
+
+    pub fn joints(&self) -> &Joints {
+        &self.joints
+    }
 }
 
 pub fn plugin(app: &mut App) {

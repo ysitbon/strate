@@ -30,13 +30,22 @@ mod preview;
 mod projection;
 mod record;
 mod region;
+mod replay;
+mod report;
 mod reveal;
 mod route;
 mod scenes;
 mod schedule;
+mod series;
+mod snapshot;
+mod spots;
 mod still;
+mod suspects;
+mod sweep;
 mod trace;
+mod trail;
 mod tuning;
+mod variants;
 mod veil;
 mod verdict;
 
@@ -62,19 +71,25 @@ fn main() -> AppExit {
             return AppExit::from_code(2);
         }
     };
-    let present_mode = match options.run {
-        Run::Play => PresentMode::AutoVsync,
-        Run::Capture(_) | Run::Record(_) | Run::Still(_) | Run::Bench { .. } => {
-            PresentMode::AutoNoVsync
+    let (report, district) = match options.replay.as_deref().map(snapshot::read).transpose() {
+        Ok(replayed) => replayed.unzip(),
+        Err(message) => {
+            eprintln!("{message}");
+            return AppExit::from_code(2);
         }
     };
-    let resolution = match options.size {
+    let present_mode = match options.run {
+        Run::Play => PresentMode::AutoVsync,
+        _ => PresentMode::AutoNoVsync,
+    };
+    let reported = report.as_ref().map(|r| r.setting.size.to_array());
+    let resolution = match options.size.or(reported) {
         Some([width, height]) => {
             WindowResolution::new(width, height).with_scale_factor_override(1.0)
         }
         None => WindowResolution::new(1600, 900),
     };
-    let district = District::of(options.layout);
+    let district = district.unwrap_or_else(|| District::of(options.layout));
     let district_ready = launched.elapsed();
     let mut app = App::new();
     app.add_plugins(DefaultPlugins.set(WindowPlugin {
@@ -98,8 +113,16 @@ fn main() -> AppExit {
         evidence::overlay_plugin,
         reveal::overlay_plugin,
         tuning::plugin,
+        trail::plugin,
+        snapshot::plugin,
     ));
     app.insert_resource(OcclusionSettings::starting_with(options.masking));
+    if options.any_order {
+        app.insert_resource(camera::AnyOrder);
+    }
+    if let Some(report) = report {
+        app.add_plugins(replay::plugin(report, options.run == Run::Play));
+    }
     match options.run {
         Run::Play => {}
         Run::Capture(directory) => {
@@ -109,7 +132,10 @@ fn main() -> AppExit {
             app.add_plugins(record::plugin(directory));
         }
         Run::Still(directory) => {
-            app.add_plugins(still::plugin(directory));
+            app.add_plugins(still::plugin(directory, options.tour));
+        }
+        Run::Sweep(directory) => {
+            app.add_plugins(sweep::plugin(directory, options.tour));
         }
         Run::Bench { short } => {
             app.add_plugins(bench::plugin(launched, district_ready, short));

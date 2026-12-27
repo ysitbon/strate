@@ -17,6 +17,8 @@ pub const SPEED: f32 = 4.3;
 const SLOW_SPEED: f32 = 2.0;
 /// Longest frame that still advances the figure at full speed.
 const LONGEST_FRAME: f32 = 0.25;
+/// The figure has turned once it is this close, in radians.
+const FACING: f32 = 1e-3;
 
 #[derive(Component)]
 pub struct Explorer {
@@ -138,13 +140,19 @@ fn advance(
     explorer.heading = intent.direction;
 }
 
+/// Turns part of the way, and ends exactly there: see how the camera arrives.
+fn turn(from: Quat, to: Quat, share: f32) -> Quat {
+    let next = from.slerp(to, share);
+    if next.angle_between(to) < FACING { to } else { next }
+}
+
 fn pose(time: Res<Time>, explorer: Single<(&Explorer, &mut Transform)>) {
     let (explorer, mut transform) = explorer.into_inner();
     let facing = Quat::from_rotation_y(explorer.heading.x.atan2(explorer.heading.y));
     let blend = 1.0 - (-time.delta_secs() / 0.06).exp();
     let next = Transform {
         translation: explorer.footing.position,
-        rotation: transform.rotation.slerp(facing, blend),
+        rotation: turn(transform.rotation, facing, blend),
         ..*transform
     };
     transform.set_if_neq(next);

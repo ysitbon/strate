@@ -11,14 +11,18 @@
 //! A part is drawn in several sections, and the cuts between them show through a wall that
 //! dissolves. Cuts follow the same rule.
 //!
+//! The hybrid view also cuts masses at a height that depends on the floor being shown. Such a cut
+//! gives way to any natural top it would meet.
+//!
 //! Parts that look the same may share a plane: the crossing panels of a drum are meant to merge.
 //! When two of them are set end to end, like the lengths of a handrail, the end of one can still
 //! show through along the edge. Each enters the other by one step, which buries both ends.
 
 use std::collections::{HashMap, HashSet};
 
+use bevy::math::Vec3Swizzles;
 use bevy::prelude::*;
-use strate_core::geometry::OrientedBox;
+use strate_core::geometry::{Bounds, OrientedBox};
 use strate_core::id::PartId;
 use strate_core::structure::{Part, Structure};
 
@@ -141,6 +145,62 @@ impl Joints {
     pub fn steps(&self, part: PartId) -> Steps {
         self.0.get(&part).copied().unwrap_or_default()
     }
+
+    /// Plane of the top of a part as it is drawn.
+    fn drawn_top(&self, part: &Part) -> Option<Vec3> {
+        let (axis, normal) = upper_face(&part.shape)?;
+        let side = usize::from(part.shape.axes()[axis].y > 0.0);
+        let shift = STEP * f32::from(self.steps(part.id).faces[axis][side]);
+        Some(top_of(&part.shape)? + Vec3::Z * (shift / normal.y))
+    }
+
+    /// Where to cut `parts` when `plane` is asked for.
+    ///
+    /// Joints are settled once, from faces that never move. A cut makes a new face that follows
+    /// the floor in view, and floors, sills and ledges share round heights. The cut then gives
+    /// way: it stops under the natural top it would have shared a plane with.
+    pub fn clear_cut(&self, structure: &Structure, parts: &[PartId], plane: Vec3) -> Vec3 {
+        let shapes = parts.iter().filter_map(|id| structure.part(*id)).map(|p| p.shape.bounds());
+        let Some(reach) =
+            shapes.reduce(|a, b| Bounds { min: a.min.min(b.min), max: a.max.max(b.max) })
+        else {
+            return plane;
+        };
+        let near = structure.solids().parts_near(&reach, NEARBY);
+        let tops = near.iter().filter_map(|id| self.drawn_top(structure.part(*id)?));
+        yield_to(plane, reach.min.midpoint(reach.max).xz(), tops)
+    }
+}
+
+/// Lowers a cut plane until it is clear of every top parallel to it.
+fn yield_to(plane: Vec3, at: Vec2, tops: impl Iterator<Item = Vec3>) -> Vec3 {
+    let height = |plane: Vec3| plane.xy().dot(at) + plane.z;
+    let parallel = |top: &Vec3| top.xy().distance_squared(plane.xy()) < 1e-6;
+    let mut tops: Vec<f32> = tops.filter(parallel).map(height).collect();
+    // From the highest down, so that going under one never comes back to a previous one.
+    tops.sort_by(|a, b| b.total_cmp(a));
+    let asked = height(plane);
+    let settled = tops.iter().fold(asked, |level, top| {
+        if (level - top).abs() < FLUSH { top - UNDER_FLOOR } else { level }
+    });
+    plane + Vec3::Z * (settled - asked)
+}
+
+/// Plane of the upper face of a box: slope along X and Z, then elevation at the origin. None
+/// when no face looks up.
+pub fn top_of(shape: &OrientedBox) -> Option<Vec3> {
+    let (axis, normal) = upper_face(shape)?;
+    let at = shape.center + normal * shape.half[axis];
+    let slope = Vec2::new(-normal.x, -normal.z) / normal.y;
+    Some(slope.extend(at.y - slope.dot(at.xz())))
+}
+
+/// The axis whose face looks up the most, and its direction.
+fn upper_face(shape: &OrientedBox) -> Option<(usize, Vec3)> {
+    let axes = shape.axes();
+    let axis = (0..3).max_by(|&a, &b| axes[a].y.abs().total_cmp(&axes[b].y.abs()))?;
+    let normal = axes[axis] * axes[axis].y.signum();
+    (normal.y > 0.5).then_some((axis, normal))
 }
 
 /// Whether two parts have the same color in every display mode.
@@ -311,6 +371,40 @@ mod tests {
         let joints = Joints::of(&Structure::new(parts).unwrap());
         assert_eq!(joints.steps(PartId::from_name("floor")), Steps::default());
         assert_eq!(joints.steps(PartId::from_name("wall")).faces[1][1], -1);
+    }
+
+    #[test]
+    fn a_cut_goes_under_the_tops_it_would_meet() {
+        let level = |plane: Vec3, tops: &[f32]| {
+            yield_to(plane, Vec2::ZERO, tops.iter().map(|top| Vec3::Z * *top)).z
+        };
+        let close = |a: f32, b: f32| (a - b).abs() < 1e-5;
+        let cut = Vec3::Z * 0.8;
+        assert_eq!(level(cut, &[]), 0.8);
+        assert_eq!(level(cut, &[0.7, 0.81]), 0.8, "nothing in the way");
+        assert!(close(level(cut, &[0.8]), 0.8 - UNDER_FLOOR));
+        // One step lower stands another joint, then a third one.
+        let stack = [0.8 - 2.0 * STEP, 0.8, 0.8 - STEP];
+        let settled = level(cut, &stack);
+        assert!(stack.iter().all(|top| (settled - top).abs() >= FLUSH), "{settled}");
+        assert!(settled > 0.8 - 5.0 * STEP, "{settled}");
+        let leaning = Vec3::new(0.2, 0.0, 0.8);
+        assert_eq!(level(leaning, &[0.8]), 0.8, "planes that cross are not a tie");
+    }
+
+    #[test]
+    fn a_cut_wall_gives_way_to_the_sill_beside_it() {
+        let parts = [
+            part("pier", "house", Role::Wall, [0.0, 0.0, 0.0], [0.4, 3.0, 0.4]),
+            part("sill", "house", Role::Trim, [0.4, 0.0, 0.0], [2.0, 0.8, 0.4]),
+            part("far", "house", Role::Trim, [9.0, 0.0, 0.0], [9.4, 1.6, 0.4]),
+        ];
+        let [pier, ..] = parts.each_ref().map(|p| p.id);
+        let structure = Structure::new(parts).unwrap();
+        let joints = Joints::of(&structure);
+        let cut = |level: f32| joints.clear_cut(&structure, &[pier], Vec3::Z * level).z;
+        assert!((cut(0.8) - 0.8 + UNDER_FLOOR).abs() < 1e-5);
+        assert_eq!(cut(1.6), 1.6, "a top out of reach changes nothing");
     }
 
     #[test]

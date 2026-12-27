@@ -5,7 +5,7 @@
 //! returns as one. The state belongs to logical identities: rebuilding entities or cutting to
 //! another place never leaves a stale section behind.
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::time::Instant;
 
 use bevy::math::Vec3Swizzles;
@@ -21,7 +21,7 @@ use crate::joints::UNDER_FLOOR;
 use crate::measure::Costs;
 use crate::occlusion::{Masking, OcclusionSettings};
 use crate::projection::{Projection, Section};
-use crate::region::{Ease, Region, Timing};
+use crate::region::{self, Ease, Region, Timing};
 use crate::schedule::Phase;
 use crate::verdict::{
     Masses, Reason, Scene, Treatment, Verdict, VerdictSettings, Verdicts, nearest_floor,
@@ -117,6 +117,9 @@ pub struct Reveal {
     /// Cohorts created so far.
     formed: u32,
     free: Vec<u16>,
+    /// Cut plane of each mass for each plane asked for. Finding it reads the neighborhood, and
+    /// the answer only changes with the structure.
+    planes: HashMap<(PartId, [u32; 3]), Vec3>,
     judged_from: Option<(Vec3, Vec3)>,
     /// Masses left whole because the table was full.
     pub overflow: usize,
@@ -284,6 +287,9 @@ pub fn plugin(app: &mut App) {
                 .chain()
                 .after(Phase::Camera)
                 .after(Phase::Project)
+                // A jump seen by one and not yet by the other would fade masses that should
+                // already be gone.
+                .after(region::update)
                 .before(Phase::Occlude),
         );
 }
@@ -321,6 +327,9 @@ fn update(
     mut sections: Query<(&Section, &mut Slot)>,
 ) {
     let start = Instant::now();
+    if world.is_changed() {
+        reveal.planes.clear();
+    }
     if *mode != ViewMode::Player || masking.masking() != Masking::Hybrid {
         if !reveal.rows.is_empty() || reveal.judged_from.is_some() {
             reveal.clear();
@@ -435,6 +444,18 @@ fn assign(
                     let origin = floor.height_at(Vec2::ZERO) + rules.cut_height;
                     (Some(floor.id), slope.extend(origin))
                 }
+            };
+            let plane = if verdict.treatment == Treatment::Hidden {
+                plane
+            } else {
+                let asked = (mass, plane.to_array().map(f32::to_bits));
+                *reveal.planes.entry(asked).or_insert_with(|| {
+                    let details =
+                        assembly.index(mass).into_iter().flat_map(|i| assembly.details(i));
+                    let details = details.map(|i| assembly.parts()[i]);
+                    let parts: Vec<PartId> = std::iter::once(mass).chain(details).collect();
+                    projection.joints().clear_cut(&world.0.structure, &parts, plane)
+                })
             };
             let Some(row) = reveal.row(departure.unwrap_or(Key::Mass(mass, floor)), verdict) else {
                 reveal.overflow += 1;

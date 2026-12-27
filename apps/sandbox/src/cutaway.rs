@@ -5,7 +5,7 @@ use strate_core::geometry::OrientedBox;
 use strate_core::id::GroupId;
 
 use crate::LogicalWorld;
-use crate::projection::{Section, unit_box};
+use crate::projection::{Section, reconcile, unit_box};
 use crate::scenes::Scene;
 use crate::schedule::Phase;
 
@@ -17,7 +17,7 @@ pub struct Cutaway {
 pub fn plugin(app: &mut App) {
     app.init_resource::<Cutaway>()
         .add_systems(Update, toggle)
-        .add_systems(Update, cut.after(toggle).after(Phase::Project));
+        .add_systems(Update, cut.after(toggle).after(reconcile).in_set(Phase::Project));
 }
 
 fn toggle(keys: Res<ButtonInput<KeyCode>>, mut cutaway: ResMut<Cutaway>) {

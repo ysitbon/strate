@@ -31,6 +31,9 @@ pub enum DisplayMode {
 }
 
 impl DisplayMode {
+    pub const ALL: [Self; 5] =
+        [Self::Gray, Self::Structure, Self::Surfaces, Self::Portals, Self::Eras];
+
     fn next(self) -> Self {
         match self {
             Self::Gray => Self::Structure,
