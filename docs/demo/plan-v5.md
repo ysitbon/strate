@@ -1,6 +1,6 @@
 # STRATE district study — V5
 
-**Decision after playing P1** — Keep the current district as a regression fixture. Fix visibility there first. Then author a second, larger block whose interior capacity, entrances and historical layers can be checked on foot. Evaluate those results before generating variants.
+**After the [P1.6 playtest](p1-6-results.md#manual-playtest)** — The 17 m climb works at human scale. The player still loses the route on stairs and sees two mostly level streets. Keep both layouts for comparisons. First stabilize the view and check collisions. Then build one loop where the street itself climbs, bends, disappears into buildings and comes back into view from above.
 
 [ADR-0001](../adr/ADR-0001-STRATE.md) governs engine design. [ADR-0002](../adr/ADR-0002-spatial-contracts.md) defines spatial checks S1–S6. [ADR-0003](../adr/ADR-0003-player-visibility.md) defines player visibility V1–V6. [V4](plan-v4.md) remains the reference for the existing district, controls and route tests. V5 supersedes its proposed sequence after P1. The [P1 report](p1-results.md) and its images are historical measurements. The HTML tour illustrates the original design.
 
@@ -10,17 +10,22 @@
 |---|---|---|
 | P1.5 | Walk P1 without losing the floor, the next turn, or the shape of the room | First-frame regression, before/after motion clips, timing comparison |
 | P1.6 | Enter one building, climb inside and exit onto an upper street at human scale | Measured floor plan, section, route and camera comparison |
-| P1.7 | Recognize the original street in several eras of an interdependent block | Matched views, support paths, rejected edits and replay checks |
+| [P1.6.1](#render-stability) | Identify where and why the picture flickers | Replayable pose or walk, heat maps and controlled comparisons |
+| [P1.6.2](#camera-and-visibility) | Read the flight, landing and exit without losing the surrounding city | Matched clips, missed blockers and unnecessary cuts |
+| [P1.6.3](#thin-solids) | Trust the space available at a doorway | Measured clear width and real controller attempts on the same fixtures |
+| [P1.7A](#street-relief) | Climb through a winding street and return along another route | Route profile, crossing section and unaided walk |
+| [P1.7B](#building-history) | Recognize the original street after additions, mergers and demolition | Matched views, support paths, rejected edits and replay checks |
+| [P1.7C](#ways-up) | Take a shortcut and still get home when a lift stops | Physical traversal, access states and a walkable detour |
 | P1.8 | Navigate a second district with loops at several heights | Controller traces, closures, first-time player walkthrough |
 | P2 | Generate varied routes and histories with the same checks | Reproducible seeds, distinct topology and honest fallback counts |
 
-Deliver each slice as a runnable increment. Keep the existing default launch and the P1 reference tests. Expose a separate layout selector when the second scene exists. Document its actual invocation then. Preserve the existing controls and scripted comparison modes. Keep both scenes gray, with no furniture, textures, population or combat needed to read the space.
+P1.5 and P1.6 are the baselines. Start with P1.6.1. Deliver each subsequent slice in a separate runnable PR. Keep P1 as the default and `--layout scale` reproducible. Preserve the reference tests, controls and scripted comparisons. Keep the study in plain gray so geometry and circulation carry the design. District examples and dimensions belong to the demo. They impose no names, floor grid or size limits on the engine.
 
 ## P1.5 — See where the next step lands
 
 **Accepted.** The project owner reviewed it by hand and accepted it for this iteration. The hybrid view is the reference implementation. Its known limitations stay listed in the [results](p1-5-results.md).
 
-Start here. Reproduce in the current district at the original 45° azimuth, 40° pitch, 28° vertical field of view and 30.7 m distance. Keep the 1.80 m walker and its 0.35 m movement radius.
+The P1 study used a 45° azimuth, 40° pitch, 28° vertical field of view and 30.7 m distance. Keep the 1.80 m walker and its 0.35 m movement radius.
 
 1. **Restore the floor.** Commit V1 and its regression test independently. Walk and jump from a lower route to a deck that was just occluding the camera. Include normal transitions across stairs and landings. Verify the very first frame after the surface change.
 2. **Reveal the route.** Implement V2. Make the next reachable landing, doorway and turn readable. Test both directions under the bridge, the gallery exit, the nave and the closed upper stair. A closed gate must stay legible. Never reveal a shortcut through a wall.
@@ -42,7 +47,7 @@ Accept only after checking real motion. A visible center pixel, a passing ray te
 
 ## P1.6 — Prove scale with one inhabited section
 
-**Implemented and played by hand. Final acceptance waits for the correction review.** See the [results](p1-6-results.md). Launch it with `cargo run --release -- --layout scale`.
+**Merged and played by hand.** See the [results](p1-6-results.md). Launch it with `cargo run --release -- --layout scale`.
 
 ### Diagnose the existing proportions
 
@@ -71,7 +76,57 @@ Validate S1–S3 and S6 on the test bay. Supply a dimensioned plan and section w
 
 Compare identical views at 30.7, 40 and 50 m with pitch and field of view fixed. An upright 1.80 m segment centered on the target should span roughly 9%, 6.9% and 5.5% of the viewport height. Measure projected feet and head in each capture. Then vary one parameter at a time if necessary. Test both 16:9 and 16:10. Choose the closest view that lets the player recognize the next decision and judge a doorway. Recheck V1–V6 with the chosen framing. Declare a space for each new room.
 
-## P1.7 — Make the block grow around its streets
+## Render stability
+
+**P1.6.1** investigates the [reported flicker](p1-6-results.md#manual-playtest). Start from the existing [stability probe](../../apps/sandbox/src/still.rs) and [P1.5 measurements](p1-5-results.md#flicker-at-rest).
+
+```sh
+cargo run --release -- --size 1600x900 --still target/still-p1
+cargo run --release -- --layout scale --size 1600x900 --still target/still-scale
+```
+
+These commands visit preset views. Extend the probe to save and replay an arbitrary player pose, including footing, heading, camera, layout, stage, access state, masking and viewport. Retain the approach trace if the change depends on motion. Compare standing still after settling, a slow approach, a stop and a reversal. Include overlapping floors, flush trim, crossing beams and cut faces.
+
+Use the [diagnostic protocol](../adr/ADR-0003-player-visibility.md#isolating-flicker). For each reproduced patch, record the affected region, candidate part IDs, a heat map and a matched before/after sequence. Preserve the existing views and measure frame cost. A fix should remove the recurring patch without moving the physical world or creating shimmer on approach. If the report cannot be reproduced, publish the replay tools and tested conditions, keep the report open and label the result diagnostic only.
+
+## Camera and visibility
+
+**P1.6.2** revisits the hybrid view with the scene, lens and input held constant. Use the [visibility review](../adr/ADR-0003-player-visibility.md#reading-a-stair-in-motion) on the residence switchback, the works, the upper door and the P1 crossing.
+
+- Compare the current hybrid view with a version that keeps the same cuts but disables only the local dissolve, then with the proposed behavior. Keep F4 and F9 as controls. Measure what the halo actually reveals before retaining, narrowing or removing it.
+- Show a foreground obstruction that should fully disappear and a nearby mass that should stay. Keep the rear wall solid and the active floor visible on the first frame. Preserve the skyline, the view down and the supports that help the player judge height.
+- Record ascent, descent, a pause and a reversal at 30, 60 and 120 Hz. Watch both sides of the transition. Ask a player with overlays off to identify the next landing, the way back and the detour when the upper door is closed. Record any hesitation and compare timings with the baseline.
+
+## Thin solids
+
+**P1.6.3** checks agreement between S2 and movement. Use the [thin-post example](../adr/ADR-0002-spatial-contracts.md#thin-solids-at-a-doorway) to reproduce the width error and independently test collision. Audit users of the footprint operation for the same failure. Record which decisions require an area, a contact or a blocking solid.
+
+Compare upright and inclined posts, a clear opening and an obstacle outside the body's height range. Report the measured gap and controller trace in both directions. Preserve the S1 seam and S6 thin-plate regressions. Time the walking path separately from offline checks.
+
+## Street relief
+
+**P1.7A** builds one continuous loop around the test bay before expanding its footprint. Take the spatial cues from the [playtest](p1-6-results.md#manual-playtest). Let the slope of the ground, property boundaries and old infrastructure explain why a street turns or changes grade. Combine narrow bends and short flights with a terraced court and a view into a much deeper space. Vary setbacks, spans and cover gradually across heights. Avoid a uniform stack of horizontal districts.
+
+### Example walk
+
+Follow a drainage lane downhill beneath a viaduct. Turn through a covered passage, climb two short flights separated by a bend into a court and enter the same building higher up its facade. Cross a roof over the lane seen earlier. A service stair returns to the start. The crossing has no portal between the two paths.
+
+```mermaid
+flowchart TD
+    Start["Street bend"] <--> Lane["Lower lane"]
+    Lane <--> Passage["Covered passage"]
+    Passage <--> Court["Terraced court"]
+    Court <--> Roof["Roof crossing"]
+    Roof <--> Stair["Service stair"]
+    Stair <--> Start
+    Passage <--> Stair
+```
+
+The example shows connections. The service stair has an intermediate landing at the passage. Show actual grades, landings, headroom and the unconnected crossing in a longitudinal profile and a section. Keep all routes continuous on foot. Verify S1–S3 and S6. Walk the loop both ways, close the shortcut and ask a first-time player to find the return and point out the lower lane from above. Record where a landmark disappears and becomes recognizable again. Keep edits to existing structures for P1.7B.
+
+## Building history
+
+**P1.7B** starts with the viaduct. Implement and test S4 and S5 before transforming the block. Turn one reserved room in a neighboring building into a reachable interior without moving its shell or existing thresholds. Verify the old connections and access states after rebuilding.
 
 Retain the foundry's four stages as a comparison. Give the new block several independent histories. Start from retained infrastructure and protected access, then let later uses occupy real residual space. Avoid applying one roof recipe and one floor rhythm to every building.
 
@@ -85,11 +140,24 @@ Retain the foundry's four stages as a comparison. Give the new block several ind
 
 Tie irregularity to plot lines, existing supports, demolition cuts and access. Mix intact masses with altered ones. Combine narrow accretions, large unbroken walls, offset bridges and open courts. Blend bay spacing, cover and setback gradually with height, exposure and neighborhood. A single core can cross several architectural layers.
 
-Exercise S4–S5 before multiplying interventions. Include the blocked cut fragment, false wall opening, unrelated slab and unsupported cycle cases. Compare edits against a full rebuild. Retain the same camera and seed across eras. In plain gray without the era overlay, another player should be able to identify the original street, the merged volume and the missing bay.
+Include the blocked cut fragment, false wall opening, unrelated slab and unsupported cycle cases. Compare edits against a full rebuild. Retain the same camera and seed across eras. In plain gray without the era overlay, another player should be able to identify the original street, the merged volume and the missing bay.
+
+## Ways up
+
+**P1.7C** adds alternative access to the same loop. Start with a working passenger or freight lift and a maintenance ladder. Other candidates include mechanical platforms, spiral or emergency stairs, rooftop links, service galleries and one-way shortcuts. Place them where the building's use explains them.
+
+Keep endpoints, permission, direction, required capability and current availability explicit. Today's portals are bidirectional. Add direction and test it across rebuilds before claiming one-way travel. Keep presentation separate from route decisions. Count a link only after the player can use it end to end.
+
+| Situation | Evidence |
+|---|---|
+| Lift operating | Board, ride and leave at both stops. Verify continuous footing and no step into an empty shaft. |
+| Lift unavailable | Reject boarding, recompute the route and walk home by the ordinary stairs. Test loss of service with a passenger aboard and document the safe exit. |
+| Ladder optional | Climb and dismount in both directions. A traveler without climbing capability can still finish the loop. |
+| Shortcut closed | Show the closure from both approaches. Reopen it and verify that the shorter path returns. |
 
 ## P1.8 — A vertical maze with a readable return
 
-Expand from the test bay in playable increments. These are exploratory targets for one dense district. They are separate from engine limits and from the size of the full city.
+Expand from the P1.7 loop in playable increments. Frame inhabited heights above and below the player through gaps between buildings. At street level, show where the routes continue beyond the block. Record what the player can recognize from the normal camera. These are exploratory targets for one dense district. They are separate from engine limits and from the size of the full city.
 
 | Measure | Trial range | How to count |
 |---|---|---|
