@@ -102,7 +102,7 @@ The view **targets**, reached with V, colors each opening by its cause: body (or
 
 ### Reproduce by hand
 
-1. **Flicker.** Run `cargo run --release`, press 3 for the Upper Nave, and stand still. Look at the top of the pillar at the upper right. On commit `a7509af`, it flickers.
+1. **Flicker.** Run `cargo run --release`, press 3 for the Upper Nave, and stand still. Look at the top of the pillar at the upper right. On commit `ccc3396`, it flickers.
 2. **Walls.** Climb from the plaza to the courtyard of the Toll House. Walk into its rear walls, straight up the screen, and slide along them. Press F9 to compare the hybrid view and the dissolve. The walls stay whole.
 3. **Cause of an opening.** Press V until the readout shows `Targets`.
 4. **Scripted.** `cargo run --release -- --size 1600x900 --still <directory>` prints the changing pixels of each place and saves heat maps, in under two minutes. `--capture <directory>` saves the poses above as `facing-*.png`.
@@ -177,7 +177,7 @@ Each fix is needed on its own. With the old smoothing and the new rule, the lini
 2. **Wall.** Enter the recess, `foundry/rebuilt-recess`. Walk to its rear wall in short steps, then keep pushing. The wall stays whole.
 3. **Cornice.** Step back onto the terrace and face left. The cornice and the post below it stay whole.
 4. **Real obstacles.** Walk under the second crossing and into the pump room. The deck and the walls still open around the figure.
-5. Press F9 to repeat in the dissolve. Commit `c3a1450` shows both defects.
+5. Press F9 to repeat in the dissolve. Commit `7207ae5` shows both defects.
 6. **Scripted.** `--record <directory>` saves each walk with a `trace.csv`: predicted and shown path, room around its end, part opened the most, target, and share removed.
 
 ## Compare by hand
