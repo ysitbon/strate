@@ -1,8 +1,8 @@
 # P1.6.1 results
 
-An investigation of the flicker that the project owner still sees since P1.5, with the tools to report and replay it.
+An investigation of the flicker that the project owner had seen since P1.5, with the tools to report and replay it.
 
-**Delivered for review. The player report stays open.** Three causes of flicker at rest were reproduced, isolated and corrected on both layouts. No capture of the original defect was available, so nothing proves that these were the patches seen in play. Every figure below comes from scripts. The picture still needs a [human check](#check-by-hand).
+**Confirmed in play.** The project owner tested the merged result by hand, and the reported flicker is no longer visible. Three causes of flicker at rest were reproduced, isolated and corrected on both layouts. No capture of the original defect was available, so the scripts alone could not prove that these were the patches seen in play. Every figure below comes from scripts.
 
 The world did not change: no part, collision, support, route or identifier moved. Only the drawing did.
 
@@ -133,7 +133,7 @@ Each of the first two tests fails without its fix. They all run without a GPU, s
 
 ## What remains uncertain
 
-- **The player report.** Only the owner can tell whether the flicker is gone. If it is not, F12 at that spot gives what was missing.
+- **The exact patches.** The owner no longer sees the flicker. Which of the three causes they saw is not known, since no capture of it exists. If it comes back, F12 at that spot gives what was missing.
 - **A busy GPU.** When several games run at once, up to 13 connected pixels change faintly in a few images, at places that differ from one run to the next. They only appeared in variants with ambient occlusion, and none remains when the game runs alone. The mechanism is not known.
 - **Other hardware.** One computer, one graphics card and one driver were measured. The drawing order depends on both.
 - **Other sizes.** Every survey ran at 1600 × 900. A report keeps its own window size.

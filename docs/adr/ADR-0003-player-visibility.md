@@ -1,6 +1,6 @@
 # ADR-0003 — Player visibility in layered spaces
 
-**Status** — Accepted. V1–V6 were implemented in P1.5. The project owner reviewed them by hand and accepted them for this iteration, so the hybrid view is the reference. Its known limits remain. P1.6 added [declared buildings](#declared-buildings), now part of the merged scale layout. The [follow-up studies](../demo/plan-v5.md#delivery-order) separate rendering stability from route visibility. See [Outcome](#outcome), the [P1.5 results](../demo/p1-5-results.md), and the [P1.6 results](../demo/p1-6-results.md). Extends A02, A04, A05 and A10 of [ADR-0001](ADR-0001-STRATE.md). Applies to the player camera in the sandbox. Inspection and explicit diagnostic cutaways have their own controls.
+**Status** — V1–V6 accepted and implemented in P1.5. P1.6 added [declared buildings](#declared-buildings). P1.6.2 proposes [V7](#v7-open-along-the-lines-of-sight), which opens masses exactly along the lines of sight to the places a person needs. It is the default in the sandbox and waits for the visual acceptance of the project owner. It replaces V3, V6 and declared buildings, which stay available for comparison under F9. V1, V2 and V5 still apply. See the [P1.5](../demo/p1-5-results.md), [P1.6](../demo/p1-6-results.md) and [P1.6.2 results](../demo/p1-6-2-results.md). Extends A02, A04, A05 and A10 of [ADR-0001](ADR-0001-STRATE.md). Applies to the player camera in the sandbox. Inspection and explicit diagnostic cutaways have their own controls.
 
 ## Problem observed in P1
 
@@ -16,7 +16,11 @@ Movement owns the active surface. The renderer protects it immediately. It then 
 
 **Revised after the first review.** V3 favored a local dissolve everywhere. It kept the figure in sight, but a player saw a room through a hole in its roof and could not read its shape, its exits, or its size. A wider hole has the same flaw. The dissolve is now the last resort, for bridges, docks, beams, and edges.
 
+The sections below up to V6 record how this decision was built. **V7 changes what gives way**: a mass is no longer removed or cut as a whole, and the local dissolve is gone from the default view.
+
 ### Priorities
+
+Of V1–V6. [V7](#v7-open-along-the-lines-of-sight) keeps rules 1, 2 and 6 and replaces the others.
 
 Each rule outranks the ones below it.
 
@@ -160,6 +164,109 @@ A building may now declare its **envelope**, the solid outline used by the contr
 
 Masses of a declared building that leave together share one row of the table. If one of them has to return first, it gets a row of its own and continues from the same height.
 
+### V7. Open along the lines of sight
+
+Added in P1.6.2. The [playtest of P1.6](../demo/p1-6-results.md#manual-playtest) showed what V6 costs in a dense city. Hiding a storey hides everything above it over the whole building. Half the street disappears to show one landing, and the next landing changes the picture again.
+
+**A mass opens only where it stands between the eye and a place that a person needs.** Everything else of the same mass stays: the storeys above, the street side, the silhouette, the foot.
+
+A **place** is the room above one floor. It has an outline in plan, a base that may slope, and a height. The figure has one of its own, 2 m wide.
+
+```text
+        eye
+          \  \
+   ________\__\_____         stays: roofs and storeys that the lines miss
+  |         \  \    |
+  |          \  \   |        opens: the part of the mass that the lines cross
+  |___________\  \__|
+                \  \
+        +--------\--\--+
+        |  place  o     |     the room above the floor in use
+        +---------------+
+  ______|               |___  stays: the foot of the walls around the place
+```
+
+```mermaid
+flowchart LR
+    Feet["Feet and open portals"] --> Places["Places: rooms above floors"]
+    Places --> Lines["Sightlines: who hides what"]
+    Structure["Parts, owners, details"] --> Lines
+    Eye["Camera"] --> Lines
+    Lines --> Apertures["Apertures: rows and transitions"]
+    Apertures --> Veil["Veil: one tag per section"]
+    Floor["Floor in use"] --> Veil
+    Veil --> Shader["Shader: cut along the lines"]
+    Lines --> Reasons["Reasons: report, captures, view V"]
+```
+
+| Boundary | Module | Knows |
+|---|---|---|
+| Shape of a volume and what stands before it | `strate-core::prism` | Points and boxes. No camera, no building |
+| Places to show | `places` | Walkable map and spaces. No camera |
+| What opens for which place, and why | `sightlines` | Structure and eye. No time, no renderer. The only authority |
+| Transitions, table, identities | `apertures` | Time. Decides nothing |
+| Final tag of a section | `veil` | The floor in use comes first, as in V1 |
+| Pixels | `dissolve.wesl` | The table |
+
+**Which places.** Walk from the feet through open portals, along slopes and stairs, for 5 m. Each floor met on the way is a place. A closed gate ends the walk, so what lies behind it is never revealed. A flight, its landing and the next flight are three places that follow each other: climbing adds one at the front and drops one at the back. There is no storey, and no level at which the picture changes.
+
+**What opens.** The rule names no building and assumes no regular floor.
+
+| Case | Decision | Example |
+|---|---|---|
+| Parts of one owner hide 6 % or more of a place | They open together, for that place only | Front of the residence before the landing |
+| They hide a fifth of the figure or of the ground around its feet | They open for the figure | Bridge deck over the lane |
+| Floor in use, or a few steps away | Stays. Opens for the figure alone | Next flight above the landing |
+| Wall along the far side of the floor in use, with no way through that side | Stays, whatever it hides | Wall between two flights, on the flight nearer the camera |
+| Rail or parapet below the waist | Stays | Edge of the belvedere |
+| Lone column | Stays whole. Opens for the figure, or when it hides a fifth of the ground underfoot | Viaduct pillars, crane mast |
+| Beam | Goes with its owner, or it would hang in the opening | Truss under the roof of the nave |
+| Wall that touches the place | Keeps its foot, 0.8 m in a room and 0.3 m in the open | Near wall of the hall |
+| Everything else | Stays | A tower keeps its top and its base |
+
+**A wall between two flights.** The same wall plays two parts. The project owner asked for this rule.
+
+```text
+   camera on this side                  camera on this side
+        |                                    |
+   [ flight ]                           [ flight o ]   the figure is in front:
+   ==========  open                     ============   the wall stays
+   [ flight o ]  the figure is behind   [ flight ]
+```
+
+Climbing behind it, the figure needs it open. Climbing in front of it, the wall closes the back of the stair, and opening it would only show the flight on the other side. On a landing it opens for the next flight, because the way leads there. A flight takes 0.7 s to climb, so the rule also reads the floor that the figure is about to step on, and the wall closes as fast as it opens. The rule reads the outline of the floor, its portals and the side of the camera. It knows nothing of stairs, so it also holds for a gallery along a wall.
+
+**How a pixel is cut.** The shader extends the line from the eye through the fragment. If it enters the volume of an open place farther on, the fragment is dropped. The test is exact and gives the same answer for every surface on one line of sight. So no cut shows the inside of a wall and no cap is needed. A dark line of constant width marks the edge. Nothing is drawn as grain.
+
+**Before it is needed.** The figure walks 1.1 m while an opening is decided and grows. A mass that will hide most of the figure within that distance opens now. Without this, it walks behind each post of a street before the post opens.
+
+**Over time.** Each opening grows from the floor up in 0.22 s and closes the same way in 0.38 s. It reverses from where it stands. What has opened stays open while it still hides any of the place, then 1.2 s more while the place is in reach. That costs nothing: an opening that hides nothing does not show.
+
+**Partial cut or full removal.** V6 is the full removal. Over the 39 reference poses, it changes 53 % of the picture on average, and V7 15 %. The ground within a few steps shows a little less with V7, 91 % instead of 95 %, because columns and overlapping flights stay. A large foreground building can still disappear completely: that is what happens when it lies entirely on the lines of sight. The [measurements](../demo/p1-6-2-results.md#full-removal-or-partial-cut) compare both, place by place.
+
+**Costs.** One decision for each 0.2 m of movement. Its work follows what lies between the eye and the places, not the size of the city: a fixture with 500 more towers gives the same decision from the same candidates.
+
+**Later kinds of traversal.** An irregular stair or a ramp is already a sloping floor. A lift, a ladder or a moving platform needs an entry in `places`: a volume to show and a way to reach it. Nothing else depends on how the figure moves.
+
+#### Alternatives compared
+
+| Alternative | Result |
+|---|---|
+| Whole masses, as in V6 | Shows the room, loses the city around it |
+| Horizontal cut that follows the figure instead of the storey | Removes the abrupt change between storeys, still removes the whole top of the building |
+| One sloping plane through the view | Opens unrelated rooms on both sides, and fails with two levels |
+| A halo that widens on demand | Its soft edge eats rails and decks that hide nothing, and gives no shape to the room |
+| Cutting columns at the edge of each place | They fall into pieces that stand on nothing. Tried, seen on the captures, dropped |
+
+#### Limits of V7
+
+- A place is convex and has at most 12 sides. A bent room is several places, as before.
+- A lone column can hide part of the street until the figure walks behind it.
+- Where a deck opens, its beams open too, so a column below may end in the open.
+- The table holds 16 places and 511 masses. The busiest pose of both layouts uses less than three quarters of the first and a quarter of the second.
+- A wall between two flights closes and opens once for each storey, since the figure passes in front of it, then behind.
+- The first meter above a floor in use is not opened for the way ahead. Two flights that overlap closely hide a part of each other, as they do in reality.
+
 ## Regression protocol
 
 1. **Previously hidden floor.** Start beneath a deck, let it reach shadow-only, then make it active without clearing history. Test the first update and the next 30 frames. Repeat with a partially faded deck, a normal portal crossing and a stage relocation. Assert full opacity, camera visibility and no stale hiding state on every active section.
@@ -190,7 +297,7 @@ Keep a failing test or replay for each confirmed cause. Compare identical traces
 
 ### Reading a stair in motion
 
-P1.6.2 asks two independent questions on each transition. What still hides a needed surface? What disappeared even though it helped explain the space? Mark reference regions by hand on matched frames so the visibility algorithm does not grade itself.
+The walks of `strides.rs` and the poses of `witness.rs` apply this table. Both read the picture from the tags and the table sent to the shader, never from the decision. P1.6.2 asks two independent questions on each transition. What still hides a needed surface? What disappeared even though it helped explain the space? Mark reference regions by hand on matched frames so the visibility algorithm does not grade itself.
 
 | Moment | Must remain readable | Failure to look for |
 |---|---|---|
@@ -201,9 +308,11 @@ P1.6.2 asks two independent questions on each transition. What still hides a nee
 
 A large foreground mass may need to leave the view completely. Compare the smallest cut that exposes the relevant space with removing that mass. Preserve unaffected neighbors and the visible depth of the street. Measure the extra usable view gained from local dissolve with all other decisions held fixed. Keep it only where it improves the walk. Record a side-by-side clip and the reasons for each changed mass.
 
+For V7, add small worlds to `quarters.rs` when a district lacks a configuration. It holds a tower of any height, a building over a street, a sloping street, stacked flights, a bridge, a closed gate and a city of 500 towers.
+
 ## Outcome
 
-V1–V4 and V6 live in the sandbox. V5 adds two modules to `strate-core` and a list of spaces to the district. No part, floor, or route moved. These choices refine the decision above.
+This table describes V1–V6, the hybrid mode. V1–V4 and V6 live in the sandbox. V5 adds two modules to `strate-core` and a list of spaces to the district. No part, floor, or route moved. These choices refine the decision above.
 
 | Topic | Choice | Reason |
 |---|---|---|
@@ -225,7 +334,7 @@ V1–V4 and V6 live in the sandbox. V5 adds two modules to `strate-core` and a l
 | Shadows of removed masses | Kept | The light in a room does not change when its roof leaves the view. The interior stays as dark as it really is. |
 | Docks and bridges | Never removed | Hiding the East Dock exposed the structure below it and revealed nothing |
 
-F9 cycles through the hybrid mode, the dissolve alone, and the P1 hiding. F4 turns everything off. `--occlusion` selects a mode for scripted runs. The older modes stay for comparisons.
+F9 cycles through the lines of sight (V7), the hybrid mode (V6), the same cuts without the local dissolve, the dissolve alone, and the P1 hiding. F4 turns everything off. `--occlusion` selects a mode for scripted runs. The older modes stay for comparisons.
 
 ### Rejected options
 
