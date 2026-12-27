@@ -34,6 +34,13 @@ pub struct Intent {
     pub slow: bool,
 }
 
+impl Intent {
+    /// Meters per second in plan, unless something is in the way.
+    pub fn velocity(&self) -> Vec2 {
+        self.direction * if self.slow { SLOW_SPEED } else { SPEED }
+    }
+}
+
 /// Present while a script drives the figure and the camera. Live input is ignored.
 #[derive(Resource)]
 pub struct Autopilot;
@@ -131,8 +138,7 @@ fn advance(
         return;
     }
     let start = Instant::now();
-    let speed = if intent.slow { SLOW_SPEED } else { SPEED };
-    let step = intent.direction * speed * time.delta_secs().min(LONGEST_FRAME);
+    let step = intent.velocity() * time.delta_secs().min(LONGEST_FRAME);
     let walked = walk(&world.0.map, world.0.structure.solids(), &BODY, explorer.footing, step);
     explorer.footing = walked.footing;
     costs.candidates = walked.candidates;

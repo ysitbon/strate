@@ -38,6 +38,8 @@ const BODY: f32 = 1.0;
 const BODY_TALL: f32 = 1.95;
 /// Distance from the middle of the body to what may stand in front of it.
 pub const GIRTH: f32 = 0.05;
+/// Samples of the body itself. They come first, before the ground around the feet.
+pub const FIGURE: usize = 5;
 /// Height from which that room starts. What is lower is the ground itself.
 const ANKLE: f32 = 0.15;
 
@@ -133,7 +135,7 @@ pub fn body(feet: Vec3, slope: Vec2) -> Place {
     // The ground around the feet counts as much as the body.
     let ground = [Vec3::X, Vec3::Z, Vec3::NEG_X, Vec3::NEG_Z]
         .map(|side| side * 0.45 + Vec3::Y * (slope.dot(side.xz()) * 0.45 + 0.1));
-    let figure = [0.2, 0.55, 0.9, 1.3, 1.7].map(|up| Vec3::Y * up);
+    let figure: [Vec3; FIGURE] = [0.2, 0.55, 0.9, 1.3, 1.7].map(|up| Vec3::Y * up);
     let samples = figure.into_iter().chain(ground).map(|offset| feet + offset).collect();
     Place { id: PlaceId::Body, prism, foot: ANKLE, floors: Vec::new(), samples, away: 0.0 }
 }

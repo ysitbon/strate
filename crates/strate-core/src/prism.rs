@@ -170,9 +170,19 @@ impl SightCone {
         if depth - radius > self.far + slack || depth + radius < NEAR {
             return false;
         }
+        let around = 2.0 * slack / (depth - radius).max(1.0);
+        // Most boxes are far to one side. The sphere around one tells it without its corners.
+        if depth - radius > NEAR {
+            let at = Vec2::new(self.axes[0].dot(center), self.axes[1].dot(center));
+            let reach = |edge: Vec2| (edge * (depth - radius), edge * (depth + radius));
+            let (a, b) = reach(self.high + around);
+            let (c, d) = reach(self.low - around);
+            if (at - radius).cmpgt(a.max(b)).any() || (at + radius).cmplt(c.min(d)).any() {
+                return false;
+            }
+        }
         let corners = solid.corners().map(|p| p - self.eye);
         let (low, high) = self.screen(corners.into_iter());
-        let around = 2.0 * slack / (depth - radius).max(1.0);
         low.cmple(self.high + around).all() && (self.low - around).cmple(high).all()
     }
 }

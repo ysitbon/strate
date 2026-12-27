@@ -107,6 +107,19 @@ const CLIPS: &[Clip] = &[
         ],
     },
     Clip {
+        name: "down-and-back-up",
+        actions: &[
+            Place("residence/first/2", 5.4, -18.4),
+            Follow(&["residence/first/2", "residence/first/1/half"]),
+            Walk(NORTH, 0.5),
+            Wait(0.8),
+            Follow(&["residence/first/1/half", "residence/first/1"]),
+            Wait(0.8),
+            Follow(&["residence/first/1", "residence/first/1/half"]),
+            Wait(0.8),
+        ],
+    },
+    Clip {
         name: "crossing-the-interior",
         actions: &[
             Place("residence/first/3", 2.2, -17.6),

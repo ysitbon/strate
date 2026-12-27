@@ -87,6 +87,7 @@ impl Quarter {
             masses: &self.masses,
             places: &places,
             eye,
+            ahead: Vec3::ZERO,
             obstruction: VerdictSettings::default().obstruction,
         };
         let nothing = Decision::default();
