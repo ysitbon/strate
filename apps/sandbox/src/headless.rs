@@ -28,12 +28,13 @@ use crate::measure::Costs;
 use crate::occlusion::{
     Bulk, Hidden, Masking, OcclusionSettings, SHADOW_ONLY, Sight, bulk, sight_targets,
 };
+use crate::places::PLACES;
 use crate::preview::look_ahead;
 use crate::projection::{Projection as Shown, Section};
 use crate::region::{Lobe, Region, RegionSettings, served};
 use crate::replay::{self, Replay};
 use crate::report::Report;
-use crate::reveal::{Reveal, Shown as Row, Slot};
+use crate::reveal::{Reveal, SLOTS, Shown as Row, Slot};
 use crate::scenes::Scene;
 use crate::snapshot::Scenery;
 use crate::spots::Tour;
@@ -459,7 +460,7 @@ fn conceal(app: &mut App, surface: strate_core::id::SurfaceId) {
     for entity in floor {
         let masking = app.world().resource::<OcclusionSettings>().masking();
         let mut entity = app.world_mut().entity_mut(entity);
-        if masking.opens_locally() {
+        if masking.uses_shader() {
             entity.insert((Veil::OPEN, Slot(1), MeshTag::new(1 << SLOT_SHIFT | 0xffff)));
         } else {
             entity.insert((Hidden::gone(), SHADOW_ONLY));
@@ -508,7 +509,7 @@ fn a_returning_deck_is_whole_on_the_first_frame_it_is_stood_on() {
 
 #[test]
 fn a_jump_onto_a_hidden_floor_shows_it_at_once() {
-    for masking in [Masking::Legacy, Masking::Dissolve, Masking::Hybrid] {
+    for masking in [Masking::Legacy, Masking::Dissolve, Masking::Hybrid, Masking::Sightlines] {
         let mut app = app_with(masking);
         // The East Dock covers the end of the lane that passes behind it.
         place(&mut app, "lane/back-stairs", 21.0, -33.0);
@@ -523,7 +524,7 @@ fn a_jump_onto_a_hidden_floor_shows_it_at_once() {
 
 #[test]
 fn a_stage_change_that_moves_the_figure_shows_its_new_floor_at_once() {
-    for masking in [Masking::Legacy, Masking::Dissolve, Masking::Hybrid] {
+    for masking in [Masking::Legacy, Masking::Dissolve, Masking::Hybrid, Masking::Sightlines] {
         let mut app = app_with(masking);
         hold(&mut app, KeyCode::Digit8, 1);
         place(&mut app, "foundry/loading-bay", -31.0, -2.0);
@@ -538,7 +539,7 @@ fn a_stage_change_that_moves_the_figure_shows_its_new_floor_at_once() {
 
 #[test]
 fn a_rebuilt_projection_draws_the_active_floor_on_its_first_frame() {
-    for masking in [Masking::Legacy, Masking::Dissolve, Masking::Hybrid] {
+    for masking in [Masking::Legacy, Masking::Dissolve, Masking::Hybrid, Masking::Sightlines] {
         let mut app = app_with(masking);
         place(&mut app, "great-bridge", 3.0, -3.0);
         let sections: Vec<Entity> = {
@@ -557,9 +558,10 @@ fn a_rebuilt_projection_draws_the_active_floor_on_its_first_frame() {
 /// Every portal of the district, both ways, with the far side hidden beforehand.
 #[test]
 fn walking_through_any_portal_shows_the_next_floor_at_once() {
-    let modes = [Masking::Legacy, Masking::Dissolve, Masking::Hybrid];
+    let modes = [Masking::Legacy, Masking::Dissolve, Masking::Hybrid, Masking::Sightlines];
+    let scale = [Masking::Hybrid, Masking::Sightlines].map(|masking| (Layout::Scale, masking));
     let reference = modes.map(|masking| (Layout::Reference, masking));
-    for (layout, masking) in reference.into_iter().chain([(Layout::Scale, Masking::Hybrid)]) {
+    for (layout, masking) in reference.into_iter().chain(scale) {
         let mut app = app_in(layout, masking);
         let crossings: Vec<_> = {
             let map = &app.world().resource::<LogicalWorld>().0.map;
@@ -956,6 +958,8 @@ fn masking_never_changes_the_walk() {
     assert_eq!(walk(Masking::Legacy), reference);
     assert_eq!(walk(Masking::Dissolve), reference);
     assert_eq!(walk(Masking::Hybrid), reference);
+    assert_eq!(walk(Masking::Cuts), reference);
+    assert_eq!(walk(Masking::Sightlines), reference);
 }
 
 #[test]
@@ -1116,24 +1120,26 @@ fn turning_back_reverses_a_transition_where_it_stands() {
 
 #[test]
 fn nothing_changes_while_standing_still() {
-    assert_rest(
-        app_with(Masking::Hybrid),
-        &[
-            ("upper-nave", -21.0, -21.0),
-            ("gallery", 27.0, 0.0),
-            ("house/courtyard", 35.5, -5.5),
-            ("lane/undercroft", 12.0, -20.0),
-            ("lane/pump-room", 7.5, -10.0),
-            ("street/terrace", 22.0, 0.5),
-        ],
-    );
+    let places = [
+        ("upper-nave", -21.0, -21.0),
+        ("gallery", 27.0, 0.0),
+        ("house/courtyard", 35.5, -5.5),
+        ("lane/undercroft", 12.0, -20.0),
+        ("lane/pump-room", 7.5, -10.0),
+        ("street/terrace", 22.0, 0.5),
+    ];
+    for masking in [Masking::Hybrid, Masking::Sightlines] {
+        assert_rest(app_with(masking), &places);
+    }
 }
 
 #[test]
 fn nothing_changes_while_standing_still_at_human_scale() {
     let scene = Scene::of(Layout::Scale);
     let places: Vec<_> = scene.places().map(|(_, floor, at, _)| (floor, at.x, at.y)).collect();
-    assert_rest(app_in(Layout::Scale, Masking::Hybrid), &places);
+    for masking in [Masking::Hybrid, Masking::Sightlines] {
+        assert_rest(app_in(Layout::Scale, masking), &places);
+    }
 }
 
 fn assert_rest(mut app: App, places: &[(&str, f32, f32)]) {
@@ -1142,7 +1148,9 @@ fn assert_rest(mut app: App, places: &[(&str, f32, f32)]) {
         (0..60).for_each(|_| app.update());
         let state = |app: &mut App| {
             let rows: Vec<Row> = app.world().resource::<Reveal>().shown().collect();
-            (slotted(app), rows)
+            let opened = app.world().resource::<Apertures>().opened();
+            let opened: Vec<_> = opened.map(|o| (o.slot, o.weights)).collect();
+            (slotted(app), rows, opened)
         };
         let before = state(&mut app);
         (0..120).for_each(|_| app.update());
@@ -1167,6 +1175,44 @@ fn assert_room_in_the_table(mut app: App) {
         most = most.max(rows(&app));
     }
     assert!((20..reveal::SLOTS / 2).contains(&most), "room to spare: {most}");
+}
+
+/// The same for the openings along the lines of sight, in every state of the districts.
+#[test]
+fn every_opening_finds_a_row() {
+    for layout in Layout::ALL {
+        let mut app = app_in(layout, Masking::Sightlines);
+        let stages: &[Stage] =
+            if layout == Layout::Reference { &Stage::ALL } else { &Stage::ALL[..1] };
+        let mut most = (0, 0);
+        for &stage in stages {
+            if layout == Layout::Reference {
+                app.world_mut().resource_mut::<LogicalWorld>().0.set_stage(stage);
+                app.update();
+            }
+            for (surface, at) in centers(&app) {
+                place(&mut app, &surface, at.x, at.y);
+                let state = app.world().resource::<Apertures>();
+                assert_eq!(state.overflow, 0, "{surface}");
+                most = (most.0.max(state.opened().count()), most.1.max(state.prisms().count()));
+                assert_eq!(flaw_of_active_floor(&mut app), None, "{surface}");
+            }
+        }
+        assert!((3..SLOTS / 4).contains(&most.0), "room to spare: {most:?}");
+        assert!((3..PLACES * 3 / 4).contains(&most.1), "room to spare: {most:?}");
+    }
+}
+
+/// Dropping every entity and building it again opens the same masses.
+#[test]
+fn a_rebuilt_projection_keeps_its_openings() {
+    let mut app = app_in(Layout::Scale, Masking::Sightlines);
+    place(&mut app, "residence/hall", 4.5, -10.0);
+    let before = slotted(&mut app);
+    assert!(!before.is_empty());
+    app.world_mut().resource_mut::<LogicalWorld>().set_changed();
+    app.update();
+    assert_eq!(slotted(&mut app), before);
 }
 
 /// What the shader makes of the solids around the figure.
@@ -1313,7 +1359,7 @@ fn facing_a_closed_gate_opens_nothing_behind_it() {
 #[test]
 fn opening_a_layout_reports_no_defect() {
     for layout in [Layout::Reference, Layout::Scale] {
-        for masking in [Masking::Dissolve, Masking::Hybrid] {
+        for masking in [Masking::Dissolve, Masking::Hybrid, Masking::Sightlines] {
             let app = app_in(layout, masking);
             let sight = app.world().resource::<Sight>();
             assert!(sight.defects.is_empty(), "{layout:?}, {masking:?}: {:?}", sight.defects);
@@ -1385,12 +1431,14 @@ fn systems_that_share_data_have_an_order() {
 /// have nothing in common with the first one.
 #[test]
 fn a_report_brings_back_the_walk_the_view_and_the_masses() {
-    for (layout, surface, at, direction) in [
-        (Layout::Reference, "lower-plaza", [20.0, 20.0], Vec2::NEG_X),
-        (Layout::Reference, "street/terrace", [22.0, 0.5], Vec2::NEG_Y),
-        (Layout::Scale, "low/street", [10.0, 3.0], Vec2::new(0.8, -0.6)),
+    use Masking::{Hybrid, Sightlines};
+    for (layout, masking, surface, at, direction) in [
+        (Layout::Reference, Hybrid, "lower-plaza", [20.0, 20.0], Vec2::NEG_X),
+        (Layout::Reference, Sightlines, "street/terrace", [22.0, 0.5], Vec2::NEG_Y),
+        (Layout::Scale, Hybrid, "low/street", [10.0, 3.0], Vec2::new(0.8, -0.6)),
+        (Layout::Scale, Sightlines, "residence/first/1", [2.2, -17.6], Vec2::NEG_Y),
     ] {
-        let mut app = app_in(layout, Masking::Hybrid);
+        let mut app = app_in(layout, masking);
         app.insert_resource(Autopilot).add_plugins(trail::plugin);
         place(&mut app, surface, at[0], at[1]);
         let pace = |app: &mut App, update: u32| {

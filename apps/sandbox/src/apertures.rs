@@ -151,7 +151,7 @@ impl Apertures {
             let owner = example.map_or("?", |p| p.name.split('/').next().unwrap_or("?"));
             let name = match unit {
                 Unit::Owner(_) => owner.to_string(),
-                Unit::Posts(_) => format!("{owner} (posts and beams)"),
+                Unit::Post(_) => example.map_or("?".into(), |p| p.name.clone()),
                 Unit::Floor(id) => place(&PlaceId::Floor(*id)),
             };
             let hides = finding

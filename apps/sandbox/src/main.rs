@@ -30,6 +30,8 @@ mod overlays;
 mod places;
 mod preview;
 mod projection;
+#[cfg(test)]
+mod quarters;
 mod record;
 mod region;
 mod replay;
