@@ -129,7 +129,7 @@ The tools cost nothing measurable in play. The game keeps the last 12 seconds of
 - **Order.** No two systems share data without a declared order, apart from timing counters and the store of meshes.
 - **Reports.** A report written, read and replayed brings back the walk, the view and the masses.
 
-Each of the first two tests fails without its fix. They all run without a GPU, so they check decisions and geometry. The images need a graphics card and are not part of the continuous integration.
+Each of the first two tests fails without its fix. They all run without a GPU, so they check decisions and geometry. Comparing images needs a graphics card, and `--still` or `--sweep` run by hand.
 
 ## What remains uncertain
 
