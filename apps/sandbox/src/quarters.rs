@@ -442,3 +442,27 @@ fn a_bridge_opens_over_the_lane_and_keeps_its_ends() {
     let unit = seen.decision.homes.get(&bridge.id);
     assert!(unit.is_none_or(|u| *u == Unit::Floor(deck.id)) && !opens(&seen, bridge));
 }
+
+/// Two flights with a wall between them. Behind it, the figure needs it open. In front of it,
+/// the wall is the back of the stair: opened, it would show what the figure has already left.
+#[test]
+fn a_wall_between_two_flights_opens_from_one_side_only() {
+    let (mut quarter, route) = stairs();
+    let mut parts: Vec<Part> = quarter.structure.parts().cloned().collect();
+    parts.push(solid("divider/wall", Role::Wall, [1.0, -0.5, 0.0], [1.2, 10.0, 4.0]));
+    quarter.structure = Structure::new(parts).unwrap();
+    quarter.masses = Masses::of(&quarter.structure, &[]);
+    let mut previous = None;
+    let flights = route.iter().filter(|(name, _)| name.starts_with("flight"));
+    for (i, (flight, [a, b])) in flights.enumerate() {
+        for share in [0.1, 0.3, 0.5, 0.7, 0.9] {
+            let footing = quarter.footing(flight, a.lerp(*b, share).to_array());
+            let seen = quarter.look(footing, previous.as_ref());
+            quarter.assert_figure(&seen, footing.position);
+            let wall = quarter.part("divider/wall");
+            let is_behind = i % 2 == 0;
+            assert_eq!(opens(&seen, wall), is_behind, "{flight} at {share}");
+            previous = Some(seen);
+        }
+    }
+}

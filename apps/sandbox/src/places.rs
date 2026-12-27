@@ -30,6 +30,8 @@ const TALL: f32 = 5.0;
 const OUTDOORS: f32 = 2.4;
 /// Distance kept from the faces of the walls, so that they are never part of the room.
 const INSET: f32 = 0.04;
+/// Distance from a portal to the side of a floor that it leads through.
+const DOORSTEP: f32 = 0.5;
 /// Distance added before a place that was shown is left out again.
 const LEAVE: f32 = 1.0;
 /// Half width of the room kept in sight around the body, and its height. The feet and the
@@ -64,6 +66,8 @@ pub struct Place {
     pub samples: Vec<Vec3>,
     /// Distance walked from the feet.
     pub away: f32,
+    /// Sides of the floor that no open way leads through. A wall along one of them closes it.
+    pub closed: Vec<[Vec2; 2]>,
 }
 
 /// How far to look, in meters.
@@ -99,6 +103,7 @@ pub fn around(
         if away > reach.walk && !was_shown(id) {
             continue;
         }
+        let border = whole.map_or(&surface.boundary, |space| &space.outline);
         let (outline, floors, foot, height) = match (whole, space) {
             (Some(space), _) => {
                 (Some(space.outline.clone()), space.floors.clone(), reach.foot, space.height)
@@ -122,7 +127,8 @@ pub fn around(
         let samples = ground(&outline, |p| surface.at(p));
         let mut prism = Prism::new(outline, slope, level + GROUND, height - GROUND - INSET);
         prism.foot = foot - GROUND;
-        out.push(Place { id, prism, foot: GROUND, floors, samples, away });
+        let closed = closed_sides(map, border, &floors);
+        out.push(Place { id, prism, foot: GROUND, floors, samples, away, closed });
     }
     out
 }
@@ -137,7 +143,28 @@ pub fn body(feet: Vec3, slope: Vec2) -> Place {
         .map(|side| side * 0.45 + Vec3::Y * (slope.dot(side.xz()) * 0.45 + 0.1));
     let figure: [Vec3; FIGURE] = [0.2, 0.55, 0.9, 1.3, 1.7].map(|up| Vec3::Y * up);
     let samples = figure.into_iter().chain(ground).map(|offset| feet + offset).collect();
-    Place { id: PlaceId::Body, prism, foot: ANKLE, floors: Vec::new(), samples, away: 0.0 }
+    Place {
+        id: PlaceId::Body,
+        prism,
+        foot: ANKLE,
+        floors: Vec::new(),
+        samples,
+        away: 0.0,
+        closed: Vec::new(),
+    }
+}
+
+/// Sides of a floor, or of a room, without an open portal to somewhere else.
+fn closed_sides(map: &WalkMap, border: &ConvexPolygon, floors: &[SurfaceId]) -> Vec<[Vec2; 2]> {
+    let exits = floors.iter().flat_map(|id| map.exits(*id).map(move |portal| (*id, portal)));
+    let ways: Vec<Vec2> = exits
+        .filter(|(id, portal)| !floors.contains(&portal.other(*id)))
+        .map(|(_, portal)| portal.middle().xz())
+        .collect();
+    let is_closed = |a: Vec2, b: Vec2| {
+        !ways.iter().any(|way| closest_on_segment(*way, a, b).0.distance(*way) < DOORSTEP)
+    };
+    border.edges().filter(|(a, b)| is_closed(*a, *b)).map(|(a, b)| [a, b]).collect()
 }
 
 /// Floors in the order of the distance walked to them, the one under the feet first.

@@ -288,7 +288,9 @@ impl Judge {
                 if !seen.contains(&true) {
                     continue;
                 }
-                if is < was {
+                if is < was && witness.stands_behind(solid, footing.position) {
+                    // The figure walks in front of a wall, then past its end.
+                } else if is < was {
                     self.closed.insert((b.0, i), (self.clock, then.plane(i)));
                 } else if self
                     .closed
@@ -441,4 +443,39 @@ fn tour(layout: Layout) {
 fn the_figure_stays_in_sight_on_the_whole_route() {
     tour(Layout::Reference);
     tour(Layout::Scale);
+}
+
+/// Stairs of both buildings turn around a wall. On the flight before it, seen from the camera,
+/// the wall is whole again soon after the first steps and stays so. Behind it, it is open.
+#[test]
+fn the_wall_between_two_flights_shows_behind_the_figure() {
+    let stairs = [
+        ("residence/first/1/up", "residence/first/1/on", "residence/first/spine/1"),
+        ("residence/second/4/up", "residence/second/4/on", "residence/second/spine/4"),
+        ("works/stairs/0/up", "works/stairs/0/on", "works/stairs/spine/0"),
+    ];
+    let mut app = app_in(Layout::Scale, Masking::Sightlines);
+    app.insert_resource(Autopilot);
+    for (behind, before, wall) in stairs {
+        for (flight, direction, stays) in
+            [(behind, N, false), (before, S, true), (before, N, true), (behind, S, false)]
+        {
+            let map = &app.world().resource::<LogicalWorld>().0.map;
+            let center = map.surface_named(flight).unwrap().center();
+            let start = [center.x, center.z - direction.y];
+            face(&mut app, flight, start, direction);
+            for frame in 0..24 {
+                *app.world_mut().resource_mut::<Intent>() = Intent { direction, slow: false };
+                app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(16)));
+                app.update();
+                let part = PartId::from_name(wall);
+                let opens = Witness::of(&mut app).openings();
+                let open = opens
+                    .iter()
+                    .filter(|(id, ..)| *id == part)
+                    .any(|(_, _, opens)| opens.iter().any(|share| *share > 0.0));
+                assert_eq!(!open, stays, "{wall} from {flight}, going {direction}, {frame}");
+            }
+        }
+    }
 }

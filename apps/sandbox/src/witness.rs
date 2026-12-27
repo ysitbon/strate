@@ -11,7 +11,7 @@ use bevy::mesh::MeshTag;
 use bevy::prelude::*;
 use bevy::render::storage::ShaderBuffer;
 use district_demo::Layout;
-use strate_core::geometry::OrientedBox;
+use strate_core::geometry::{Bounds, OrientedBox};
 use strate_core::id::{PartId, SurfaceId};
 use strate_core::surface::{Footing, WalkMap};
 
@@ -177,6 +177,17 @@ impl Witness {
         let solid = &self.solids[solid];
         let points = skin(&solid.shape).into_iter();
         points.map(|p| self.stands_before(solid, place, share, p)).collect()
+    }
+
+    /// Whether a solid stands right behind a person, seen from the camera.
+    pub fn stands_behind(&self, solid: usize, feet: Vec3) -> bool {
+        let away = (feet - self.eye).with_y(0.0).normalize();
+        let shape = &self.solids[solid].shape;
+        let Bounds { min, max } = shape.bounds();
+        // From the storey below to the head: a flight runs along the walls of two storeys.
+        let level = feet.y.clamp(min.y, max.y);
+        let steps = (1..=5).map(|i| (feet + away * (i as f32 * 0.5)).with_y(level));
+        (feet.y - level).abs() < 2.0 && steps.into_iter().any(|p| shape.distance(p) < 0.3)
     }
 
     /// Slope, elevation, and height of a place. A row of the table serves one place after another.
