@@ -41,6 +41,7 @@ A **place** is the room above one floor. Places are found by walking 5 m from th
 
 - **Stairs.** A flight, its landing and the next flight are three places that follow each other. Nothing depends on a storey, so no landing changes the whole picture.
 - **The wall between two flights** stays whole while the figure climbs in front of it, and opens while the figure climbs behind it. A flight takes 0.7 s, so the wall starts to close just before the figure passes in front of it. The project owner reported this case during the work.
+- **Ways out.** A mass also opens when it hides half of a doorway that leads out of a room in view. The project owner found this case while playing: in the residence hall, the parapet of the gallery hid the way to the stairs. The first rule only measured the ground, and the parapet hides none of it.
 - **Before it is needed.** An opening starts while the figure is still 1.1 m away, so nobody walks out of sight behind a post.
 - **Closed doors.** The walk stops there, so nothing opens behind them.
 - **Shape of the cut.** It follows the room exactly, with a thin dark edge. There is no grain and no soft rim.
@@ -49,6 +50,10 @@ A **place** is the room above one floor. Places are found by walking 5 m from th
 | Behind the wall | In front of it |
 |---|---|
 | ![Behind the wall](captures/p1-6-2/behind-the-wall.jpg) | ![In front of the wall](captures/p1-6-2/before-the-wall.jpg) |
+
+| The gallery hides the way to the stairs | Corrected |
+|---|---|
+| ![The parapet of the gallery hangs before the doorway](captures/p1-6-2/way-out-hidden.jpg) | ![The doorway to the stairs shows](captures/p1-6-2/way-out-shown.jpg) |
 
 ## Comparison
 
@@ -146,9 +151,10 @@ The implementation does not grade itself. The judge in `witness.rs` reads only w
 | Unnecessary removal, background | The same poses against the whole city, and against A's cuts |
 | Every frame of a walk | 18 walks at 30, 60 and 120 Hz and at uneven rates: floor in use whole, figure never out of sight for more than 0.1 s, no jump, no mass that closes and opens again within 0.8 s, except a wall that the figure walks in front of, everything settled at the end |
 | Whole route | The route of the benchmark, across both layouts: no single frame with the figure covered |
+| Ways out of a room | Every doorway in a far wall, from 1,396 positions in the rooms of both layouts: 40 % of it in sight, unless a lone column stands before it |
 | Wall between two flights | Both stairs of the residence and those of the works, climbed and descended without a stop: whole for at least 85 % of the way in front of it, open for at least 85 % of the way behind it |
 | Restoration | After a walk out of the hall, what is still open, compared with a fresh start |
-| Shapes that the districts lack | Eleven small worlds: towers of 20 to 400 m, a building over a street, a sloping street, four stacked flights under a deck, two flights around a wall, a bridge, a closed gate, beams and lone columns, hesitation, order of parts, a city of 500 towers |
+| Shapes that the districts lack | Twelve small worlds: towers of 20 to 400 m, a gallery above a doorway, a building over a street, a sloping street, four stacked flights under a deck, two flights around a wall, a bridge, a closed gate, beams and lone columns, hesitation, order of parts, a city of 500 towers |
 | Shader and core agree | The rule in `strate-core` against the rule of the shader, on every pose |
 | First frame, rebuild, stage change, every doorway | The tests of P1.5, extended to the new view |
 | World untouched | The same walk in every view: same positions, same revision, same parts |
@@ -170,7 +176,7 @@ The wall between two flights during one climb, from the half landing to the next
 
 ### Steadiness on screen
 
-**At rest**, `--still` finds no changing pixel: 39 reference views of both layouts, each drawn in 15 ways, 24 images each. The result of P1.6.1 holds, for the previous view and for the new one.
+**At rest**, `--still` finds no changing pixel: 39 reference views of both layouts, each drawn in 15 ways, 24 images each. The result of P1.6.1 holds, for the previous view and for the new one. The run came before the rule for ways out, which changes what opens and not how it is drawn.
 
 **In motion**, `--sweep` played the residence entrance twice. Both passes give the same images. Edges and shadow borders still shimmer while the camera creeps, as [described in P1.6.1](p1-6-1-results.md):
 
@@ -196,7 +202,7 @@ D keeps more of the city in the picture than A, so more edges can shimmer. The d
 | Meshes / materials | 150 / 17 | 150 / 17 |
 | Process memory after three walks | 0.52 GiB | 0.53 GiB |
 
-The *After* column was measured before the last two changes: judging each part once, which divided the cost of a decision by four, and the wall between two flights. **The final build has no frame times from a quiet machine**, because a game was using the graphics card. Under that same load, the time spent on decisions still compares. This build has the wall rule, but not yet the last correction to its timing:
+The *After* column was measured before the last two changes: judging each part once, which divided the cost of a decision by four, and the wall between two flights. **The final build has no frame times from a quiet machine**, because a game was using the graphics card. Under that same load, the time spent on decisions still compares. This build has the wall rule, but neither the last correction to its timing nor the rule for ways out:
 
 | Decisions, with the machine shared | Before, 95th / 99th percentile | After |
 |---|---|---|
@@ -219,7 +225,7 @@ cargo run --release -- --layout scale --size 1600x900 --bench-walk
 About five minutes, with `--layout scale`.
 
 1. Start in the lower street and walk to the residence door. The buildings in front should stay, with a clean opening around the street.
-2. Enter the hall, then climb. The wall between the flights should be open when you climb behind it, and solid when you climb in front of it. Stop on each landing. Look for three things: where you came from, where the next flight starts, and the building around you.
+2. Enter the hall and walk toward the stairs. Their doorway should show before you reach the corridor. Then climb. The wall between the flights should be open when you climb behind it, and solid when you climb in front of it. Stop on each landing. Look for three things: where you came from, where the next flight starts, and the building around you.
 3. Turn back in the middle of a flight, twice. Nothing should flicker.
 4. Leave by the upper door, go back in, press F6 to close it, and face it. Nothing should open behind the door.
 5. Walk through the covered passage. The block above it should stay.
@@ -234,7 +240,7 @@ Questions for the review: is the next landing clear without stopping? Does the d
 ## Limits
 
 - **Not accepted in play yet.** The judge measures what is in sight, not what is understood.
-- **Pillars can hide part of the street** for a few steps. See the residence entrance.
+- **Pillars can hide part of the street** for a few steps. See the residence entrance. A lone column can also stand before a doorway, such as the foot of the stairs in the works.
 - **A column can end in the open** where the beam above it opened with its bridge.
 - **The wall between two flights changes on every storey**, open behind it and whole in front of it. At a run up several storeys, this is the most visible movement left in the picture.
 - **Overlapping flights hide each other.** On a landing, about a quarter of the ground nearby stays hidden, mostly the flight just climbed.

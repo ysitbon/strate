@@ -84,6 +84,8 @@ const SHOTS: &[Shot] = &[
     shot("behind-the-wall", &[], walk("residence/first/1/up", 2.2, -20.0, NORTH)),
     shot("before-the-wall", &[], walk("residence/first/1/on", 4.7, -20.0, SOUTH)),
     shot("works-before-the-wall", &[], walk("works/stairs/0/on", -37.7, -2.5, SOUTH)),
+    // The gallery stands above the way to the stairs.
+    shot("hall-to-the-stairs", &[], walk("residence/hall", 4.6, -10.6, NORTH)),
     shot("section", &[KeyCode::F6, KeyCode::F7, KeyCode::F8], View::Orbit(SECTION)),
 ];
 
