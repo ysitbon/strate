@@ -10,12 +10,13 @@ use district_demo::BODY;
 use strate_core::surface::Footing;
 
 use crate::LogicalWorld;
+use crate::apertures::Apertures;
 use crate::camera::{Framing, Orbit, Tracking, ViewMode};
 use crate::explorer::{Autopilot, Explorer};
 use crate::scenes::{Scene, View};
 
 /// Seconds before each capture, so that shadows settle and hidden sections finish fading.
-const SETTLE: f32 = 0.4;
+const SETTLE: f32 = 0.7;
 /// Pipelines compile during the first view.
 const FIRST_SETTLE: f32 = 2.0;
 
@@ -30,6 +31,8 @@ struct Script {
     taken: bool,
     /// One line for each view: where the feet and the head of the figure land on screen.
     figures: String,
+    /// For each view, why the masses in the way open or stay.
+    reasons: String,
 }
 
 pub fn plugin(directory: PathBuf) -> impl Fn(&mut App) {
@@ -43,6 +46,7 @@ pub fn plugin(directory: PathBuf) -> impl Fn(&mut App) {
                 next: 0,
                 wait: 0.0,
                 taken: true,
+                reasons: String::new(),
                 figures: "view,framing,width,height,feet px,head px,share of height\n".into(),
             })
             .add_systems(PreUpdate, play.after(InputSystems));
@@ -59,7 +63,7 @@ fn play(
     mut mode: ResMut<ViewMode>,
     mut orbit: ResMut<Orbit>,
     mut tracking: ResMut<Tracking>,
-    framing: Res<Framing>,
+    (framing, apertures): (Res<Framing>, Res<Apertures>),
     camera: Single<(&Camera, &GlobalTransform), With<Camera3d>>,
     mut explorer: Single<&mut Explorer>,
     mut exit: MessageWriter<AppExit>,
@@ -84,15 +88,18 @@ fn play(
                 "{name},{framing},{},{},{:.1},{:.1},{share:.4}",
                 size.x, size.y, low.y, high.y
             );
+            let _ = write!(script.reasons, "\n# {name}\n{}", apertures.explain(&world));
         }
         commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
         script.wait = if script.next == shots.len() { FLUSH } else { 0.0 };
         return;
     }
     let Some(shot) = shots.get(script.next) else {
-        let path = script.directory.join("figures.csv");
-        if let Err(problem) = std::fs::write(&path, &script.figures) {
-            error!("{}: {problem}", path.display());
+        for (name, text) in [("figures.csv", &script.figures), ("reasons.csv", &script.reasons)] {
+            let path = script.directory.join(name);
+            if let Err(problem) = std::fs::write(&path, text) {
+                error!("{}: {problem}", path.display());
+            }
         }
         exit.write(AppExit::Success);
         return;

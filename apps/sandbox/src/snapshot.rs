@@ -14,6 +14,7 @@ use bevy::tasks::AsyncComputeTaskPool;
 use bevy::window::PrimaryWindow;
 
 use crate::LogicalWorld;
+use crate::apertures::Apertures;
 use crate::camera::{Orbit, Tracking, ViewMode};
 use crate::cutaway::Cutaway;
 use crate::diagnostics::Readout;
@@ -33,6 +34,7 @@ use crate::tuning::{Board, Settings};
 /// Where reports go, from the folder the game was started in.
 const FOLDER: &str = "captures/defects";
 const REPORT: &str = "report.txt";
+const REASONS: &str = "reasons.csv";
 /// Images compared with one another, about a second at 60 Hz.
 const IMAGES: usize = 60;
 /// Clusters named in the summary.
@@ -104,6 +106,7 @@ pub struct Scenery<'w, 's> {
     time: Res<'w, Time>,
     world: Res<'w, LogicalWorld>,
     reveal: Res<'w, Reveal>,
+    apertures: Res<'w, Apertures>,
     trail: Res<'w, Trail>,
     mode: Res<'w, ViewMode>,
     orbit: Res<'w, Orbit>,
@@ -119,6 +122,11 @@ pub struct Scenery<'w, 's> {
 }
 
 impl Scenery<'_, '_> {
+    /// Why each mass in the way opens or stays.
+    pub fn reasons(&self) -> String {
+        self.apertures.explain(&self.world)
+    }
+
     pub fn report(&self, machine: Vec<(String, String)>, size: UVec2) -> Report {
         let world = &self.world.0;
         let end = moment(&self.time, &self.intent, &self.explorer, &self.tracking);
@@ -139,7 +147,7 @@ impl Scenery<'_, '_> {
             },
             expected: Expected {
                 world: world_digest(world),
-                masses: masses_digest(self.reveal.verdicts()),
+                masses: masses_digest(self.reveal.verdicts(), self.apertures.decision()),
                 eye: self.camera.translation,
             },
             start: self.trail.start.unwrap_or(end),
@@ -164,7 +172,8 @@ fn start(
     let report = scenery.report(machine(&card, &window), window.physical_size());
     let directory = free_folder();
     let written = std::fs::create_dir_all(&directory)
-        .and_then(|()| std::fs::write(directory.join(REPORT), report.to_string()));
+        .and_then(|()| std::fs::write(directory.join(REPORT), report.to_string()))
+        .and_then(|()| std::fs::write(directory.join(REASONS), scenery.reasons()));
     if let Err(problem) = written {
         error!("{}: {problem}", directory.display());
         notice.0 = format!("defect not saved: {problem}");

@@ -17,6 +17,7 @@ use crate::camera::{Orbit, ViewMode};
 use crate::display::DisplayMode;
 use crate::dissolve::Paint;
 use crate::occlusion::Masking;
+use crate::sightlines::Decision;
 use crate::trail::Moment;
 use crate::tuning::Dials;
 use crate::verdict::Verdicts;
@@ -89,8 +90,13 @@ pub fn world_digest(district: &District) -> u64 {
     stable_hash(&text)
 }
 
-pub fn masses_digest(verdicts: &Verdicts) -> u64 {
-    stable_hash(&format!("{verdicts:?}"))
+/// Only one of the two techniques has anything to say at a time.
+pub fn masses_digest(verdicts: &Verdicts, decision: &Decision) -> u64 {
+    let openings: Vec<_> = decision.openings().collect();
+    if openings.is_empty() {
+        return stable_hash(&format!("{verdicts:?}"));
+    }
+    stable_hash(&format!("{openings:?}"))
 }
 
 /// Shortest text that reads back as exactly the same numbers.
@@ -112,11 +118,15 @@ fn moment_line(m: &Moment) -> String {
 }
 
 const STAGES: [&str; 4] = ["Origins", "Merger", "Demolition", "Rebuilding"];
-const MASKINGS: [(&str, Masking); 4] = [
+/// Dials added after the first reports were written.
+const NEW_DIALS: [&str; 1] = ["walk reach"];
+const MASKINGS: [(&str, Masking); 6] = [
     ("off", Masking::Off),
     ("legacy", Masking::Legacy),
     ("dissolve", Masking::Dissolve),
     ("hybrid", Masking::Hybrid),
+    ("cuts", Masking::Cuts),
+    ("sightlines", Masking::Sightlines),
 ];
 
 impl std::fmt::Display for Report {
@@ -281,7 +291,12 @@ impl Report {
         }
         let mut dials = Dials::default();
         for (label, _) in Dials::default().labelled() {
-            let value = field(&entries, &format!("dial {label}"), |v| whole(v, |w| w.number()))?;
+            let name = format!("dial {label}");
+            // Older reports cannot name a dial that did not exist, and did not depend on it.
+            if NEW_DIALS.contains(&label) && !entries.iter().any(|(_, key, _)| *key == name) {
+                continue;
+            }
+            let value = field(&entries, &name, |v| whole(v, |w| w.number()))?;
             dials.set(label, value);
         }
         let setting = Setting {
@@ -392,6 +407,15 @@ mod tests {
             assert_eq!(closed_passages(&world), closed_passages(&district));
             assert_eq!(closed_passages(&world).len(), 1);
         }
+    }
+
+    #[test]
+    fn a_report_written_before_a_dial_existed_still_reads() {
+        let (report, _) = report(Layout::Scale);
+        let text = report.to_string();
+        let older: Vec<&str> = text.lines().filter(|l| !l.starts_with("dial walk reach")).collect();
+        assert_eq!(older.len() + 1, text.lines().count());
+        assert_eq!(Report::read(&older.join("\n")).unwrap().0, report);
     }
 
     #[test]

@@ -1,5 +1,6 @@
 //! Playable graybox of the authored layouts.
 
+mod apertures;
 mod bench;
 mod camera;
 mod capture;
@@ -26,6 +27,7 @@ mod noise;
 mod occlusion;
 mod options;
 mod overlays;
+mod places;
 mod preview;
 mod projection;
 mod record;
@@ -37,9 +39,12 @@ mod route;
 mod scenes;
 mod schedule;
 mod series;
+mod sightlines;
 mod snapshot;
 mod spots;
 mod still;
+#[cfg(test)]
+mod strides;
 mod suspects;
 mod sweep;
 mod trace;
@@ -48,6 +53,8 @@ mod tuning;
 mod variants;
 mod veil;
 mod verdict;
+#[cfg(test)]
+mod witness;
 
 use std::time::Instant;
 
@@ -105,13 +112,20 @@ fn main() -> AppExit {
     .add_plugins((schedule::plugin, measure::plugin, lighting::plugin, display::plugin))
     .add_plugins((dissolve::render_plugin, dissolve::plugin, veil::plugin, reveal::plugin))
     .add_plugins((edits::plugin, explorer::plugin, camera::plugin, occlusion::plugin))
-    .add_plugins((projection::plugin, gates::plugin, cutaway::plugin, region::plugin))
+    .add_plugins((
+        projection::plugin,
+        gates::plugin,
+        cutaway::plugin,
+        region::plugin,
+        apertures::plugin,
+    ))
     .add_plugins((
         diagnostics::plugin,
         overlays::plugin,
         region::overlay_plugin,
         evidence::overlay_plugin,
         reveal::overlay_plugin,
+        apertures::overlay_plugin,
         tuning::plugin,
         trail::plugin,
         snapshot::plugin,

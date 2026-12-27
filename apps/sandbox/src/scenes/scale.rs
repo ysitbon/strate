@@ -54,6 +54,7 @@ const SHOTS: &[Shot] = &[
     shot("courtyard", &[], walk("court/floor", -3.5, -34.0, NORTH)),
     shot("works-door", &[], walk("works/floor", -25.6, 3.0, WEST)),
     shot("works-hall", &[], walk("works/floor", -30.0, 5.0, WEST)),
+    shot("works-stairs", &[], walk("works/stairs/0/half", -37.7, -8.6, NORTH)),
     shot("works-catwalk", &[], walk("works/catwalk", -30.0, 1.4, EAST)),
     shot("upper-street", &[], walk("high/forecourt", -17.0, -18.0, SOUTH)),
     shot("upper-street-north", &[], walk("high/north", -16.4, -34.0, EAST)),
@@ -76,7 +77,10 @@ const SHOTS: &[Shot] = &[
     shot("near-courtyard", &[], walk("court/floor", -3.5, -34.0, NORTH)),
     shot("near-upper-street", &[], walk("high/forecourt", -17.0, -18.0, SOUTH)),
     shot("near-belvedere", &[], walk("high/belvedere", 13.6, 9.2, AWAY)),
-    shot("section", &[KeyCode::KeyC, KeyCode::F7, KeyCode::F8], View::Orbit(SECTION)),
+    shot("upper-door-open", &[KeyCode::KeyC], walk("residence/second/5", -11.0, -17.6, WEST)),
+    shot("upper-door-closed", &[KeyCode::F6], walk("residence/second/5", -11.0, -17.6, WEST)),
+    shot("upper-door-closed-outside", &[], walk("high/forecourt", -17.0, -18.0, EAST)),
+    shot("section", &[KeyCode::F6, KeyCode::F7, KeyCode::F8], View::Orbit(SECTION)),
 ];
 
 const CLIPS: &[Clip] = &[

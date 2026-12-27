@@ -10,9 +10,11 @@ use bevy::render::render_resource::AsBindGroup;
 use bevy::render::storage::ShaderBuffer;
 use bevy::shader::ShaderRef;
 
+use crate::apertures::{Apertures, Opened};
 use crate::camera::ViewMode;
 use crate::noise::{SIDE, blue_noise};
 use crate::occlusion::OcclusionSettings;
+use crate::places::{PLACES, SIDES};
 use crate::region::{LOBES, Lobe, Region};
 use crate::reveal::{Reveal, SLOTS, Shown};
 use crate::schedule::Phase;
@@ -26,7 +28,7 @@ const SHADER: &str = "embedded://strate_sandbox/dissolve.wesl";
 #[bindless(index_table(range(50..52), binding(100)))]
 pub struct Dissolve {
     #[storage(50, read_only, binding_array(101))]
-    mask: Handle<ShaderBuffer>,
+    pub mask: Handle<ShaderBuffer>,
     #[storage(51, read_only, binding_array(102))]
     noise: Handle<ShaderBuffer>,
 }
@@ -138,6 +140,7 @@ impl FromWorld for Shared {
         let mask = buffers.add(ShaderBuffer::from(encode(
             &[],
             &[],
+            &Apertures::default(),
             &DissolveSettings::default(),
             Paint::Nothing,
         )));
@@ -161,14 +164,14 @@ pub fn render_plugin(app: &mut App) {
     app.add_plugins(MaterialPlugin::<SectionMaterial>::default());
 }
 
-fn change_view(keys: Res<ButtonInput<KeyCode>>, mut paint: ResMut<Paint>) {
+pub fn change_view(keys: Res<ButtonInput<KeyCode>>, mut paint: ResMut<Paint>) {
     if keys.just_pressed(KeyCode::KeyV) {
         *paint = paint.next();
     }
 }
 
 fn upload(
-    (region, reveal): (Res<Region>, Res<Reveal>),
+    (region, reveal, apertures): (Res<Region>, Res<Reveal>, Res<Apertures>),
     mode: Res<ViewMode>,
     masking: Res<OcclusionSettings>,
     settings: Res<DissolveSettings>,
@@ -181,16 +184,22 @@ fn upload(
     let masses: Vec<Shown> = reveal.shown().collect();
     if let Some(mut buffer) = buffers.get_mut(&shared.0.mask) {
         buffer.clear();
-        buffer.extend_from_slice(&encode(&lobes, &masses, &settings, *paint));
+        buffer.extend_from_slice(&encode(&lobes, &masses, &apertures, &settings, *paint));
     }
 }
 
-const ROWS: usize = 2 + 3 * LOBES + SLOTS;
+/// Reasons to open come after the reasons to remove, in the numbers of the shader.
+const FIRST_REASON: u8 = 4;
+pub const LOBE_ROWS: usize = 3 * LOBES;
+pub const PLACE_ROWS: usize = 2 + SIDES;
+pub const FIRST_SLOT: usize = 2 + LOBE_ROWS + PLACE_ROWS * PLACES;
+const ROWS: usize = FIRST_SLOT + 2 * SLOTS;
 
 /// Rows of `Mask` in the shader, four numbers each.
 fn encode(
     lobes: &[Lobe],
     masses: &[Shown],
+    apertures: &Apertures,
     settings: &DissolveSettings,
     paint: Paint,
 ) -> Vec<[f32; 4]> {
@@ -204,11 +213,38 @@ fn encode(
         rows.push([b.x, b.y, b.z, lobe.scale[1]]);
         rows.push([lobe.lift[0], lobe.lift[1], lobe.weight, f32::from(lobe.target as u8)]);
     }
-    rows.resize(ROWS, [0.0, 0.0, 0.0, f32::MAX]);
+    rows.resize(FIRST_SLOT, [0.0; 4]);
+    for (index, prism) in apertures.prisms() {
+        let first = 2 + LOBE_ROWS + PLACE_ROWS * index;
+        rows[first] = [prism.slope.x, prism.slope.y, prism.level, prism.height];
+        let sides = prism.sides().take(SIDES);
+        let count = prism.outline().points().len().min(SIDES) as f32;
+        rows[first + 1] = [count, prism.front.x, prism.front.y, prism.front.z];
+        for (i, (inward, offset)) in sides.enumerate() {
+            // The height of the foot travels with every side.
+            rows[first + 2 + i] = [inward.x, inward.y, offset, prism.foot];
+        }
+    }
+    for _ in 0..SLOTS {
+        rows.extend([[0.0, 0.0, 0.0, f32::MAX], [0.0; 4]]);
+    }
+    for Opened { slot, weights, reason } in apertures.opened() {
+        let packed = |i: usize| {
+            f32::from_bits(u32::from_le_bytes([
+                weights[4 * i],
+                weights[4 * i + 1],
+                weights[4 * i + 2],
+                weights[4 * i + 3],
+            ]))
+        };
+        let row = FIRST_SLOT + 2 * usize::from(slot);
+        rows[row][0] = 2.0 * reason.map_or(0.0, |r| f32::from(FIRST_REASON + r as u8));
+        rows[row + 1] = std::array::from_fn(packed);
+    }
     for mass in masses {
         // The reason travels in the integer part.
         let share = mass.removal + 2.0 * f32::from(mass.reason as u8);
-        rows[ROWS - SLOTS + usize::from(mass.slot)] =
+        rows[FIRST_SLOT + 2 * usize::from(mass.slot)] =
             [share, mass.plane.x, mass.plane.y, mass.plane.z];
     }
     rows
@@ -217,6 +253,8 @@ fn encode(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use strate_core::prism::TOUCH;
+
     use crate::region::CLEAR;
     use crate::veil::{BODY_ONLY, DEPTH_SHIFT, NOT_A_BOX, PROTECTED, SLOT_SHIFT};
 
@@ -235,7 +273,11 @@ mod tests {
             format!("const NOT_A_BOX: u32 = {NOT_A_BOX}u;"),
             format!("const CLEAR: vec2<f32> = vec2({}, {});", CLEAR[0], CLEAR[1]),
             format!("const VIEW_TARGETS: u32 = {}u;", Paint::Targets as u32),
-            format!("slots: array<vec4<f32>, {SLOTS}>"),
+            format!("slots: array<Slot, {SLOTS}>"),
+            format!("places: array<Place, {PLACES}>"),
+            format!("sides: array<vec4<f32>, {SIDES}>"),
+            format!("const PLACES: u32 = {PLACES}u;"),
+            format!("const TOUCH: f32 = {TOUCH};"),
             format!("const VIEW_REASONS: u32 = {}u;", Paint::Reasons as u32),
             format!("const VIEW_MASSES: u32 = {}u;", Paint::Masses as u32),
             format!("const VIEW_MASK: u32 = {}u;", Paint::Mask as u32),
@@ -244,7 +286,8 @@ mod tests {
         ] {
             assert!(shader.contains(&line), "{line}");
         }
-        let rows = encode(&[], &[], &DissolveSettings::default(), Paint::Nothing);
+        let rows =
+            encode(&[], &[], &Apertures::default(), &DissolveSettings::default(), Paint::Nothing);
         assert_eq!(rows.len(), ROWS);
         assert!(SLOTS as u32 <= 1 << (32 - SLOT_SHIFT));
     }

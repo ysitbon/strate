@@ -37,9 +37,12 @@ const FIRST_SETTLE: Duration = Duration::from_millis(1500);
 const IMAGES: usize = 24;
 
 const HYBRID: Variant = Variant::new("hybrid", Masking::Hybrid);
+const SIGHTLINES: Variant = Variant::new("sightlines", Masking::Sightlines);
 const OFF: Variant = Variant::new("off", Masking::Off);
 
-const VARIANTS: [Variant; 13] = [
+const VARIANTS: [Variant; 15] = [
+    SIGHTLINES,
+    Variant::new("sightlines-uneven", Masking::Sightlines).clock(Clock::Uneven),
     HYBRID,
     Variant::new("hybrid-uneven", Masking::Hybrid).clock(Clock::Uneven),
     Variant::new("hybrid-no-shadows", Masking::Hybrid).without_shadows(),
@@ -56,7 +59,7 @@ const VARIANTS: [Variant; 13] = [
 ];
 
 /// Enough to find a place that changes. The other variants then tell why.
-const SURVEY: [Variant; 3] = [HYBRID, VARIANTS[1], OFF];
+const SURVEY: [Variant; 3] = [SIGHTLINES, VARIANTS[1], OFF];
 /// A jump settles every opening at once. Only the figure still turns for a moment.
 const SURVEY_SETTLE: u32 = 75;
 
