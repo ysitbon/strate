@@ -19,6 +19,7 @@ use crate::ground::Ground;
 use crate::measure::Costs;
 use crate::projection::Section;
 use crate::schedule::Phase;
+use crate::veil;
 
 /// Seen by the sun but not by the camera, so hidden masses still cast their shadow.
 pub const SHADOW_ONLY: RenderLayers = RenderLayers::layer(1);
@@ -116,7 +117,7 @@ pub fn plugin(app: &mut App) {
     app.insert_resource(OcclusionSettings::starting_with(Masking::Hybrid))
         .init_resource::<Sight>()
         .add_systems(Startup, spawn_marker)
-        .add_systems(Update, toggle)
+        .add_systems(Update, toggle.in_set(Phase::Edit))
         .add_systems(
             Update,
             hide_occluders
@@ -124,10 +125,11 @@ pub fn plugin(app: &mut App) {
                     // One last pass after a switch restores what is still hidden.
                     !settings.masking().opens_locally() || settings.is_changed()
                 })
-                .before(record_defect)
+                // Both report what they see. The one that no longer applies goes first.
+                .after(veil::veil)
                 .in_set(Phase::Occlude),
         )
-        .add_systems(Update, (record_defect, place_marker).after(Phase::Occlude));
+        .add_systems(Update, (record_defect, place_marker).chain().after(Phase::Occlude));
 }
 
 fn toggle(keys: Res<ButtonInput<KeyCode>>, mut settings: ResMut<OcclusionSettings>) {

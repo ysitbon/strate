@@ -99,6 +99,18 @@ pub enum Paint {
 }
 
 impl Paint {
+    pub const ALL: [Self; 9] = [
+        Self::Nothing,
+        Self::Region,
+        Self::Mask,
+        Self::Protected,
+        Self::Candidates,
+        Self::Targets,
+        Self::Reasons,
+        Self::Masses,
+        Self::Spaces,
+    ];
+
     fn next(self) -> Self {
         match self {
             Self::Nothing => Self::Region,

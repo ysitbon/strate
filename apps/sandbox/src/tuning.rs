@@ -1,9 +1,11 @@
 //! Adjusts the view while playing, for quick comparisons by a person.
 
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 
 use crate::camera::{Framing, Lens};
 use crate::dissolve::DissolveSettings;
+use crate::occlusion::OcclusionSettings;
 use crate::region::RegionSettings;
 use crate::reveal::RevealSettings;
 use crate::verdict::VerdictSettings;
@@ -14,12 +16,68 @@ const REPEAT: f32 = 0.07;
 
 /// Everything on the panel, gathered so that one accessor can reach each value.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-struct Dials {
+pub struct Dials {
     shape: DissolveSettings,
     region: RegionSettings,
     reveal: RevealSettings,
     rules: VerdictSettings,
-    lens: Lens,
+    pub lens: Lens,
+}
+
+impl Dials {
+    /// Every value with its name.
+    pub fn labelled(&self) -> impl Iterator<Item = (&'static str, f32)> {
+        DIALS.iter().map(|dial| (dial.label, dial.read(self)))
+    }
+
+    /// Changes one value. An unknown name changes nothing.
+    pub fn set(&mut self, label: &str, value: f32) {
+        if let Some(dial) = DIALS.iter().find(|dial| dial.label == label) {
+            *(dial.value)(self) = value;
+        }
+    }
+}
+
+/// The settings behind the dials, for whoever has to save or restore them.
+#[derive(SystemParam)]
+pub struct Settings<'w> {
+    shape: Res<'w, DissolveSettings>,
+    region: Res<'w, RegionSettings>,
+    reveal: Res<'w, RevealSettings>,
+    rules: Res<'w, VerdictSettings>,
+    framing: Res<'w, Framing>,
+    masking: Res<'w, OcclusionSettings>,
+}
+
+impl Settings<'_> {
+    pub fn dials(&self) -> Dials {
+        Dials {
+            shape: *self.shape,
+            region: *self.region,
+            reveal: *self.reveal,
+            rules: *self.rules,
+            lens: self.framing.lens(),
+        }
+    }
+
+    /// Whether anything that shapes the view was changed since the last look.
+    pub fn changed(&self) -> bool {
+        self.shape.is_changed()
+            || self.region.is_changed()
+            || self.reveal.is_changed()
+            || self.rules.is_changed()
+            || self.framing.is_changed()
+            || self.masking.is_changed()
+    }
+}
+
+/// Puts saved values back.
+pub fn restore(commands: &mut Commands, dials: &Dials) {
+    commands.insert_resource(dials.shape);
+    commands.insert_resource(dials.region);
+    commands.insert_resource(dials.reveal);
+    commands.insert_resource(dials.rules);
+    commands.insert_resource(Framing::of(dials.lens));
 }
 
 struct Dial {
@@ -87,7 +145,7 @@ struct Panel {
 }
 
 #[derive(Component)]
-struct Board;
+pub struct Board;
 
 pub fn plugin(app: &mut App) {
     app.init_resource::<Panel>()

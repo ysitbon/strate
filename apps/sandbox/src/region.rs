@@ -257,6 +257,11 @@ impl Region {
         }
     }
 
+    /// Forgets the route, so that the next update settles at once as after a jump.
+    pub fn forget(&mut self) {
+        self.feet = None;
+    }
+
     /// Whether the figure was moved elsewhere this frame, camera included.
     pub fn is_cut(&self) -> bool {
         self.cut
@@ -470,7 +475,7 @@ pub fn overlay_plugin(app: &mut App) {
     app.add_systems(Update, draw.after(update));
 }
 
-fn update(
+pub fn update(
     time: Res<Time>,
     world: Res<LogicalWorld>,
     intent: Res<Intent>,

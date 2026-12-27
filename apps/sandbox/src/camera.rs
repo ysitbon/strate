@@ -7,6 +7,7 @@ use bevy::core_pipeline::tonemapping::Tonemapping;
 use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll, MouseScrollUnit};
 use bevy::pbr::{DistanceFog, FogFalloff, ScreenSpaceAmbientOcclusion};
 use bevy::prelude::*;
+use bevy::render::view::NoIndirectDrawing;
 
 use crate::LogicalWorld;
 use crate::explorer::{Autopilot, Explorer};
@@ -20,6 +21,8 @@ const FIELD_OF_VIEW: f32 = Lens::P1.field_of_view;
 const AIM_HEIGHT: f32 = 0.9;
 /// Time constant of the tracking filter, in seconds.
 const TRACKING: f32 = 0.12;
+/// The camera has arrived once it is this close, in meters. Less than a hundredth of a pixel.
+const ARRIVED: f32 = 1e-4;
 
 /// How the player camera frames the figure. Angles are in degrees.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -66,6 +69,12 @@ impl Framing {
         }
     }
 
+    /// The preset with this lens, or a custom framing.
+    pub fn of(lens: Lens) -> Self {
+        let presets = [Self::P1, Self::Raised, Self::Distant, Self::Remote];
+        presets.into_iter().find(|f| f.lens() == lens).unwrap_or(Self::Custom(lens))
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             Self::P1 => "P1",
@@ -104,6 +113,15 @@ impl Tracking {
     pub fn snap(&mut self) {
         self.0 = None;
     }
+
+    pub fn point(&self) -> Option<Vec3> {
+        self.0
+    }
+
+    /// Goes on from a point framed earlier.
+    pub fn resume(&mut self, point: Vec3) {
+        self.0 = Some(point);
+    }
 }
 
 /// Inspection orbit. Angles are in degrees.
@@ -120,6 +138,10 @@ impl FromWorld for Orbit {
         Scene::of(world.resource::<LogicalWorld>().0.layout()).overview
     }
 }
+
+/// Present when the GPU may choose the order in which parts are drawn. For comparison only.
+#[derive(Resource)]
+pub struct AnyOrder;
 
 pub fn plugin(app: &mut App) {
     app.init_resource::<ViewMode>()
@@ -163,8 +185,8 @@ pub fn ambient_occlusion() -> ScreenSpaceAmbientOcclusion {
     ScreenSpaceAmbientOcclusion { radius: 1.6, ..default() }
 }
 
-fn spawn(mut commands: Commands) {
-    commands.spawn((
+fn spawn(mut commands: Commands, any_order: Option<Res<AnyOrder>>) {
+    let mut camera = commands.spawn((
         Camera3d::default(),
         Projection::Perspective(PerspectiveProjection {
             fov: FIELD_OF_VIEW.to_radians(),
@@ -182,6 +204,12 @@ fn spawn(mut commands: Commands) {
             ..default()
         },
     ));
+    // Where two surfaces cross, some pixels are exactly as far on both, and the last one drawn
+    // shows. Culling on the GPU lists what it keeps in whatever order its threads finish, so
+    // those pixels would blink at rest. The CPU already culls, in a stable order.
+    if any_order.is_none() {
+        camera.insert(NoIndirectDrawing);
+    }
 }
 
 fn choose_mode(
@@ -254,6 +282,16 @@ fn orbit(
     orbit.set_if_neq(next);
 }
 
+/// Moves part of the way toward a point, and stops there.
+///
+/// Interpolation alone never ends: rounding depends on the share, thus on the duration of each
+/// frame. The camera would keep trembling by a few millionths of a meter, enough for an edge
+/// that falls between two pixels to blink.
+fn approach(from: Vec3, to: Vec3, share: f32) -> Vec3 {
+    let next = from.lerp(to, share);
+    if next.distance_squared(to) < ARRIVED * ARRIVED { to } else { next }
+}
+
 fn frame(
     mode: Res<ViewMode>,
     orbit: Res<Orbit>,
@@ -269,7 +307,7 @@ fn frame(
     let blend = 1.0 - (-time.delta_secs() / TRACKING).exp();
     // A jump between landmarks is a cut, not a pan across the district.
     let tracked = match tracking.0 {
-        Some(previous) if previous.distance(feet) < 12.0 => previous.lerp(feet, blend),
+        Some(previous) if previous.distance(feet) < 12.0 => approach(previous, feet, blend),
         _ => feet,
     };
     tracking.0 = Some(tracked);
