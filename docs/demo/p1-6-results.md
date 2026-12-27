@@ -2,7 +2,7 @@
 
 One section of a denser district, built at human scale in plain gray. The player starts in a lower street, enters a building, climbs through it, and leaves by another facade onto a street 17 m higher.
 
-**Status: played by hand, final acceptance pending.** The project owner played the section and found it useful for scale, with clear limits on verticality, variety, and visibility. The [playtest](#manual-playtest) records what they said. A technical review then found five gaps in the checks. The [correction review](#correction-review) describes them, and final acceptance waits for it. Every image, clip, and figure below comes from a script or a test.
+**Merged in [PR #7](https://github.com/ysitbon/strate/pull/7).** The project owner walked the section. The [correction review](#correction-review) records the five findings and subsequent fixes. This layout is the human-scale reference. The [playtest](#manual-playtest) explains why the camera and the shape of the district still need work. Images, clips and figures below come from scripts and tests.
 
 ```sh
 cargo run --release -- --layout scale   # the new section
@@ -191,7 +191,7 @@ The seven poses give the same figures, at 16:9 and at 16:10. Each strip shows 30
 | S2 | Entrances are reachable and wide enough. Windows light the room they belong to. | Pass |
 | S3 | Risers, treads, landings, slab openings, and headroom of every flight | Pass, 15 flights |
 | S6 | A rebuild gives the same IDs, floors, and thresholds, joined in the same way, and each door still closes the same ones | Pass |
-| S4, S5 | Transformations | Not started, they belong to P1.7 |
+| S4, S5 | Transformations | Planned before the first P1.7B edit |
 
 The checks cut shapes instead of sampling points. An intrusion counts once it reaches 2 cm into a volume, the tolerance of a joint, however thin it is.
 
@@ -201,7 +201,7 @@ All 73 walkways can be reached. Every link is walked both ways, and every floor 
 
 The view of [P1.5](p1-5-results.md) is reused. Inside an eight-storey building, judging each mass alone left parts of other storeys in view. A building may now declare its envelope and then opens at the storey in use. [ADR-0003](../adr/ADR-0003-player-visibility.md#declared-buildings) records the rules. None of them knows a building, a district, or a landmark, and P1 declares no envelope.
 
-- **Checked everywhere.** On a grid over every walkway: no shown floor gives way, nothing floats, no building is left in front of the figure.
+- **Scripted checks.** On the sampled grid over every walkway, the checks reported no loss of footing, floating parts or buildings remaining in front of the figure. The [manual playtest](#manual-playtest) found visibility problems outside what these checks establish.
 - **In motion.** Five walks are judged frame by frame at 30, 60, and 120 Hz.
 - **At rest.** In 22 places at 1600 × 900, 9 pixels change in total, at most 2 in one place.
 - **P1.** Its 48 captures match those of `main`, apart from isolated pixels that also change between two runs of one build, and the diagnostic views that color parts arbitrarily. In *leaving the sump*, about 700 pixels of grain differ in the soft edge of one opening, which keeps its shape.
@@ -354,11 +354,13 @@ Keys 1 to 6 jump to the lower street, the residence door, the works hall, the co
 
 ## Manual playtest
 
-The project owner played the section after the first version. What follows is their assessment. Nothing in it is implemented here. It is input for P1.6.1 and for a later revision of the roadmap.
+These observations concern the first playable version. The [delivery order](plan-v5.md#delivery-order) tracks the follow-up work.
+
+**Rendering stability** — The owner also reports patches that flicker near overlapping geometry, dating back to P1.5. The earlier [fix for flush faces](p1-5-results.md#flicker-at-rest) and the 22 scripted views above do not establish the cause of this report. The exact pose and a controlled comparison are still missing.
 
 The human scale is a useful improvement. The section does not yet feel like part of a megacity.
 
-**Visibility and camera, for P1.6.1**
+**Visibility and camera, for P1.6.2**
 
 - The local halo adds little in several situations.
 - The view sometimes removes too much, and at other times leaves foreground elements that should go.
@@ -396,9 +398,6 @@ A district should show centuries of construction by its inhabitants. The referen
 - **Contacts, not loads.** Supports are checked for contact. Strength is not modeled.
 - **One computer** was measured.
 
-## Next, for P1.7
+## Follow-up
 
-1. Revise the visibility in a dedicated P1.6.1, from the [playtest](#manual-playtest).
-2. Implement S4 and S5 before any transformation of these buildings.
-3. Start with the viaduct: its bays, the gatehouse, and the high door of the works already tell its history.
-4. Open one reserved interior in a neighbor, to test that a reserve can become a room without moving its shell.
+[Plan V5](plan-v5.md#delivery-order) separates flicker, visibility and thin-solid collisions. The courtyard arch, upper street and quay remain available for the first street loop. The viaduct and a neighbor's reserved room are the starting points for the construction study.

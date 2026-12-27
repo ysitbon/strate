@@ -1,6 +1,6 @@
 # ADR-0002 — Building envelopes and usable space
 
-**Status** — Proposed after the P1 walkthrough. S1, S2, S3 and S6 are implemented in [`strate-core::contract`](../../crates/strate-core/src/contract/mod.rs) and checked on the [P1.6 section](../demo/p1-6-results.md). S4 and S5 belong to P1.7. Applies to buildings intended for entry. Extends A02, A03, A06, A09 and A10 of [ADR-0001](ADR-0001-STRATE.md). The [district plan](../demo/plan-v5.md) supplies example dimensions and milestones.
+**Status** — Proposed after the P1 walkthrough. S1, S2, S3 and S6 are implemented in [`strate-core::contract`](../../crates/strate-core/src/contract/mod.rs) and checked on the [P1.6 section](../demo/p1-6-results.md). S4 and S5 precede the first transformation in P1.7B. P1.6.3 addresses a known [S2 limitation](#thin-solids-at-a-doorway). Applies to buildings intended for entry. Extends A02, A03, A06, A09 and A10 of [ADR-0001](ADR-0001-STRATE.md). The [district plan](../demo/plan-v5.md) supplies example dimensions and milestones.
 
 ## Decision
 
@@ -59,6 +59,23 @@ Count each region once per level using a documented boundary convention. Subtrac
 - **S6 applies to a world that nobody meant to change.** It compares what each threshold joins and which passage closes it, not only its shape. Additions pass. An edit that means to change a connection expects exactly that report.
 
 Use the controller on real passages as well as graph checks. A reserved future room only promises fit. Report it separately from rooms already reachable on foot.
+
+### Thin solids at a doorway
+
+**Follow-up for P1.6.3.** A shape can be too small for a polygon operation and still block a body. Keep four decisions separate.
+
+| Question | Who decides | Example |
+|---|---|---|
+| Does the solid intersect the height interval? | Geometry | A thin plate still exists across a tier boundary. |
+| How accurate is the result? | Numerical method | S6 bounds the planar search error to 0.1 mm subject to floating-point rounding. |
+| Do two built surfaces count as touching? | Construction contract | S1 accepts a 15 mm seam and reports a 25 mm gap under the 20 mm joint tolerance. |
+| Can this body pass here? | Clearance and movement rules | A blocking post divides a doorway. An explicit passable detail can be ignored by both. |
+
+The merged [opening check](../../crates/strate-core/src/contract/opening.rs) and [walking controller](../../crates/strate-core/src/walk.rs) both use [`footprint_between`](../../crates/strate-core/src/geometry.rs). Its upright path constructs a polygon that rejects areas below 1 cm². The [width error](../demo/p1-6-results.md#correction-review) was reproduced. The shared code suggests a collision risk that needs a controller test. S6 already checks thin outlines separately.
+
+**Worked example.** Put a solid 5 × 5 mm post at the center of a 1.20 m opening from floor to lintel. Its plan area is 25 mm². The clear width on either side is (1.20 − 0.005) / 2 = 0.5975 m. A body of radius 0.35 m needs at least 0.70 m. Even if both systems silently drop the post and agree, both are wrong.
+
+Test the width against this calculation and drive the controller directly at the post and toward both gaps from either side. Move the post to the jamb and verify that the wider side is usable. Repeat below, at and above the area cutoff and with a rotated fixture. Keep the 2 cm construction tolerance local to decisions about joints. Check vertical overlap before projecting a shape. A missing polygon alone cannot establish that the space is free.
 
 ## Transformations and cost
 

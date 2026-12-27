@@ -1,6 +1,6 @@
 # ADR-0003 — Player visibility in layered spaces
 
-**Status** — Accepted. V1–V6 were implemented in P1.5. The project owner reviewed them by hand and accepted them for this iteration, so the hybrid view is the reference. Its known limits remain. P1.6 added [declared buildings](#declared-buildings), which await review with that slice. See [Outcome](#outcome), the [P1.5 results](../demo/p1-5-results.md), and the [P1.6 results](../demo/p1-6-results.md). Extends A02, A04, A05 and A10 of [ADR-0001](ADR-0001-STRATE.md). Applies to the player camera in the sandbox. Inspection and explicit diagnostic cutaways have their own controls.
+**Status** — Accepted. V1–V6 were implemented in P1.5. The project owner reviewed them by hand and accepted them for this iteration, so the hybrid view is the reference. Its known limits remain. P1.6 added [declared buildings](#declared-buildings), now part of the merged scale layout. The [follow-up studies](../demo/plan-v5.md#delivery-order) separate rendering stability from route visibility. See [Outcome](#outcome), the [P1.5 results](../demo/p1-5-results.md), and the [P1.6 results](../demo/p1-6-results.md). Extends A02, A04, A05 and A10 of [ADR-0001](ADR-0001-STRATE.md). Applies to the player camera in the sandbox. Inspection and explicit diagnostic cutaways have their own controls.
 
 ## Problem observed in P1
 
@@ -173,6 +173,30 @@ Masses of a declared building that leave together share one row of the table. If
 9. **Cost.** Repeat the [reference measurements](../demo/p1-results.md) with the same build settings, hardware, route and resolution. Report candidates, CPU and GPU timings, frame p95/p99, materials and draw calls where available. Separate shader warm-up and stage edits from steady walking.
 
 Headless tests cover state and ordering. The existing geometric visibility test can miss an opaque pixel in a newly fading section. Review actual frames before accepting V2–V4. If the shader path is unavailable, ship the independent V1 fix and record the remaining visual work explicitly.
+
+### Isolating flicker
+
+P1.6.1 starts with an unresolved player report. The [P1.5 investigation](../demo/p1-5-results.md#flicker-at-rest) showed that coplanar faces competed as draw order varied. That evidence applies to the patches measured then. Test depth conflicts, shadows, ambient occlusion and changing mask decisions independently on the new case.
+
+1. Save a pose at the reported spot. Record camera transform, footing, visible layers, active cuts, GPU, backend, resolution and render settings. Retain the walk into that pose. Freeze the view after it settles and check that transforms really stop changing.
+2. Run [`--still`](../../apps/sandbox/src/still.rs) on the reference layouts and replay the extra pose. Keep its 24-frame window and threshold of more than four levels in any color channel between successive frames. Report the largest cluster of changing pixels, its position and change amplitude alongside the total. Extend the observation for intermittent flicker.
+3. Compare hybrid with masking off. The current probe disables masking for its lighting variants. Compare `no-shadows` and `no-ssao` against `off`, and `no-prepass` against `no-ssao`. To isolate shadows with the hybrid view active, hold the mask fixed and change only shadows. Treat unlit output as a broader diagnostic.
+4. Trace a changing pixel back to candidate sections. Check the drawn faces after cuts and [joint adjustments](../../apps/sandbox/src/joints.rs), including pairs of floors and apparently identical parts excluded by the current pair test. Confirm which fragments actually reach the pixel. A ray through bounds alone cannot identify the winning fragment.
+
+Keep a failing replay for each confirmed cause. Compare identical traces before and after the change, at rest and in motion. Preserve supports, collisions, logical geometry and walkable elevations. Track draw calls and frame times. Do not prescribe a larger global offset or fixed draw order without evidence.
+
+### Reading a stair in motion
+
+P1.6.2 asks two independent questions on each transition. What still hides a needed surface? What disappeared even though it helped explain the space? Mark reference regions by hand on matched frames so the visibility algorithm does not grade itself.
+
+| Moment | Must remain readable | Failure to look for |
+|---|---|---|
+| Approach | Feet, first treads, direction of travel | A foreground slab remains across the flight. |
+| Turn at a half-landing | Current footing, last landing and next flight | The view opens another storey or erases the stair enclosure. |
+| Stop and reverse | Return path and stable surroundings | A rear wall dissolves on approach or cuts alternate after stopping. |
+| Exit beside a closed door | Threshold, closure, alternate path and distant landmark | The closed route looks usable or a whole neighboring block vanishes. |
+
+A large foreground mass may need to leave the view completely. Compare the smallest cut that exposes the relevant space with removing that mass. Preserve unaffected neighbors and the visible depth of the street. Measure the extra usable view gained from local dissolve with all other decisions held fixed. Keep it only where it improves the walk. Record a side-by-side clip and the reasons for each changed mass.
 
 ## Outcome
 
