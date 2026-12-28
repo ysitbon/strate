@@ -50,6 +50,10 @@ pub struct Settings<'w> {
 }
 
 impl Settings<'_> {
+    pub fn rules(&self) -> VerdictSettings {
+        *self.rules
+    }
+
     pub fn dials(&self) -> Dials {
         Dials {
             shape: *self.shape,

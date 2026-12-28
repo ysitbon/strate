@@ -135,7 +135,6 @@ impl Reveal {
     }
 
     /// Storeys in use of the buildings around the feet.
-    #[cfg(test)]
     pub fn storeys(&self) -> &Storeys {
         &self.storeys
     }

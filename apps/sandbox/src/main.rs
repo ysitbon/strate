@@ -30,6 +30,7 @@ mod options;
 mod overlays;
 mod preview;
 mod projection;
+mod reasons;
 mod record;
 mod region;
 mod replay;

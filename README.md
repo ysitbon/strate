@@ -82,6 +82,7 @@ cargo run --release -- --bench-walk           # the same, standing and walking o
 | `heat.png` | Pixels that changed over the next 60 images, on a dimmed view |
 | `changed.png` | The image that differs the most from the first one |
 | `summary.md` | How much changed, where, and which parts stand there |
+| `visibility.csv` | Why each part stands, ends lower, or is gone: its role, building, host and contacts, what every rule asked for, and the final decision |
 
 ```sh
 cargo run --release -- --replay captures/defects/defect-001                      # walks there again, then hands over the controls
