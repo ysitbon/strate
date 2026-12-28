@@ -13,6 +13,8 @@ mod display;
 mod dissolve;
 mod draws;
 mod edits;
+#[cfg(test)]
+mod enclosure;
 mod evidence;
 mod explorer;
 mod focus;
