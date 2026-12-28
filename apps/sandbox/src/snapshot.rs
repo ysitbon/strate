@@ -22,6 +22,7 @@ use crate::dissolve::Paint;
 use crate::edits::Notice;
 use crate::explorer::{Autopilot, Explorer, Intent};
 use crate::occlusion::OcclusionSettings;
+use crate::reasons;
 use crate::report::{Expected, Report, Setting, closed_passages, masses_digest, world_digest};
 use crate::reveal::Reveal;
 use crate::schedule::Phase;
@@ -29,10 +30,12 @@ use crate::series::{Series, Shots, save};
 use crate::suspects::Suspects;
 use crate::trail::{self, Trail, moment};
 use crate::tuning::{Board, Settings};
+use crate::verdict::{Masses, Scene};
 
 /// Where reports go, from the folder the game was started in.
 const FOLDER: &str = "captures/defects";
 const REPORT: &str = "report.txt";
+const VISIBILITY: &str = "visibility.csv";
 /// Images compared with one another, about a second at 60 Hz.
 const IMAGES: usize = 60;
 /// Clusters named in the summary.
@@ -104,6 +107,7 @@ pub struct Scenery<'w, 's> {
     time: Res<'w, Time>,
     world: Res<'w, LogicalWorld>,
     reveal: Res<'w, Reveal>,
+    masses: Res<'w, Masses>,
     trail: Res<'w, Trail>,
     mode: Res<'w, ViewMode>,
     orbit: Res<'w, Orbit>,
@@ -119,6 +123,24 @@ pub struct Scenery<'w, 's> {
 }
 
 impl Scenery<'_, '_> {
+    /// Why every part of the view stands, ends lower, or is gone.
+    pub fn visibility(&self) -> String {
+        let world = &self.world.0;
+        let scene = Scene {
+            map: &world.map,
+            structure: &world.structure,
+            spaces: &world.spaces,
+            masses: &self.masses,
+            focus: self.reveal.focus(),
+            footing: self.explorer.footing,
+            eye: self.camera.translation,
+            settings: self.settings.rules(),
+            storeys: self.reveal.storeys(),
+        };
+        let (verdicts, log) = scene.explain(self.reveal.verdicts());
+        reasons::table(&world.structure, &self.masses, &verdicts, &log)
+    }
+
     pub fn report(&self, machine: Vec<(String, String)>, size: UVec2) -> Report {
         let world = &self.world.0;
         let end = moment(&self.time, &self.intent, &self.explorer, &self.tracking);
@@ -164,7 +186,8 @@ fn start(
     let report = scenery.report(machine(&card, &window), window.physical_size());
     let directory = free_folder();
     let written = std::fs::create_dir_all(&directory)
-        .and_then(|()| std::fs::write(directory.join(REPORT), report.to_string()));
+        .and_then(|()| std::fs::write(directory.join(REPORT), report.to_string()))
+        .and_then(|()| std::fs::write(directory.join(VISIBILITY), scenery.visibility()));
     if let Err(problem) = written {
         error!("{}: {problem}", directory.display());
         notice.0 = format!("defect not saved: {problem}");
