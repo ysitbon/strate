@@ -11,7 +11,7 @@ use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
 use district_demo::Layout;
 use strate_core::id::PartId;
-use strate_core::structure::Role;
+use strate_core::structure::{Part, Role};
 
 use crate::LogicalWorld;
 use crate::climb::{drawn, top_of_wall};
@@ -31,7 +31,7 @@ const STANDS: f32 = 1.0;
 /// Changes smaller than this go unnoticed, in meters.
 const SEEN: f32 = 0.05;
 /// A surface, a place on it, then the points to walk through.
-type Tour = (&'static str, [f32; 2], &'static [[f32; 2]]);
+pub type Tour = (&'static str, [f32; 2], &'static [[f32; 2]]);
 
 pub struct Walk {
     pub app: App,
@@ -227,7 +227,8 @@ const STAIR: [[f32; 2]; 7] = [
     [4.8, -17.4],
 ];
 
-/// Guardrails say where a floor ends. They stay for as long as their floor does.
+/// Guardrails say where a floor ends. They stay for as long as their floor does, and leave with it:
+/// alone, they would hang in the air.
 #[test]
 fn railings_stay_with_their_floor() {
     let walks: [Tour; 3] = [
@@ -240,23 +241,24 @@ fn railings_stay_with_their_floor() {
         let rails: BTreeMap<PartId, PartId> = {
             let world = walk.app.world();
             let structure = &world.resource::<LogicalWorld>().0.structure;
-            let assembly = &world.resource::<Masses>().assembly;
-            let edge = |i: &usize| {
-                let host = structure.part(assembly.parts()[assembly.host(*i)]).unwrap();
-                host.id != assembly.parts()[*i] && host.surface.is_some()
+            // Rails are named after the floor they edge.
+            let rail = |part: &Part| {
+                let surface = part.name.strip_prefix("edging/")?.rsplitn(4, '/').nth(3)?;
+                let floor = structure.parts().find(|p| p.name == format!("plate/{surface}"))?;
+                Some((part.id, floor.id))
             };
-            let count = 0..assembly.parts().len();
-            count
-                .filter(edge)
-                .map(|i| (assembly.parts()[i], assembly.parts()[assembly.host(i)]))
-                .collect()
+            structure.parts().filter_map(rail).collect()
         };
         assert!(rails.len() > 100);
         let check = |app: &mut App| {
             let verdicts = app.world().resource::<Reveal>().verdicts();
             for (rail, floor) in &rails {
-                let lost = verdicts.contains_key(rail) && !verdicts.contains_key(floor);
-                assert!(!lost, "{} from {surface}", name(app, *rail));
+                let gone = [rail, floor].map(|part| verdicts.contains_key(part));
+                let what = name(app, *rail);
+                assert!(!gone[0] || gone[1], "{what} is lost from {surface}");
+                // The post at a corner may belong to the next floor as well.
+                let post = what.ends_with("post") || what.ends_with("end");
+                assert!(gone[0] || !gone[1] || post, "{what} outlasts its floor from {surface}");
             }
         };
         walk.along(points, check);

@@ -41,9 +41,12 @@ const STOREY: f32 = 2.5;
 const LEAVE: f32 = 2.0;
 /// The same from a stair, where every flight turns the figure around.
 const LEAVE_CLIMBING: f32 = 5.5;
-/// A space just left stays in use up to this walk from it, in meters. Hesitating on its threshold
-/// would otherwise change what encloses it.
-const LINGER: f32 = 1.5;
+/// A space just left keeps its claim up to this walk from it, in meters. Hesitating on its
+/// threshold would otherwise change what encloses it. Any longer, and the walls of the room one
+/// enters would wait for the one behind.
+const LINGER: f32 = 0.25;
+/// Walk added before the floor of another storey leaves the view again, in meters.
+const DEPART: f32 = 1.5;
 /// Walk to a floor of another storey from which it shows, in meters. It is where a stair ends.
 const ARRIVE: f32 = 2.5;
 /// Height of the point that stands for a doorway or a gate.
@@ -70,6 +73,16 @@ pub struct Sample {
     pub weight: f32,
 }
 
+/// What an area may ask of the building around the figure.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Claim {
+    /// The figure is in it, or left it a step ago. Walls that hide it are lowered.
+    Place,
+    /// One could walk there. It shows over the walls and through the doorways, and moves none of
+    /// them: a wall between two rooms says more than the floor behind it.
+    Surroundings,
+}
+
 /// One area judged on its own, so that a small room is not outweighed by a large street.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Patch {
@@ -77,8 +90,7 @@ pub struct Patch {
     pub space: Option<SpaceId>,
     pub floors: Vec<SurfaceId>,
     pub samples: Vec<Sample>,
-    /// Whether the figure is in it, or was a moment ago.
-    pub in_use: bool,
+    pub claim: Claim,
 }
 
 impl Patch {
@@ -128,12 +140,13 @@ impl Focus {
         // Whatever surface the feet are on, the same places show from the same spot.
         let shown = |id: SurfaceId| {
             let was = previous.floors().any(|f| f == id);
-            let limit = ARRIVE + if was { LINGER } else { 0.0 };
+            let limit = ARRIVE + if was { DEPART } else { 0.0 };
             !(site.away)(id) || vicinity.entry(id).is_some_and(|e| e.distance < limit)
         };
         let mut near: Vec<(SurfaceId, Entry)> = vicinity.floors().collect();
         near.sort_by(|a, b| a.1.distance.total_cmp(&b.1.distance).then(a.0.cmp(&b.0)));
-        let mut entered: Vec<(&Space, bool)> = occupied.iter().map(|s| (*s, true)).collect();
+        let mut entered: Vec<(&Space, Claim)> =
+            occupied.iter().map(|s| (*s, Claim::Place)).collect();
         let mut open: VecDeque<SurfaceId> = VecDeque::new();
         if occupied.is_none() {
             open.push_back(footing.surface);
@@ -148,8 +161,9 @@ impl Focus {
             }
             match space {
                 Some(space) if entered.iter().all(|(s, _)| s.id != space.id) => {
-                    let stays = former.is_some_and(|p| p.in_use) && entry.distance < LINGER;
-                    entered.push((space, stays));
+                    let was = former.is_some_and(|p| p.claim == Claim::Place);
+                    let stays = was && entry.distance < LINGER;
+                    entered.push((space, if stays { Claim::Place } else { Claim::Surroundings }));
                 }
                 Some(_) => {}
                 None => open.push_back(floor),
@@ -175,10 +189,10 @@ impl Focus {
             }
         }
         ground.retain(|id| shown(*id));
-        let patch = |&(space, in_use): &(&Space, bool)| {
+        let patch = |&(space, claim): &(&Space, Claim)| {
             let floors: Vec<_> = space.floors.iter().copied().filter(|id| shown(*id)).collect();
             if floors.len() == space.floors.len() || Some(space.id) == occupied.map(|s| s.id) {
-                return Patch { in_use, ..indoors(site, space) };
+                return Patch { claim, ..indoors(site, space) };
             }
             arrival(map, floors)
         };
@@ -186,8 +200,11 @@ impl Focus {
         if !ground.is_empty() {
             let patch = outdoors(map, ground, feet, reach.ground);
             // What is under the feet comes first.
-            let at = if occupied.is_none() { 0 } else { patches.len() };
-            patches.insert(at, patch);
+            if occupied.is_none() {
+                patches.insert(0, Patch { claim: Claim::Place, ..patch });
+            } else {
+                patches.push(patch);
+            }
         }
         patches.retain(|p| !p.samples.is_empty());
         Self { patches, vicinity }
@@ -284,7 +301,7 @@ fn indoors(site: Site, space: &Space) -> Patch {
         space: Some(space.id),
         floors: space.floors.clone(),
         samples: sampled(grid, marks),
-        in_use: false,
+        claim: Claim::Surroundings,
     }
 }
 
@@ -296,7 +313,7 @@ fn arrival(map: &WalkMap, floors: Vec<SurfaceId>) -> Patch {
         points.map(|at| Sample { at: at + Vec3::Y * RAISED, weight: 1.0 }).collect()
     };
     let samples = sampled(grid, Vec::new());
-    Patch { space: None, floors, samples, in_use: false }
+    Patch { space: None, floors, samples, claim: Claim::Surroundings }
 }
 
 /// Streets, docks, and bridges within reach. Points matter less toward the rim, so that none
@@ -321,7 +338,7 @@ fn outdoors(map: &WalkMap, floors: Vec<SurfaceId>, feet: Vec2, reach: f32) -> Pa
         .map(doorway)
         .collect();
     let samples = sampled(grid, gates);
-    Patch { space: None, floors, samples, in_use: false }
+    Patch { space: None, floors, samples, claim: Claim::Surroundings }
 }
 
 #[cfg(test)]
@@ -385,6 +402,16 @@ mod tests {
         assert_eq!(hall(16.9, &close).patches.len(), 2);
         assert_eq!(hall(18.0, &close).patches.len(), 2, "a few steps back change nothing");
         assert_eq!(hall(18.6, &close).patches.len(), 1, "further back, the way there is forgotten");
+        // Being in view gives the next room no say in the walls of this one.
+        let claims: Vec<Claim> = close.patches.iter().map(|p| p.claim).collect();
+        assert_eq!(claims, [Claim::Place, Claim::Surroundings]);
+    }
+
+    #[test]
+    fn the_ground_under_the_feet_counts_as_a_place_outdoors_too() {
+        let district = District::reference();
+        let bridge = seen(&district, "great-bridge", 3.0, -3.0, &Focus::default());
+        assert_eq!(bridge.patches[0].claim, Claim::Place);
     }
 
     #[test]
