@@ -50,7 +50,7 @@ impl Material for Silhouette {
         false
     }
 
-    /// The shader compares depths itself.
+    /// Only what lies behind something is drawn. The shader tells the figure from the rest.
     fn specialize(
         _: &MaterialPipeline,
         descriptor: &mut RenderPipelineDescriptor,
@@ -58,7 +58,7 @@ impl Material for Silhouette {
         _: MaterialPipelineKey<Self>,
     ) -> Result<(), SpecializedMeshPipelineError> {
         if let Some(depth) = &mut descriptor.depth_stencil {
-            depth.depth_compare = Some(CompareFunction::Always);
+            depth.depth_compare = Some(CompareFunction::Less);
         }
         Ok(())
     }

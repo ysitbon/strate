@@ -2,6 +2,10 @@
 //
 // The depth drawn before the main pass tells what stands in front. The figure is part of that
 // depth, so a surface found in the room it takes up is the figure itself, and hides nothing.
+//
+// A mass on its way out is a grain, which that depth leaves out. The depth of the main pass has
+// it, and the pipeline only draws what lies behind that one. So where the figure itself is in
+// front, the shape is placed just before it, and shows on the grain alone.
 
 import bevy_pbr::render::{
     mesh_functions,
@@ -33,20 +37,25 @@ fn vertex(raw: Vertex) -> Point {
     return Point(position_world_to_clip(world.xyz), world_from_local[3].xyz);
 }
 
+struct Drawn {
+    @location(0) color: vec4<f32>,
+    @builtin(frag_depth) depth: f32,
+}
+
+// Depth is reversed: what is nearer has a larger value.
+const JUST_BEFORE: f32 = 1.00001;
+
 @fragment
-fn fragment(in: Point) -> @location(0) vec4<f32> {
+fn fragment(in: Point) -> Drawn {
 @if(DEPTH_PREPASS) {
     let front = prepass_depth(in.position, 0u);
-    // Depth is reversed: what is nearer has a larger value.
-    if front <= in.position.z {
-        discard;
-    }
     let ndc = frag_coord_to_ndc(in.position);
     let offset = position_ndc_to_world(vec3(ndc.xy, front)) - in.feet;
-    if length(offset.xz) < shape.body.x && offset.y > 0.0 && offset.y < shape.body.y {
-        discard;
+    let itself = length(offset.xz) < shape.body.x && offset.y > 0.0 && offset.y < shape.body.y;
+    if front <= in.position.z || itself {
+        return Drawn(shape.color, max(front, in.position.z) * JUST_BEFORE);
     }
-    return shape.color;
+    return Drawn(shape.color, in.position.z);
 }
 @else {
     discard;
