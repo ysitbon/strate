@@ -262,6 +262,14 @@ impl Masses {
         })
     }
 
+    /// Whether a floor belongs to the storey in use. A hall may be several floors high.
+    pub fn is_level(&self, map: &WalkMap, floor: SurfaceId, storeys: &Storeys) -> bool {
+        let Some(surface) = map.surface(floor) else { return false };
+        let (at, low) = (surface.boundary.center(), surface.elevation_range().0);
+        let mut inside = storeys.keys().map(|&b| &self.buildings[b]);
+        inside.any(|b| b.holds(at, low, BEARING)) && !self.is_away(map, floor, storeys)
+    }
+
     /// Whether the local opening may open a part. A declared building leaves on its own when it is
     /// in the way, and half a post says nothing. What remains is bridges, docks and the like,
     /// which stay in view.
@@ -498,6 +506,16 @@ impl Scene<'_> {
         let (low, high) =
             ranges.fold((f32::MAX, f32::MIN), |(a, b), (low, high)| (a.min(low), b.max(high)));
         patch.space.is_some() && high - low > WAIST
+    }
+
+    /// Whether a mass is a wall of the stair of an area. What starts above its last step, such as
+    /// a footbridge close by, only stands in front of it.
+    fn encloses_climb(&self, patch: &Patch, i: usize) -> bool {
+        let floors = patch.floors.iter().filter_map(|id| self.map.surface(*id));
+        let top = floors.map(|floor| floor.elevation_range().1).fold(f32::MIN, f32::max);
+        self.is_climb(patch)
+            && self.mass(i).bounds.min.y <= top + BEARING
+            && self.is_beside(patch, i)
     }
 
     /// Floors of the stairs in view, wherever the feet are. What encloses a stair depends on them
@@ -854,9 +872,10 @@ impl Scene<'_> {
                 continue;
             }
             let verdict = if let Some(storey) = self.storey(i) {
+                // Walls beside a stair are judged flight by flight, see `beside_climbs`.
                 // The back wall of a stair in view encloses it. The next room does without.
                 let backs = || climbs.iter().any(|floor| self.closes(i, floor));
-                if self.is_climb(patch) || self.is_guard(i) || (!patch.in_use && backs()) {
+                if self.encloses_climb(patch, i) || self.is_guard(i) || (!patch.in_use && backs()) {
                     continue;
                 }
                 let level = storey.floor + self.settings.cut_height;
@@ -1223,7 +1242,8 @@ mod tests {
         let storeys = &masses.storeys(footing.position, &previous.verdicts);
         let away = |floor| masses.is_away(map, floor, storeys);
         let closed = |floor| masses.is_closed(map, floor, storeys);
-        let site = Site { map, spaces, structure, away: &away, closed: &closed };
+        let level = |floor| masses.is_level(map, floor, storeys);
+        let site = Site { map, spaces, structure, away: &away, closed: &closed, level: &level };
         let focus = Focus::around(site, footing, REACH, &previous.focus);
         let eye = player_view(footing.position, lens).translation;
         let settings = VerdictSettings::default();
@@ -1301,6 +1321,7 @@ mod tests {
             structure: &structure,
             away: &|_| false,
             closed: &|_| false,
+            level: &|_| false,
         };
         let floor = |name: &str, p: Vec2| {
             let floor = map.surface_named(name).unwrap();
@@ -1338,6 +1359,7 @@ mod tests {
             structure: &structure,
             away: &|_| false,
             closed: &|_| false,
+            level: &|_| false,
         };
         let focus = Focus::around(site, footing, REACH, &Focus::default());
         let kiosk = PartId::from_name("kiosk/body");

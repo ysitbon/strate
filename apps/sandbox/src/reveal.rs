@@ -388,7 +388,8 @@ fn update(
         let storeys = masses.storeys(feet, &reveal.verdicts);
         let away = |floor| masses.is_away(map, floor, &storeys);
         let closed = |floor| masses.is_closed(map, floor, &storeys);
-        let site = Site { map, spaces, structure, away: &away, closed: &closed };
+        let level = |floor| masses.is_level(map, floor, &storeys);
+        let site = Site { map, spaces, structure, away: &away, closed: &closed, level: &level };
         let focus = Focus::around(site, explorer.footing, reach, &reveal.focus);
         let footing = explorer.footing;
         let scene = Scene {
