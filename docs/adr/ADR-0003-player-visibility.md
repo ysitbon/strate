@@ -183,10 +183,23 @@ Added in P1.6.2. The project owner wants the view of games such as Baldur's Gate
 | Above the ceiling | Hidden |
 | Crosses the top of the storey | Cut at one height, 0.55 m under the ceiling. Lintels and window heads go: they would hang across the rooms like bars. |
 | Outer wall on the camera side | Low from the moment the figure is inside, wherever it goes on that storey |
-| Inner wall that hides a room in view | Low |
+| Outer wall on the far side | Whole, with its lintels and posts. It hides nothing of what is inside. |
+| Inner wall that hides a sixth of the room in use, or the ground within 1 m of the feet | Low |
+| Inner wall that hides a room next door | Cut with the storey, like the others |
+| Walls around a flight that climbs past the cut, when that stair is not in use | Whole |
 | Wall along the far side of the floor in use, with no way through that side | Whole |
-| Floors of other storeys | Out of the decision, except the landing that the flight in use leads to |
+| Floors of other storeys | Out of the decision, except the landing that the flight in use leads to. It shows as soon as it covers neither the figure nor its next steps. |
 | Rooms of a building that the figure has not entered | Closed. A street does not open the houses along it. |
+
+**Who may lower a wall.** Every area in view has a rank. When two of them want different things from one wall, the higher rank decides.
+
+1. **The figure, the ground within 1 m of its feet, and the flights in use.** They may lower any wall.
+2. **The place in use.** It may lower a wall that hides about a sixth of it. A lower wall costs the boundary of the place, so a corner is not enough. In a high hall, the walls stand far above the figure and 1.5 % is enough.
+3. **The surroundings**: rooms next door, connected streets, other flights. They show over the walls and through the doors. They may remove a ceiling or a building in front, and never lower a wall of the storey in use.
+
+A place becomes surroundings 0.25 m after the figure left it. Outdoors, the ground under the feet is the place in use.
+
+**No wall ends under its own floor.** The height of a cut comes from the floor it uncovers. A wall that stands on a higher floor also says where that floor ends, so it keeps 0.8 m above it. On the way up to that floor, the figure is still below, and such a wall gives way like any other.
 
 **Walls beside a stair.** A stair, its landings and the corridor that leads to it are one place. The decision measures the walk from the feet, across surfaces and through open doors, so the edge of a step changes nothing. For each flight and landing in view, it samples the floor and counts what each wall hides from the camera.
 
@@ -194,7 +207,8 @@ Added in P1.6.2. The project owner wants the view of games such as Baldur's Gate
 - It is cut 0.8 m above the lowest floor it hides at that level. Flights left behind and below stay enclosed.
 - A wall that hides none of them stays whole. This holds for the back wall of a stair, and for the wall between two flights once the figure climbs in front of it.
 - Where the wall of a storey ends at the top of a flight, the wall of the next storey continues it. It is drawn at the height it will have once its own storey opens, so it moves once.
-- Guardrails and other parts up to 1.3 m high say where a floor ends. They stay with their floor.
+- Guardrails and other parts up to 1.3 m high say where a floor ends. They stay with their floor and leave with it. A rail belongs to the floor it runs along, found from its position and not from what its ends touch. Two floors share the post at a corner.
+- A wall that dropped for a landing stays low until the figure is 0.9 m above or below it. Going around the end of a stair takes less time than a wall needs to leave and come back unnoticed.
 - Only what stands beside the stair, and starts no higher than its last step, counts as its wall. A footbridge above it is judged like anything else in front of the figure.
 
 These facts come from the outlines, the slopes and the portals of floors. Nothing in them knows what a stair is, or names a building.
@@ -202,10 +216,11 @@ These facts come from the outlines, the slopes and the portals of floors. Nothin
 **A building in front keeps its foot.** The aim is to remove as little as the view needs. For each part, the first of these that keeps the place readable applies:
 
 1. The part stays whole.
-2. It is cut 0.8 m above the lowest ground that the building hides, so its outline, its street front and its low walls stay.
+2. It is cut 0.8 m above the ground that it hides and stands beside, so its outline, its street front and its low walls stay.
 3. It goes, when it starts above that cut.
 
 - **Wings.** A building in front is judged as a whole, then only the wings in the way give way, each at one height. Tiers of an envelope that overlap in plan are one wing. Tiers that only touch are two. A setback therefore goes with the wing below it, and the low arm of an angled building stays.
+- **Beside the place in use.** When the building hides that place, only its floors count. A terrace then keeps its edge although a court further away lies lower.
 - **No memory of how it left.** The cut comes from the places hidden now, in no particular order. The view before only decides whether a wall is still in the way, with the slack below. An earlier rule kept the manner in which a building had left, and one place then had two pictures.
 - **The ground at the foot of a wall is not hidden by that wall.** Lines of sight start 0.1 m off the ground they come from. A sample that falls inside a wall belongs to the next room and is left out.
 
@@ -214,6 +229,7 @@ These facts come from the outlines, the slopes and the portals of floors. Nothin
 - A part that rests on nothing in view goes. Bridges and floors in use never do.
 - A detail ends with the mass that it is fixed to. When that mass is gone, it ends where the rest of its own wing still holds it. A pane ends with its shop front, and a gate leaf with its bench.
 - A detail follows a guardrail only when both have the same owner. A cornice that touches the parapet of a bridge belongs to its house.
+- A partition that meets a facade with its end says nothing about the height of the facade, nor of the details on it.
 
 **Slack.** The way there may change the picture near a limit only. A wall counts as 0.2 m larger once it gave way, and comes back below half of the threshold. A room in view stays until its doorway is 5.5 m away, and it shows from 3.5 m. On a stair, where each flight turns the figure around, these are 0.5 m and 9 m.
 
@@ -252,6 +268,8 @@ The band opens along the line of sight. A point is gone or not according to the 
 - A storey change fades a large part of the picture for a quarter of a second. The grain can be seen then on bright roofs, at one pixel a cell.
 - The pattern of the grain is fixed on the screen. It does not follow the wall while the camera moves.
 - On a flight, the landing ahead shows alone for a moment before its storey opens.
+- Each part has one height. A facade 30 m long is lowered as a whole, also where only one end of it is in the way.
+- The view cannot show a boundary that the building does not have.
 
 ## Regression protocol
 

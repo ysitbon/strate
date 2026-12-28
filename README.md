@@ -10,7 +10,7 @@ P1 is the playable reference. [Plan V5](docs/demo/plan-v5.md) defines the next e
 - **P1.6** adds a second layout at human scale. A lower street leads into a building, up its stairs, and out onto a street 17 m higher. The [merged study](https://github.com/ysitbon/strate/pull/7) is the baseline for scale and traversal. See its [results](docs/demo/p1-6-results.md).
 
 - **P1.6.1** looks for the flicker reported during play. It corrects three causes found by experiment, and lets a player [report a defect with F12](#report-a-defect). The project owner tested it by hand and no longer sees the flicker. See its [results](docs/demo/p1-6-1-results.md).
-- **P1.6.2** makes the view steady on stairs. A building shows the storey in use like a plan with walls, and hides what is above. It waits for the project owner to judge the picture in play. See its [results](docs/demo/p1-6-2-results.md).
+- **P1.6.2** makes the view steady on stairs. A building shows the storey in use like a plan with walls, and hides what is above. Rooms, landings and terraces keep their boundaries. It waits for the project owner to judge the picture in play. See its [results](docs/demo/p1-6-2-results.md).
 
 **Next — [P1.6.3](docs/demo/plan-v5.md#thin-solids).** Check that measured widths and movement agree at a doorway. The [delivery order](docs/demo/plan-v5.md#delivery-order) keeps camera visibility and collision checks apart. Then build a sloping street loop, show how the block changed over time and try alternative ways up before expanding the district.
 
