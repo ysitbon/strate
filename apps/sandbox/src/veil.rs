@@ -19,7 +19,7 @@ use crate::measure::Costs;
 use crate::occlusion::{Bulk, Masking, OcclusionSettings, Sight, bulk, sight_targets};
 use crate::projection::Section;
 use crate::region::{Ease, Region, RegionSettings, depth_inside};
-use crate::reveal::{Reveal, Slot};
+use crate::reveal::Slot;
 use crate::schedule::Phase;
 use crate::verdict::Masses;
 
@@ -89,12 +89,7 @@ pub fn plugin(app: &mut App) {
 
 pub fn veil(
     time: Res<Time>,
-    (world, masses, reveal, mut evidence): (
-        Res<LogicalWorld>,
-        Res<Masses>,
-        Res<Reveal>,
-        ResMut<Evidence>,
-    ),
+    (world, masses, mut evidence): (Res<LogicalWorld>, Res<Masses>, ResMut<Evidence>),
     mode: Res<ViewMode>,
     masking: Res<OcclusionSettings>,
     easing: Res<RegionSettings>,
@@ -154,7 +149,7 @@ pub fn veil(
             && !protected
             && bulk != Bulk::Thin
             && scope.reaches(&section.bounds, bulk)
-            && (!removes || masses.may_open(section.part, reveal.storeys()))
+            && (!removes || masses.may_open(section.part))
             && evidence.justifies(&view, section.part);
         // The body is wider than any thin part, which cannot hide it.
         if near && !open && bulk != Bulk::Thin && whole {

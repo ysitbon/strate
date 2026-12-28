@@ -15,4 +15,5 @@ pub mod space;
 pub mod structure;
 pub mod surface;
 pub mod tolerance;
+pub mod vicinity;
 pub mod walk;

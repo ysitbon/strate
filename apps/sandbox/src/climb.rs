@@ -34,8 +34,18 @@ const BLINK: f32 = 0.1;
 /// Share of its height that a section may gain or lose in a second. A transition takes a
 /// quarter of a second and is the fastest halfway.
 const FASTEST: f32 = 9.0;
+/// Height of the masses that a cut slides along, in meters. Their details are shorter, and lose
+/// theirs as fast.
+const TALL: f32 = 3.0;
+/// Climb above the lower end of a flight from which the way behind the wall is one step away.
+const LEAVING: f32 = 0.25;
 /// Height of a wall above a floor that reads as a wall, in meters.
 const WALL: f32 = 1.0;
+/// Height left of every wall cut along a floor, in meters. The figure stands in front of one at
+/// the very end of a flight.
+const CUT: f32 = 0.8;
+/// Climb left at that point, in meters.
+const ARRIVING: f32 = 0.5;
 
 /// Corners of a turn in the stairwell, then the start of the next one.
 type Turn = [[f32; 2]; 4];
@@ -120,7 +130,7 @@ impl Drawn {
 
 /// Elevation up to which the wall between two flights is drawn. The wall of a storey stands on the
 /// one below it.
-fn top_of_wall(app: &mut App, stair: &str, k: usize) -> f32 {
+pub fn top_of_wall(app: &mut App, stair: &str, k: usize) -> f32 {
     let walls = [k, k + 1].map(|k| PartId::from_name(&format!("{stair}/spine/{k}")));
     let sections = drawn(app);
     let top = |wall: PartId, from: f32| {
@@ -134,17 +144,17 @@ fn top_of_wall(app: &mut App, stair: &str, k: usize) -> f32 {
     (0..8).fold(lower, |reached, _| top(walls[1], reached))
 }
 
-struct Piece {
-    entity: Entity,
-    part: PartId,
-    foot: f32,
+pub struct Piece {
+    pub entity: Entity,
+    pub part: PartId,
+    pub foot: f32,
     /// What is drawn of it, and all of it, in meters.
-    height: f32,
-    whole: f32,
+    pub height: f32,
+    pub whole: f32,
 }
 
 /// Height of each section that is on screen.
-fn drawn(app: &mut App) -> Vec<Piece> {
+pub fn drawn(app: &mut App) -> Vec<Piece> {
     let rows: BTreeMap<u16, Shown> =
         app.world().resource::<Reveal>().shown().map(|row| (row.slot, row)).collect();
     let mut sections = app.world_mut().query::<(Entity, &Section, &Slot)>();
@@ -176,7 +186,6 @@ fn run(rate: f32) {
         let (mut storeys, mut problems): (Vec<f32>, Vec<String>) = Default::default();
         let mut states: HashMap<Entity, Drawn> = HashMap::new();
         let mut since = (String::new(), 0.0f32);
-        let mut passed = None;
         while !route.is_done() {
             let feet = footing(&mut app);
             let direction = route.direction(feet.position);
@@ -185,16 +194,20 @@ fn run(rate: f32) {
             clock += seconds;
             // The wall between the flights, once the figure has been in front of it for a while.
             let feet = footing(&mut app);
-            let (back, stair) = {
+            let (back, stair, left, leaves) = {
                 let map = &app.world().resource::<LogicalWorld>().0.map;
-                let name = &map.surface(feet.surface).unwrap().name;
+                let floor = map.surface(feet.surface).unwrap();
+                let (low, high) = floor.elevation_range();
+                let left = high - feet.position.y;
+                let leaves = feet.position.y < low + LEAVING;
+                let name = &floor.name;
                 if since.0 != *name {
                     since = (name.clone(), 0.0);
                 }
                 let flight = name.strip_suffix("/on").and_then(|n| n.rsplit_once('/'));
                 let part = |(s, k): (&str, &str)| PartId::from_name(&format!("{s}/spine/{k}"));
                 let stair = flight.map(|(s, k)| (s.to_owned(), k.parse::<usize>().unwrap()));
-                (flight.map(part), stair)
+                (flight.map(part), stair, left, leaves)
             };
             since.1 += seconds;
             assert!(clock < 40.0, "climb {number} is stuck at {:?}", feet.position);
@@ -212,12 +225,10 @@ fn run(rate: f32) {
             if storeys.last() != Some(&floor) {
                 storeys.push(floor);
             }
-            if let Some((stair, k)) = &stair {
-                passed = Some(PartId::from_name(&format!("{stair}/spine/{}", k + 1)));
-            }
-            if let Some((stair, k)) = stair.filter(|_| since.1 > PROMPT) {
+            if let Some((stair, k)) = stair.filter(|_| since.1 > PROMPT && !leaves) {
                 let top = top_of_wall(&mut app, &stair, k) - feet.position.y;
-                if top < WALL {
+                let enough = if left < ARRIVING { CUT - 0.01 } else { WALL };
+                if top < enough {
                     problems.push(at(format!("the wall ends {top:.2} m above the feet")));
                 }
             }
@@ -225,16 +236,11 @@ fn run(rate: f32) {
                 let state = states.entry(entity).or_insert(Drawn::at_rest(height));
                 let step = (height - state.height).abs();
                 state.follow(height, clock);
-                if Some(part) == back && since.1 > PROMPT && height < whole - SLIVER {
+                if Some(part) == back && since.1 > PROMPT && !leaves && height < whole - SLIVER {
                     problems.push(at(format!("{height:.2} m of the wall behind the figure")));
                 }
-                let what = if step > (whole * FASTEST * seconds).max(SLIVER) {
+                let what = if step > (whole.max(TALL) * FASTEST * seconds).max(SLIVER) {
                     format!("jumps by {step:.2} m")
-                } else if state.flickers() && Some(part) == passed {
-                    // It stood behind the figure on the flight, and hides the next flight from
-                    // the landing. A flight takes less than a second, so it moves twice.
-                    *state = Drawn::at_rest(height);
-                    continue;
                 } else if state.flickers() {
                     "leaves and comes back".into()
                 } else {
