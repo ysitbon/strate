@@ -2,7 +2,7 @@
 
 A building now shows the storey in use like a plan with walls, and hides everything above it. The view stays steady on stairs, along the walls as well as in the middle of the flights.
 
-**Delivered for a fourth review.** The project owner played the three versions before this one. The third had the right transitions, and [left architecture that did not hold together](#third-review-architecture-that-holds-together). This one corrects it and keeps those transitions. The owner decides after [playing it](#play-it). Every figure below comes from scripts and tests. The physical world did not change: no part, collision, support, route or identifier moved.
+**Delivered for a fifth review.** The project owner played the four versions before this one. The fourth was better, and [interiors, stairs and terraces still lost their boundaries](#fourth-review-places-that-keep-their-boundaries). This one corrects them and keeps the rest. The owner decides after [playing it](#play-it). Every figure below comes from scripts and tests. The physical world did not change: no part, collision, support, route or identifier moved.
 
 ```sh
 cargo run --release -- --layout scale   # the section at human scale
@@ -14,6 +14,90 @@ cargo run --release                     # the P1 district
 | ![Switchback before](captures/p1-6-2/stairs-before.jpg) | ![Switchback after](captures/p1-6-2/stairs.jpg) |
 | ![Half landing before](captures/p1-6-2/half-landing-before.jpg) | ![Half landing after](captures/p1-6-2/half-landing.jpg) |
 | ![Street entrance before](captures/p1-6-2/entrance-before.jpg) | ![Street entrance after](captures/p1-6-2/entrance.jpg) |
+
+## Fourth review: places that keep their boundaries
+
+Six screenshots came back with the missing walls drawn in red. Each line was matched to a physical part, then to the rule that had removed it. In every picture and clip below, the reviewed version, commit `b498448`, is on the left and the new one on the right.
+
+**From one landing of the second stair to the next**, +13.6 m then +15.3 m.
+
+![First landing, before and after](captures/p1-6-2/boundary-landing.jpg)
+
+![Half landing, before and after](captures/p1-6-2/boundary-half-landing.jpg)
+
+**Above a stair that goes down**, +10.2 m. The landing had lost its walls, and the stair far behind its enclosure.
+
+![Upper floor, before and after](captures/p1-6-2/boundary-upper-floor.jpg)
+
+**The hall, then the foot of the stairs.**
+
+![Hall, before and after](captures/p1-6-2/boundary-hall.jpg)
+
+![Foot of the stairs, before and after](captures/p1-6-2/boundary-stairs.jpg)
+
+**The terrace.** The house in front had vanished down to the ground.
+
+![Terrace, before and after](captures/p1-6-2/boundary-terrace.jpg)
+
+| Walk | Before and after, side by side |
+|---|---|
+| From the first landing to the half landing, back, and up again | [up-the-second-stair](clips/p1-6-2/boundary-up-the-second-stair.mp4) |
+| Around the upper floor | [around-the-wash-house](clips/p1-6-2/boundary-around-the-wash-house.mp4) |
+| From the hall to the stairs and back | [from-the-hall-to-the-stairs](clips/p1-6-2/boundary-from-the-hall-to-the-stairs.mp4) |
+| Along the terrace, down to the court, and to the rear door | [along-the-terrace](clips/p1-6-2/boundary-along-the-terrace.mp4) |
+
+### What was drawn in red
+
+All parts belong to the building `residence`. The place in use comes first, then what else was in view. Heights are elevations.
+
+| Picture | Part, role, extent | In use; in view | Asked for before, and by what | Before | Now |
+|---|---|---|---|---|---|
+| Hall and foot of the stairs | `0/party/1`, wall, 0 to 3.0 | Hall, or `first/0`; the corridor and the rear room | Cut of the storey: 2.35. In front: 0.80, for 8 % of the **corridor** | 0.80 | 2.35 |
+| The same | `0/wall/south/1` and `/2`, walls, 0 to 2.7 | The same | 2.35, then 0.80, for 14 % of the **corridor** | 0.80 | 2.35 |
+| The same | `0/wall/north/2`, wall, 0 to 2.7 | The same | 2.35, then 0.80, for 14 % of the **rear room** and 4 % of the landing | 0.80 | 2.35 |
+| Half landing, corner at the bottom | `4/wall/north`, wall, 13.6 to 16.6 | `second/4`; flight `second/3/on` | 15.95, then 14.40, for a flight **below the landing just left** | 14.40 | 15.95 |
+| Both landings, line behind | `4/north/head`, beam, 16.0 to 16.6 | `second/4` | Above the storey: hidden. It hides nothing. | Gone | Whole |
+| Half landing, slab | `plate/residence/second/5`, deck, 16.6 to 17.0 | `second/4` | Above the storey: hidden. It covers neither the figure nor the way from there. | Gone | Whole |
+| First landing, line in the air | `edging/residence/second/5/0/1`, rail and posts | `second/4` | Nothing: taken for a rail of the flight it ends on | In the air, without a floor | Gone with its floor |
+| Upper floor, perimeter | `3/wall/north` and `3/core/east`, walls, 10.2 to 13.2 | `first/top`; stair `first/2` | In front: 11.0. Hides a flight: cut at 9.3, from the low end of the flight that goes **down**. That is under their own floor. | Gone | 11.00 |
+| Upper floor, stair far behind | `3/second/east/1`, wall, 10.2 to 12.9; `second/spine/3`, wall, 10.2 to 13.6 | `first/top` | Cut of the storey: 12.55. The flight between them climbs to 13.6. | 12.55 | Whole |
+| Terrace | `0/north/sill/0/0` and `/1`, −0.5 to 0.9 | `court/terrace`, 0.0; the court, −1.7 | Wing in front: cut at −0.9, from the **court** | Gone | 0.80 |
+
+### Causes
+
+Both hypotheses of the review were right, and neither explains every picture.
+
+| Cause | Pictures | Correction |
+|---|---|---|
+| Every place in view could lower the walls of the one in use. A room left 1.5 m ago still counted as in use. | Hall, foot of the stairs, corner of the half landing | A place has a rank. The one in use, and the next steps, may lower a wall. What lies around shows over the walls and through the doors, and moves none of them. |
+| A cut was taken from the lowest floor hidden, whatever the wall stands on | Upper floor | A wall is never cut under its own floor, once the figure is there |
+| The same, for a building in front | Terrace | It is cut from the floor beside it, and the place in use comes first |
+| Lintels and posts of every wall went with the ceiling, also where nothing is behind them | Line behind the landings | Outer walls on the far side keep their full height |
+| The walls of a stair stopped at the cut of the storey, below the end of its flight | Stair far behind | A stair that is not in use keeps the walls around it |
+| The landing ahead belongs to the next storey, so it was hidden until that storey opened | Half landing | It shows as soon as it covers neither the figure nor its next steps |
+| A rail was given to whatever its last post touched | Line in the air | It belongs to the floor it runs along. Two floors share a corner post, which stays with the last of them. |
+
+One more rule came from testing these. **A wall inside the storey is lowered for the room in use only when it hides about a sixth of it.** It used to take 1.5 %, so a wall fell to show a corner. The ground within 1 m of the feet is still always cleared, and the walls of a high hall, which hide much more, keep the old threshold.
+
+### Missing from the building, not from the view
+
+With the view handling off, these places are empty too. Nothing was added in the renderer.
+
+- **Behind the half landings of both stairs** there is an open band between the sill and the beam, 14.5 to 16.0 m at the one in the picture, and no guardrail. The generator takes the beam for a wall that closes the edge.
+- **Above the stair that goes down, on the side of the court**, the facade is open between a beam at 9.2 to 9.8 m and another at 12.6 to 13.2 m. It is declared as an open front, so no parapet exists.
+
+Both belong to the geometry of the demo and need a decision there.
+
+### What did not get worse
+
+| | Before | Now |
+|---|---|---|
+| Walks that end with another picture, human scale | 31 of 1240 | 22 of 1240 |
+| The same, P1 district | 32 of 679 | 32 of 679 |
+| Straight walks of up to 12 m where a part changes three times or more | 35 of 788 | 31 of 788 |
+| Parts in the air, details above what holds them, human scale | 0 | 0 |
+
+**In the places of this review.** Coming from the hall, the walls of the corridor used to stay low at the foot of the stairs, and stood for a figure that came down from the first landing. The slack that prevents hesitation was too wide for them: what a wall hides of its own room barely depends on where the figure is. It is now one point of share. No walk inside the residence ends differently any more. Those that remain are on the stairs of the works, where walls wait on purpose, and under the viaduct.
 
 ## Third review: architecture that holds together
 
@@ -232,17 +316,44 @@ Two of these checks changed in this review. The exception for the wall just left
 - six crossings between the street and the viaduct show the same two pictures;
 - the table of a report names every part that gives way.
 
+`enclosure.rs` covers the six pictures of the last review, each with its opposite. Its tests fail on the version before, but for the one that checks that a wall right in front of the figure is low.
+
+- The corridor looks the same from the hall, along two ways, and from the stairs.
+- The room next door is in view, and no wall between the two moves for it. The same walls are low for a figure right behind them.
+- The landing above a stair that goes down keeps its walls, from three sides. On the last steps up to a floor, its walls wait until the figure is there.
+- A stair further away stays enclosed, and its near wall drops for a figure on its flight.
+- On the climb, the wall behind stays whole. The next landing is hidden from the flight that it covers, and shows from the half landing.
+- The house beside the terrace ends at the edge of the terrace, and nothing stands in its doorway.
+- Four walks there, back, and there again, at three rates: no part moves more than twice on the way, nothing moves at rest, and both arrivals look the same.
+
+A test also compares the 766 pieces of guardrail of both layouts with the floor each one was made for. `steady.rs` now also checks that a rail leaves with its floor. In `coherence.rs`, rails are therefore no longer compared with the posts they touch.
+
 A small angled building checks that the tall wing in front is cut, its cornice goes, and the low wing stays with its plinth.
 
 Two older tests changed. A mass in front of a room is now expected to keep its foot, where it used to vanish. The figure may step back 2 m from a doorway before the next room closes, where it was 4 m. The others pass as they were.
 
 Another test in `climb.rs` stands on each flight of both stairs of the residence, at nine places on each, and checks how much of the wall between them is drawn. A small house with two halves at different levels checks that a storey is read from its slabs. The passage from one state to another has its own tests. The older tests still run on both layouts and every foundry stage: no floor in use gives way, nothing floats, decisions settle, and the walk is the same with any view.
 
-329 tests pass, with formatting and Clippy.
+340 tests pass, with formatting and Clippy.
 
 ## Rest and cost
 
-**This review.** 1600 × 900, release build, three passes through each layout, one version after the other. Another program was running at first, so the first pair of runs on the human scale layout is left out. All passes below ran at the same pace.
+**This review.** 1600 × 900, release build, three passes through each layout, one version after the other. A game was running on the same graphics card, so frame times only compare the two versions.
+
+| | Before | Now |
+|---|---|---|
+| **Decision**, 95th / 99th percentile, human scale | 4.08 / 6.03 ms | 3.97 / 5.65 ms |
+| Decision, 95th / 99th percentile, P1 district | 0.78 / 1.02 ms | 0.74 / 1.00 ms |
+| Frame, 95th / 99th percentile, human scale | 20.7 to 21.1 / 22.8 to 23.0 ms | 21.3 to 21.7 / 23.2 to 23.4 ms |
+| Frame, 95th / 99th percentile, P1 district | 19.1 to 19.4 / 20.2 to 20.4 ms | 19.2 to 19.5 / 20.0 to 20.6 ms |
+| GPU, median, human scale | 0.60 to 0.63 ms | 0.66 to 0.68 ms |
+| Draw calls, meshes, materials, human scale | 500, 151, 17 | 500, 151, 17 |
+
+A decision costs the same. Frames follow the 60 Hz pace set by the game next to them, and are up to 0.8 ms longer at the 95th percentile. That gap is not explained: no pass or draw call was added. The numbers are twice those of the review before, which ran without the game, so the two tables do not compare.
+
+One threshold changed after these runs. The final version was measured alone on the human scale layout: 3.25 / 4.95 ms for a decision and 0.58 to 0.64 ms on the GPU. One of its three passes ran at a faster pace, so these are not set against the version before. At most 264 parts need a row in the table of the shader, where it was 287.
+
+**The third review.** 1600 × 900, release build, three passes through each layout, one version after the other. Another program was running at first, so the first pair of runs on the human scale layout is left out. All passes below ran at the same pace.
 
 | | Before | Now |
 |---|---|---|
@@ -284,13 +395,15 @@ About five minutes, with `--layout scale`.
 1. Walk from the lower street to the residence door. The building should open when you step in, and not before.
 2. In the hall, look for the doorway to the stairs.
 3. At the foot of the stairs, go back and forth between the corridor and the first steps. Nothing should change.
-4. Climb along the outer walls, then along the wall between the flights. That wall should be low when you climb behind it, and whole when you climb in front of it. Stop on a landing, on each side of its middle.
-5. Turn back in the middle of a flight, then while a wall is fading. Nothing should jump or flicker.
-6. Walk along the low street, past the kiosks. Each building should leave and return as one.
-7. Leave by the upper door, then come back through the works: catwalk, stairs, hall. Nothing should float or stand above a cut wall.
-8. Go out under the viaduct, into the passage, then to the street. The buildings in front should keep a low outline all the way. Come back to one spot of the street from both sides: it should look the same.
-9. Press F9 to compare with the older techniques, and F4 to see the city without any handling.
-10. Press F12 wherever the picture is wrong, and send the folder.
+4. From the hall, walk to the corridor and the first steps. The walls of the hall and of the corridor should stand. One may drop when you walk right behind it, and should then come back.
+5. Climb along the outer walls, then along the wall between the flights. That wall should be low when you climb behind it, and whole when you climb in front of it. Stop on a landing, on each side of its middle.
+6. Turn back in the middle of a flight, then while a wall is fading. Nothing should jump or flicker.
+7. On the second floor up and above, walk around the landing and past the stair that goes down, then climb the second stair. The floor should keep its walls, and the back of the stair its beam. Then go out by the rear door to the terrace: the house should keep a low edge.
+8. Walk along the low street, past the kiosks. Each building should leave and return as one.
+9. Leave by the upper door, then come back through the works: catwalk, stairs, hall. Nothing should float or stand above a cut wall.
+10. Go out under the viaduct, into the passage, then to the street. The buildings in front should keep a low outline all the way. Come back to one spot of the street from both sides: it should look the same.
+11. Press F9 to compare with the older techniques, and F4 to see the city without any handling.
+12. Press F12 wherever the picture is wrong, and send the folder.
 
 Then run the P1 district without `--layout`. Visit the second crossing, the gallery, the nave and the Toll House.
 
@@ -299,6 +412,9 @@ Questions for the review: does a wall that fades distract you less than one that
 ## Limits
 
 - **Not accepted in play yet.**
+- **Two edges are open in the building itself**, behind the half landings and above the court. See [above](#missing-from-the-building-not-from-the-view).
+- **Walls inside a storey now hide a little more of the next rooms.** This is the choice of this review: the boundary comes first.
+- **A wall in front of a landing drops while the figure is on it**, and rises after the first steps up.
 - **The density above is gone while inside.** This follows from the chosen view. The playtest of P1.6 had noted this loss.
 - **Solid blocks show a large dark face** where they are cut, in front of the covered street and the courtyard. Buildings in front now keep their foot, so this shows more often, as at the bottom of the pictures of the street.
 - **Posts in the street still cross the figure.** Its shape shows through them.
