@@ -57,10 +57,6 @@ impl Default for RevealSettings {
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Slot(pub u16);
 
-/// Time a wall stays low once nothing asks for it, in seconds. Turning around on a landing takes
-/// less than that. The wall right behind the figure does not wait.
-const PATIENCE: f32 = 1.2;
-
 /// What a row stands for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Key {
@@ -77,8 +73,6 @@ struct Row {
     verdict: Verdict,
     /// Still asked for by the last decision.
     wanted: bool,
-    /// Stands right behind the figure, and rises as soon as it may.
-    behind: bool,
     /// Progress toward leaving the view.
     hide: Ease,
     /// Progress of the cut from the top of the mass down to its plane.
@@ -106,11 +100,6 @@ impl Row {
         slope.extend(level - slope.dot(self.pivot))
     }
 
-    /// Time before it rises.
-    fn delay(&self, timing: &Timing) -> f32 {
-        if self.behind { timing.return_delay } else { timing.return_delay.max(PATIENCE) }
-    }
-
     /// Elevation of the plane at the pivot.
     fn level(&self) -> f32 {
         self.plane.xy().dot(self.pivot) + self.plane.z
@@ -136,7 +125,7 @@ impl Row {
     /// Brings the cut closer to its plane. A wall drops at once and takes its time to rise.
     fn slide(&mut self, timing: &Timing, seconds: f32) {
         let (delay, length) = match self.offset.z < 0.0 {
-            true => (self.delay(timing), timing.fade_in),
+            true => (timing.return_delay, timing.fade_in),
             false => (0.0, timing.fade_out),
         };
         let before = (self.sliding - delay).max(0.0);
@@ -183,6 +172,7 @@ impl Reveal {
     }
 
     /// Storeys in use of the buildings around the feet.
+    #[cfg(test)]
     pub fn storeys(&self) -> &Storeys {
         &self.storeys
     }
@@ -226,7 +216,6 @@ impl Reveal {
                 slot,
                 verdict,
                 wanted: true,
-                behind: false,
                 hide,
                 sink,
                 plane,
@@ -353,8 +342,7 @@ impl Reveal {
             }
             settle(&mut row.hide, row.wanted && hidden, timing);
             if !(row.wanted && hidden) {
-                let patient = Timing { return_delay: row.delay(timing), ..*timing };
-                settle(&mut row.sink, row.wanted, &patient);
+                settle(&mut row.sink, row.wanted, timing);
             }
         }
     }
@@ -473,13 +461,6 @@ fn update(
             storeys: &storeys,
         };
         let verdicts = scene.decide(&reveal.verdicts);
-        for (key, row) in &mut reveal.rows {
-            let index = match key {
-                Key::Mass(mass, _) => masses.assembly.index(*mass),
-                Key::Cohort(_) => None,
-            };
-            row.behind = index.is_some_and(|i| scene.backs_floor(i));
-        }
         (reveal.focus, reveal.verdicts) = (focus, verdicts);
         reveal.storeys = storeys;
         assign(&mut reveal, &world, &masses, &projection, *rules, eye, &mut sections);
@@ -660,7 +641,6 @@ mod tests {
             slot: 1,
             verdict: cut,
             wanted: true,
-            behind: false,
             hide: Ease::default(),
             sink: Ease::default(),
             plane: Vec3::new(0.5, 0.0, 1.0),
@@ -682,7 +662,6 @@ mod tests {
             slot: 1,
             verdict: Verdict { treatment: Treatment::CutAt(1.0), reason: Reason::Boundary },
             wanted: true,
-            behind: false,
             hide: Ease::default(),
             sink: Ease::OPEN,
             plane: Vec3::Z,
@@ -694,9 +673,9 @@ mod tests {
         let level = |row: &Row| row.moving_plane().z;
         row.aim(Vec3::Z * 3.0, Vec2::ZERO);
         assert_eq!(level(&row), 1.0);
-        row.slide(&timing, PATIENCE * 0.9);
+        row.slide(&timing, timing.return_delay * 0.9);
         assert_eq!(level(&row), 1.0, "still waiting");
-        row.slide(&timing, PATIENCE * 0.1 + timing.fade_in * 0.5);
+        row.slide(&timing, timing.return_delay * 0.1 + timing.fade_in * 0.5);
         assert!((1.5..2.5).contains(&level(&row)), "{}", level(&row));
         let halfway = level(&row);
         row.aim(Vec3::Z, Vec2::ZERO);

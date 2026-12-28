@@ -13,6 +13,7 @@ use strate_core::id::{SpaceId, SurfaceId};
 use strate_core::space::{Space, Spaces};
 use strate_core::structure::{Role, Structure};
 use strate_core::surface::{Footing, Portal, WalkMap};
+use strate_core::vicinity::{Entry, Vicinity};
 
 /// The world a focus is taken from.
 #[derive(Clone, Copy)]
@@ -33,8 +34,11 @@ const STOREY: f32 = 2.5;
 /// Distance added before a space that was shown is left out again. Its walls would otherwise rise
 /// and sink around every doorway.
 const LEAVE: f32 = 5.5;
-/// The same for open ground.
-const RIM: f32 = 1.0;
+/// A space just left stays in use up to this walk from it, in meters. Hesitating on its threshold
+/// would otherwise change what encloses it.
+const LINGER: f32 = 1.5;
+/// Walk to a floor of another storey from which it shows, in meters. It is where a stair ends.
+const ARRIVE: f32 = 2.5;
 /// Height of the point that stands for a doorway or a gate.
 const DOORWAY: f32 = 1.0;
 /// Highest point of the walls of a space to keep in view, in meters. A share of its clear height
@@ -63,11 +67,18 @@ pub struct Patch {
     pub space: Option<SpaceId>,
     pub floors: Vec<SurfaceId>,
     pub samples: Vec<Sample>,
+    /// Whether the figure is in it, or was a moment ago.
+    pub in_use: bool,
 }
 
 impl Patch {
     pub fn total(&self) -> f32 {
         self.samples.iter().map(|s| s.weight).sum()
+    }
+
+    /// Elevation of its lowest point.
+    pub fn lowest(&self) -> f32 {
+        self.samples.iter().map(|s| s.at.y).fold(f32::MAX, f32::min)
     }
 }
 
@@ -75,6 +86,8 @@ impl Patch {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Focus {
     pub patches: Vec<Patch>,
+    /// Connected floors around the feet, wherever they belong.
+    pub vicinity: Vicinity,
 }
 
 /// How far around the feet to look, in meters.
@@ -89,77 +102,70 @@ pub struct Reach {
 impl Focus {
     pub fn around(site: Site, footing: Footing, reach: Reach, previous: &Self) -> Self {
         let Site { map, spaces, .. } = site;
-        let next: Vec<SurfaceId> =
-            map.exits(footing.surface).map(|p| p.other(footing.surface)).collect();
-        let shown = |id: SurfaceId| id == footing.surface || next.contains(&id) || !(site.away)(id);
+        let enters = |portal: &Portal| {
+            [portal.a, portal.b].iter().all(|id| *id == footing.surface || !(site.closed)(*id))
+        };
+        let vicinity = Vicinity::around(map, footing, reach.doorway + LEAVE, enters);
+        let occupied = spaces.of_floor(footing.surface);
+        let former = |floor: SurfaceId, space: Option<&Space>| {
+            let same = |p: &&Patch| {
+                p.floors.contains(&floor) || (space.is_some() && p.space == space.map(|s| s.id))
+            };
+            previous.patches.iter().find(same)
+        };
+        // Whatever surface the feet are on, the same places show from the same spot.
+        let shown = |id: SurfaceId| {
+            let was = previous.floors().any(|f| f == id);
+            let limit = ARRIVE + if was { LINGER } else { 0.0 };
+            !(site.away)(id) || vicinity.entry(id).is_some_and(|e| e.distance < limit)
+        };
+        let mut near: Vec<(SurfaceId, Entry)> = vicinity.floors().collect();
+        near.sort_by(|a, b| a.1.distance.total_cmp(&b.1.distance).then(a.0.cmp(&b.0)));
+        let mut entered: Vec<(&Space, bool)> = occupied.iter().map(|s| (*s, true)).collect();
+        let mut open: VecDeque<SurfaceId> = VecDeque::new();
+        if occupied.is_none() {
+            open.push_back(footing.surface);
+        }
+        for (floor, entry) in near {
+            let space = spaces.of_floor(floor);
+            let former = former(floor, space);
+            let limit = reach.doorway + if former.is_some() { LEAVE } else { 0.0 };
+            if entry.distance >= limit || (entry.at.y - footing.position.y).abs() >= STOREY {
+                continue;
+            }
+            match space {
+                Some(space) if entered.iter().all(|(s, _)| s.id != space.id) => {
+                    let stays = former.is_some_and(|p| p.in_use) && entry.distance < LINGER;
+                    entered.push((space, stays));
+                }
+                Some(_) => {}
+                None => open.push_back(floor),
+            }
+        }
+        // Open ground spreads through its own portals.
         let feet = footing.position.xz();
         let away = |portal: &Portal| {
             let [a, b] = portal.ends.map(|p| p.xz());
             closest_on_segment(feet, a, b).0.distance(feet)
         };
-        let occupied = spaces.of_floor(footing.surface);
-        let near = |portal: &Portal, beyond: SurfaceId| {
-            let space = spaces.of_floor(beyond).map(|s| s.id);
-            let mut former = previous.patches.iter();
-            let shown =
-                former.any(|p| p.floors.contains(&beyond) || (space.is_some() && p.space == space));
-            let apart = (portal.middle().y - footing.position.y).abs();
-            apart < STOREY && away(portal) < reach.doorway + if shown { LEAVE } else { 0.0 }
-        };
-        let mut entered: Vec<&Space> = occupied.into_iter().collect();
-        let mut open: VecDeque<SurfaceId> = VecDeque::new();
         let mut ground: Vec<SurfaceId> = Vec::new();
-        if occupied.is_none() {
-            open.push_back(footing.surface);
-        }
-        // From a flight, the landing it leads to counts as if it were under the feet. Otherwise
-        // what surrounds it would open one step after the storey does.
-        let climbs = map.surface(footing.surface).is_some_and(|s| s.gradient() != Vec2::ZERO);
-        let ahead = next.iter().filter(|id| climbs && !(site.away)(**id));
-        let ahead = ahead.filter_map(|id| spaces.of_floor(*id));
-        for space in occupied.into_iter().chain(ahead) {
-            for (portal, beyond) in spaces.openings(map, space) {
-                let next = spaces.of_floor(beyond);
-                if !map.is_open(portal.id)
-                    || (next.is_some() && (site.closed)(beyond))
-                    || !near(portal, beyond)
-                {
-                    continue;
-                }
-                match next {
-                    Some(next) if entered.iter().all(|s| s.id != next.id) => entered.push(next),
-                    Some(_) => {}
-                    None => open.push_back(beyond),
-                }
-            }
-        }
-        // Open ground spreads through its own portals. A space beyond one shows only when close.
         while let Some(floor) = open.pop_front() {
             if ground.contains(&floor) {
                 continue;
             }
             ground.push(floor);
-            for portal in map.exits(floor).filter(|p| away(p) < reach.ground + RIM) {
+            for portal in map.exits(floor).filter(|p| away(p) < reach.ground) {
                 let beyond = portal.other(floor);
-                match spaces.of_floor(beyond) {
-                    Some(next) => {
-                        if !(site.closed)(beyond)
-                            && near(portal, beyond)
-                            && entered.iter().all(|s| s.id != next.id)
-                        {
-                            entered.push(next);
-                        }
-                    }
-                    None if away(portal) < reach.ground => open.push_back(beyond),
-                    None => {}
+                if spaces.of_floor(beyond).is_none() {
+                    open.push_back(beyond);
                 }
             }
         }
         ground.retain(|id| shown(*id));
-        let patch = |space: &&Space| {
+        let patch = |&(space, in_use): &(&Space, bool)| {
             let floors: Vec<_> = space.floors.iter().copied().filter(|id| shown(*id)).collect();
             if floors.len() == space.floors.len() || Some(space.id) == occupied.map(|s| s.id) {
-                return indoors(site, space);
+                return Patch { in_use, ..indoors(site, space) };
             }
             arrival(map, floors)
         };
@@ -171,7 +177,7 @@ impl Focus {
             patches.insert(at, patch);
         }
         patches.retain(|p| !p.samples.is_empty());
-        Self { patches }
+        Self { patches, vicinity }
     }
 
     pub fn floors(&self) -> impl Iterator<Item = SurfaceId> + '_ {
@@ -249,7 +255,12 @@ fn indoors(site: Site, space: &Space) -> Patch {
     };
     let doorways = spaces.openings(map, space).map(|(portal, _)| doorway(portal));
     let marks = doorways.chain(columns(site, space)).chain(walls(map, space)).collect();
-    Patch { space: Some(space.id), floors: space.floors.clone(), samples: sampled(grid, marks) }
+    Patch {
+        space: Some(space.id),
+        floors: space.floors.clone(),
+        samples: sampled(grid, marks),
+        in_use: false,
+    }
 }
 
 /// Floors of the next storey, before the rest of it shows.
@@ -260,7 +271,7 @@ fn arrival(map: &WalkMap, floors: Vec<SurfaceId>) -> Patch {
         points.map(|at| Sample { at: at + Vec3::Y * 0.05, weight: 1.0 }).collect()
     };
     let samples = sampled(grid, Vec::new());
-    Patch { space: None, floors, samples }
+    Patch { space: None, floors, samples, in_use: false }
 }
 
 /// Streets, docks, and bridges within reach. Points matter less toward the rim, so that none
@@ -285,7 +296,7 @@ fn outdoors(map: &WalkMap, floors: Vec<SurfaceId>, feet: Vec2, reach: f32) -> Pa
         .map(doorway)
         .collect();
     let samples = sampled(grid, gates);
-    Patch { space: None, floors, samples }
+    Patch { space: None, floors, samples, in_use: false }
 }
 
 #[cfg(test)]

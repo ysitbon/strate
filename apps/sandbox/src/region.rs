@@ -15,7 +15,7 @@ use crate::LogicalWorld;
 use crate::dissolve::Paint;
 use crate::explorer::{Explorer, Intent};
 use crate::measure::Costs;
-use crate::occlusion::Bulk;
+use crate::occlusion::{Bulk, Masking, OcclusionSettings};
 use crate::preview::{NODES, Path, Preview, look_ahead};
 use crate::schedule::Phase;
 
@@ -168,6 +168,8 @@ pub struct Region {
     stretch: Ease,
     floors: Vec<SurfaceId>,
     cut: bool,
+    /// Masses give way on their own, and only the body is left to look after.
+    body_only: bool,
 }
 
 impl Region {
@@ -296,7 +298,8 @@ impl Region {
 
     /// Prepares the search for geometry between the eye and the region, at its full reach.
     pub fn scope(&self, eye: Vec3, radius: f32) -> Scope {
-        let lobes: Vec<Lobe> = self.lobes_within(1.0).collect();
+        let count = if self.body_only { 1 } else { LOBES };
+        let lobes: Vec<Lobe> = self.lobes_within(1.0).take(count).collect();
         let points = || lobes.iter().flat_map(|l| l.ends);
         let center = points().sum::<Vec3>() / (2 * lobes.len()).max(1) as f32;
         let spread = points().map(|p| p.distance(center)).fold(0.0, f32::max) + radius;
@@ -306,7 +309,8 @@ impl Region {
 
     /// Everything to keep in view, the body first.
     pub fn lobes(&self) -> impl Iterator<Item = Lobe> + '_ {
-        self.lobes_within(AT_REST + (1.0 - AT_REST) * self.stretch.weight())
+        let count = if self.body_only { 1 } else { LOBES };
+        self.lobes_within(AT_REST + (1.0 - AT_REST) * self.stretch.weight()).take(count)
     }
 
     /// The same, for a given share of the way ahead.
@@ -484,6 +488,7 @@ pub fn update(
     world: Res<LogicalWorld>,
     intent: Res<Intent>,
     settings: Res<RegionSettings>,
+    masking: Res<OcclusionSettings>,
     explorer: Single<&Explorer>,
     mut region: ResMut<Region>,
     mut costs: ResMut<Costs>,
@@ -494,6 +499,7 @@ pub fn update(
     let ahead =
         look_ahead(&world.0.map, solids, &BODY, footing, heading, settings.anticipation.max(0.1));
     let moving = intent.direction != Vec2::ZERO;
+    region.body_only = masking.masking() == Masking::Hybrid;
     region.follow(
         footing.position,
         &ahead,

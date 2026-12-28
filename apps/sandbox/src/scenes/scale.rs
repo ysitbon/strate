@@ -90,6 +90,68 @@ const SHOTS: &[Shot] = &[
 ];
 
 const CLIPS: &[Clip] = &[
+    // Reported by the project owner during the review of P1.6.2.
+    Clip {
+        name: "passing-the-houses",
+        actions: &[
+            Place("low/east", 38.5, 4.0),
+            Wait(0.4),
+            Along(&[[34.2, 4.0]]),
+            Wait(0.8),
+            Along(&[[38.5, 4.0]]),
+            Wait(0.8),
+            Along(&[[34.2, 4.0], [36.2, 4.0], [34.2, 4.0]]),
+            Wait(0.5),
+        ],
+    },
+    Clip {
+        name: "at-the-shop-door",
+        actions: &[
+            Place("infill/shop", 18.2, -3.0),
+            Wait(0.5),
+            Along(&[[17.2, -0.9]]),
+            Wait(0.8),
+            Along(&[[19.2, -1.0]]),
+            Wait(0.8),
+        ],
+    },
+    Clip {
+        name: "hesitating-at-the-stairs",
+        actions: &[
+            Place("residence/corridor", 3.4, -15.4),
+            Wait(0.6),
+            Along(&[[3.0, -17.2], [3.4, -15.9], [2.6, -17.2], [3.4, -16.2], [3.0, -17.2]]),
+            Wait(0.6),
+            Along(&[[3.4, -16.3], [3.2, -16.8], [3.4, -16.3], [3.2, -16.8]]),
+            Wait(0.8),
+        ],
+    },
+    Clip {
+        name: "stopping-at-the-turn",
+        actions: &[
+            Place("residence/first/0/up", 2.1, -20.6),
+            Along(&[[2.1, -22.5]]),
+            Wait(1.4),
+            Along(&[[4.8, -22.5]]),
+            Wait(1.4),
+            Along(&[[4.8, -20.8], [4.8, -22.4], [2.1, -22.4]]),
+            Wait(1.0),
+            Along(&[[4.8, -22.4], [4.8, -20.8]]),
+            Wait(0.8),
+        ],
+    },
+    Clip {
+        name: "on-the-upper-flight",
+        actions: &[
+            Place("residence/first/1/half", 2.1, -22.4),
+            Along(&[[4.7, -22.4], [4.7, -20.8]]),
+            Wait(1.2),
+            Along(&[[4.7, -17.6]]),
+            Wait(1.0),
+            Along(&[[4.7, -20.8]]),
+            Wait(1.2),
+        ],
+    },
     Clip {
         name: "entering-the-building",
         actions: &[
