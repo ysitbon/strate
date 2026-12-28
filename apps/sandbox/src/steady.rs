@@ -487,3 +487,27 @@ fn what_gives_way_does_so_in_place() {
         }
     }
 }
+
+/// A hall holds its stairs and what spans it above. A footbridge that hides the first flight
+/// stays away for the whole climb, although it passes within reach of the stair.
+#[test]
+fn what_hangs_over_a_stair_stays_away_while_it_is_climbed() {
+    for rate in RATES {
+        let mut walk = Walk::starting(rate, "works/stairs/0/up", [-40.2, -0.4]);
+        let over: BTreeSet<PartId> = {
+            let world = walk.app.world().resource::<LogicalWorld>();
+            let parts = world.0.structure.parts().filter(|p| p.name.contains("works/catwalk"));
+            // Its two end posts stand on the landing above, which stays in view.
+            parts.filter(|p| p.shape.bounds().max.x > -36.0).map(|p| p.id).collect()
+        };
+        assert!(!over.is_empty());
+        let mut seen = BTreeSet::new();
+        let up = [[-40.2, -8.0], [-37.7, -8.6], [-37.7, -1.0]];
+        walk.along(&up, |app| {
+            let shown = drawn(app).into_iter().filter(|p| over.contains(&p.part));
+            seen.extend(shown.filter(|p| p.height > SEEN).map(|p| p.part));
+        });
+        let seen: Vec<_> = seen.into_iter().map(|part| name(&walk.app, part)).collect();
+        assert!(seen.is_empty(), "{rate} Hz: {seen:?}");
+    }
+}

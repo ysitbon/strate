@@ -25,11 +25,14 @@ pub struct Site<'a> {
     pub away: &'a dyn Fn(SurfaceId) -> bool,
     /// Floors of a building that the figure has not entered.
     pub closed: &'a dyn Fn(SurfaceId) -> bool,
+    /// Floors of the storey in use of a declared building.
+    pub level: &'a dyn Fn(SurfaceId) -> bool,
 }
 
 /// Points in one patch, so that a set of them fits in a word.
 const SAMPLES: usize = 64;
 /// Height between the feet and a doorway from which it belongs to another storey, in meters.
+/// A declared building tells its storeys itself.
 const STOREY: f32 = 2.5;
 /// Distance added before a space that was shown is left out again. Its walls would otherwise rise
 /// and sink around every doorway.
@@ -130,7 +133,8 @@ impl Focus {
             let space = spaces.of_floor(floor);
             let former = former(floor, space);
             let limit = reach.doorway + if former.is_some() { LEAVE } else { 0.0 };
-            if entry.distance >= limit || (entry.at.y - footing.position.y).abs() >= STOREY {
+            let apart = (entry.at.y - footing.position.y).abs() >= STOREY && !(site.level)(floor);
+            if entry.distance >= limit || apart {
                 continue;
             }
             match space {
@@ -311,7 +315,14 @@ mod tests {
         let footing = Footing { surface: surface.id, position: surface.at(Vec2::new(x, z)) };
         let District { map, spaces, structure, .. } = district;
         Focus::around(
-            Site { map, spaces, structure, away: &|_| false, closed: &|_| false },
+            Site {
+                map,
+                spaces,
+                structure,
+                away: &|_| false,
+                closed: &|_| false,
+                level: &|_| false,
+            },
             footing,
             REACH,
             previous,
