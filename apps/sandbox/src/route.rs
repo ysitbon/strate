@@ -22,6 +22,11 @@ impl Route {
         Self(legs.flat_map(|route| route.waypoints).collect())
     }
 
+    /// Straight lines between places in plan. The floors decide the elevation.
+    pub fn along(places: &[[f32; 2]]) -> Self {
+        Self(places.iter().map(|[x, z]| Vec3::new(*x, 0.0, *z)).collect())
+    }
+
     /// Direction to walk from here, or zero at the end.
     pub fn direction(&mut self, here: Vec3) -> Vec2 {
         while self.0.front().is_some_and(|p| (p - here).xz().length() < 0.15) {

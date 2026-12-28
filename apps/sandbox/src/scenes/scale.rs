@@ -5,7 +5,7 @@ use std::f32::consts::FRAC_1_SQRT_2;
 use bevy::prelude::*;
 use district_demo::SCALE_OWNERS;
 
-use super::scene::Action::{Follow, Place, Wait, Walk};
+use super::scene::Action::{Along, Follow, Place, Wait, Walk};
 use super::scene::{Clip, Cut, Scene, Shot, View, shot, walk};
 use crate::camera::{Framing, Orbit};
 
@@ -123,6 +123,34 @@ const CLIPS: &[Clip] = &[
             Wait(0.8),
             Follow(&["residence/first/1", "residence/first/1/half"]),
             Wait(0.8),
+        ],
+    },
+    // Against the outer walls of the stairwell, then against the wall between the flights.
+    Clip {
+        name: "climbing-along-the-walls",
+        actions: &[
+            Place("residence/first/0", 1.4, -17.0),
+            Along(&[[1.4, -23.2], [5.5, -23.2], [5.5, -16.9], [1.4, -16.9]]),
+            Along(&[[1.4, -23.2], [5.5, -23.2], [5.5, -16.9]]),
+            Wait(0.4),
+        ],
+    },
+    Clip {
+        name: "climbing-along-the-spine",
+        actions: &[
+            Place("residence/first/0", 2.9, -17.0),
+            Along(&[[2.9, -21.8], [4.0, -21.8], [4.0, -18.3], [2.9, -18.3]]),
+            Along(&[[2.9, -21.8], [4.0, -21.8], [4.0, -18.3]]),
+            Wait(0.4),
+        ],
+    },
+    Clip {
+        name: "coming-down-along-the-walls",
+        actions: &[
+            Place("residence/first/2", 5.5, -17.0),
+            Along(&[[5.5, -23.2], [1.4, -23.2], [1.4, -16.9], [5.5, -16.9]]),
+            Along(&[[5.5, -23.2], [1.4, -23.2], [1.4, -16.9]]),
+            Wait(0.4),
         ],
     },
     Clip {

@@ -142,6 +142,10 @@ impl Ease {
         self.value <= 0.0
     }
 
+    pub fn is_open(self) -> bool {
+        self.value >= 1.0
+    }
+
     pub fn weight(self) -> f32 {
         self.value * self.value * (3.0 - 2.0 * self.value)
     }

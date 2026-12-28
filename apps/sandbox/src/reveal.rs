@@ -19,12 +19,12 @@ use crate::explorer::Explorer;
 use crate::focus::{Focus, Reach, Site};
 use crate::joints::UNDER_FLOOR;
 use crate::measure::Costs;
-use crate::occlusion::OcclusionSettings;
+use crate::occlusion::{Masking, OcclusionSettings};
 use crate::projection::{Projection, Section};
 use crate::region::{self, Ease, Region, Timing};
 use crate::schedule::Phase;
 use crate::verdict::{
-    Masses, Reason, Scene, Treatment, Verdict, VerdictSettings, Verdicts, nearest_floor,
+    Masses, Reason, Scene, Storeys, Treatment, Verdict, VerdictSettings, Verdicts, floor_behind,
 };
 
 /// Rows of the table, shared with the shader. The first one means "whole".
@@ -40,8 +40,6 @@ pub struct RevealSettings {
     pub reach: f32,
     /// Distance to a doorway at which the next room starts to show, in meters.
     pub approach: f32,
-    /// Distance walked to a place that still shows, when masses open along the lines of sight.
-    pub walk: f32,
     pub timing: Timing,
 }
 
@@ -50,8 +48,7 @@ impl Default for RevealSettings {
         Self {
             reach: 8.0,
             approach: 3.5,
-            walk: 5.0,
-            timing: Timing { fade_out: 0.35, fade_in: 0.5, return_delay: 0.35 },
+            timing: Timing { fade_out: 0.25, fade_in: 0.25, return_delay: 0.1 },
         }
     }
 }
@@ -59,6 +56,10 @@ impl Default for RevealSettings {
 /// Row of the table that a section reads. Zero when nothing applies to it.
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Slot(pub u16);
+
+/// Time a wall stays low once nothing asks for it, in seconds. Turning around on a landing takes
+/// less than that. The wall right behind the figure does not wait.
+const PATIENCE: f32 = 1.2;
 
 /// What a row stands for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -76,6 +77,8 @@ struct Row {
     verdict: Verdict,
     /// Still asked for by the last decision.
     wanted: bool,
+    /// Stands right behind the figure, and rises as soon as it may.
+    behind: bool,
     /// Progress toward leaving the view.
     hide: Ease,
     /// Progress of the cut from the top of the mass down to its plane.
@@ -86,6 +89,11 @@ struct Row {
     span: f32,
     /// Middle of the mass in plan.
     pivot: Vec2,
+    /// What the former plane adds to this one while the cut slides between them: slope, then
+    /// elevation at the pivot.
+    offset: Vec3,
+    /// Time since the plane changed, in seconds.
+    sliding: f32,
 }
 
 impl Row {
@@ -93,9 +101,49 @@ impl Row {
     /// flat roof is never sliced askew.
     fn moving_plane(&self) -> Vec3 {
         let progress = self.sink.weight();
-        let slope = self.plane.xy() * progress;
-        let level = self.plane.xy().dot(self.pivot) + self.plane.z + self.span * (1.0 - progress);
+        let slope = (self.plane.xy() + self.offset.xy()) * progress;
+        let level = self.level() + self.offset.z * progress + self.span * (1.0 - progress);
         slope.extend(level - slope.dot(self.pivot))
+    }
+
+    /// Time before it rises.
+    fn delay(&self, timing: &Timing) -> f32 {
+        if self.behind { timing.return_delay } else { timing.return_delay.max(PATIENCE) }
+    }
+
+    /// Elevation of the plane at the pivot.
+    fn level(&self) -> f32 {
+        self.plane.xy().dot(self.pivot) + self.plane.z
+    }
+
+    /// Aims at another plane without moving what is drawn.
+    fn aim(&mut self, plane: Vec3, pivot: Vec2) {
+        if plane == self.plane && pivot == self.pivot {
+            return;
+        }
+        let former = self.plane.xy().extend(self.level()) + self.offset;
+        (self.plane, self.pivot) = (plane, pivot);
+        if !self.sink.is_closed() {
+            let rises = self.offset.z < 0.0;
+            self.offset = former - plane.xy().extend(self.level());
+            // A wall that keeps waiting to rise does not start to wait again.
+            if !(rises && self.offset.z < 0.0) {
+                self.sliding = 0.0;
+            }
+        }
+    }
+
+    /// Brings the cut closer to its plane. A wall drops at once and takes its time to rise.
+    fn slide(&mut self, timing: &Timing, seconds: f32) {
+        let (delay, length) = match self.offset.z < 0.0 {
+            true => (self.delay(timing), timing.fade_in),
+            false => (0.0, timing.fade_out),
+        };
+        let before = (self.sliding - delay).max(0.0);
+        self.sliding += seconds;
+        let step = (self.sliding - delay).max(0.0) - before;
+        let left = length - before;
+        self.offset *= if step >= left { 0.0 } else { 1.0 - step / left };
     }
 }
 
@@ -113,6 +161,7 @@ pub struct Shown {
 #[derive(Resource, Default)]
 pub struct Reveal {
     focus: Focus,
+    storeys: Storeys,
     verdicts: Verdicts,
     rows: BTreeMap<Key, Row>,
     /// Number of the cohort each mass left with.
@@ -131,6 +180,11 @@ pub struct Reveal {
 impl Reveal {
     pub fn focus(&self) -> &Focus {
         &self.focus
+    }
+
+    /// Storeys in use of the buildings around the feet.
+    pub fn storeys(&self) -> &Storeys {
+        &self.storeys
     }
 
     pub fn verdicts(&self) -> &Verdicts {
@@ -164,17 +218,22 @@ impl Reveal {
                 Key::Cohort(_) => None,
             };
             let (hide, sink) = sibling.map(|r| (r.hide, r.sink)).unwrap_or_default();
+            let (plane, pivot) = sibling.map(|r| (r.plane, r.pivot)).unwrap_or_default();
+            let (offset, sliding) = sibling.map(|r| (r.offset, r.sliding)).unwrap_or_default();
             let next = self.rows.len() as u16 + 1;
             let slot = self.free.pop().or((usize::from(next) < SLOTS).then_some(next))?;
             let row = Row {
                 slot,
                 verdict,
                 wanted: true,
+                behind: false,
                 hide,
                 sink,
-                plane: Vec3::ZERO,
+                plane,
                 span: 0.0,
-                pivot: Vec2::ZERO,
+                pivot,
+                offset,
+                sliding,
             };
             self.rows.insert(key, row);
         }
@@ -187,6 +246,31 @@ impl Reveal {
         let own = own.filter(|(key, _)| matches!(key, Key::Mass(id, _) if *id == mass));
         let shared = || self.rows.get(&Key::Cohort(*self.cohorts.get(&mass)?));
         own.map(|(_, row)| row).or_else(shared)
+    }
+
+    /// Whether a detail can read the row of its mass without a jump on screen.
+    fn may_join(&self, detail: PartId, host: PartId) -> bool {
+        if detail == host {
+            return true;
+        }
+        let gone = |r: &Row| r.hide.is_open();
+        match (self.any_row(detail), self.any_row(host)) {
+            (None, _) => true,
+            (Some(own), Some(host)) => gone(own) && gone(host),
+            (Some(_), None) => false,
+        }
+    }
+
+    /// Lets a detail go on alone from where its mass stands.
+    fn inherit(&mut self, detail: PartId, host: PartId) {
+        if self.any_row(detail).is_some() {
+            return;
+        }
+        if let Some(row) = self.any_row(host).copied()
+            && let Some(own) = self.row(Key::Mass(detail, None), row.verdict)
+        {
+            *own = Row { slot: own.slot, wanted: false, ..row };
+        }
     }
 
     fn form(&mut self) -> Key {
@@ -249,7 +333,7 @@ impl Reveal {
     }
 
     fn advance(&mut self, timing: &Timing, seconds: f32, cut: bool) {
-        let settle = |ease: &mut Ease, on: bool| {
+        let settle = |ease: &mut Ease, on: bool, timing: &Timing| {
             if cut {
                 *ease = if on { Ease::OPEN } else { Ease::default() };
             } else {
@@ -258,8 +342,20 @@ impl Reveal {
         };
         for row in self.rows.values_mut() {
             let hidden = row.verdict.treatment == Treatment::Hidden;
-            settle(&mut row.hide, row.wanted && hidden);
-            settle(&mut row.sink, row.wanted && !hidden);
+            // Nobody sees where the top of a hidden mass stands. It comes back already cut, and
+            // it leaves as it is.
+            if cut || row.hide.is_open() || row.sink.is_closed() {
+                row.offset = Vec3::ZERO;
+            }
+            row.slide(timing, seconds);
+            if row.hide.is_open() {
+                row.sink = if row.wanted && !hidden { Ease::OPEN } else { Ease::default() };
+            }
+            settle(&mut row.hide, row.wanted && hidden, timing);
+            if !(row.wanted && hidden) {
+                let patient = Timing { return_delay: row.delay(timing), ..*timing };
+                settle(&mut row.sink, row.wanted, &patient);
+            }
         }
     }
 
@@ -316,7 +412,7 @@ fn index(
     costs.index = start.elapsed();
 }
 
-pub fn update(
+fn update(
     time: Res<Time>,
     world: Res<LogicalWorld>,
     (mode, masking, region): (Res<ViewMode>, Res<OcclusionSettings>, Res<Region>),
@@ -333,7 +429,7 @@ pub fn update(
     if world.is_changed() {
         reveal.planes.clear();
     }
-    if *mode != ViewMode::Player || !masking.masking().removes_masses() {
+    if *mode != ViewMode::Player || masking.masking() != Masking::Hybrid {
         if !reveal.rows.is_empty() || reveal.judged_from.is_some() {
             reveal.clear();
             for (_, mut slot) in &mut sections {
@@ -359,8 +455,11 @@ pub fn update(
             // Nothing on screen to be consistent with.
             (reveal.focus, reveal.verdicts) = default();
         }
-        let focus =
-            Focus::around(Site { map, spaces, structure }, explorer.footing, reach, &reveal.focus);
+        let storeys = masses.storeys(feet, &reveal.verdicts);
+        let away = |floor| masses.is_away(map, floor, &storeys);
+        let closed = |floor| masses.is_closed(map, floor, &storeys);
+        let site = Site { map, spaces, structure, away: &away, closed: &closed };
+        let focus = Focus::around(site, explorer.footing, reach, &reveal.focus);
         let footing = explorer.footing;
         let scene = Scene {
             map,
@@ -371,10 +470,19 @@ pub fn update(
             footing,
             eye,
             settings: *rules,
+            storeys: &storeys,
         };
         let verdicts = scene.decide(&reveal.verdicts);
+        for (key, row) in &mut reveal.rows {
+            let index = match key {
+                Key::Mass(mass, _) => masses.assembly.index(*mass),
+                Key::Cohort(_) => None,
+            };
+            row.behind = index.is_some_and(|i| scene.backs_floor(i));
+        }
         (reveal.focus, reveal.verdicts) = (focus, verdicts);
-        assign(&mut reveal, &world, &masses, &projection, *rules, &mut sections);
+        reveal.storeys = storeys;
+        assign(&mut reveal, &world, &masses, &projection, *rules, eye, &mut sections);
     }
     reveal.advance(&settings.timing, time.delta_secs(), cut);
     if reveal.release() {
@@ -396,6 +504,7 @@ fn assign(
     masses: &Masses,
     projection: &Projection,
     rules: VerdictSettings,
+    eye: Vec3,
     sections: &mut Query<(&Section, &mut Slot)>,
 ) {
     let map = &world.0.map;
@@ -424,7 +533,10 @@ fn assign(
     for (&part, &verdict) in &verdicts {
         let host = assembly.index(part).map_or(part, |i| assembly.parts()[assembly.host(i)]);
         let alike = verdicts.get(&host).is_some_and(|v| v.treatment == verdict.treatment);
-        let mass = if alike { host } else { part };
+        let mass = if alike && reveal.may_join(part, host) { host } else { part };
+        if mass != host {
+            reveal.inherit(mass, host);
+        }
         let Some(solid) = world.0.structure.part(mass).map(|p| p.shape) else {
             continue;
         };
@@ -440,7 +552,7 @@ fn assign(
                 Treatment::Hidden => (None, Vec3::ZERO),
                 Treatment::CutAt(level) => (None, Vec3::Z * (level - UNDER_FLOOR)),
                 Treatment::CutAlongFloors => {
-                    let Some(floor) = nearest_floor(map, shown.iter().copied(), at) else {
+                    let Some(floor) = floor_behind(map, shown.iter().copied(), at, eye) else {
                         continue;
                     };
                     let slope = floor.gradient();
@@ -469,8 +581,7 @@ fn assign(
                 (row.wanted, row.verdict, row.span) = (true, verdict, 0.0);
             }
             if verdict.treatment != Treatment::Hidden {
-                row.plane = plane;
-                row.pivot = pivot;
+                row.aim(plane, pivot);
                 let top = section.bounds.bounds().max.y;
                 row.span = row.span.max(top - plane.xy().dot(pivot) - plane.z);
             }
@@ -549,15 +660,49 @@ mod tests {
             slot: 1,
             verdict: cut,
             wanted: true,
+            behind: false,
             hide: Ease::default(),
             sink: Ease::default(),
             plane: Vec3::new(0.5, 0.0, 1.0),
             span: 4.0,
             pivot: Vec2::new(10.0, 3.0),
+            offset: Vec3::ZERO,
+            sliding: 0.0,
         };
         assert_eq!(row.moving_plane(), Vec3::new(0.0, 0.0, 10.0));
         row.sink = Ease::OPEN;
         assert!(row.moving_plane().distance(row.plane) < 1e-5);
+    }
+
+    /// A cut that changes height slides there. It drops at once and waits before it rises.
+    #[test]
+    fn a_cut_slides_to_its_next_height() {
+        let timing = RevealSettings::default().timing;
+        let mut row = Row {
+            slot: 1,
+            verdict: Verdict { treatment: Treatment::CutAt(1.0), reason: Reason::Boundary },
+            wanted: true,
+            behind: false,
+            hide: Ease::default(),
+            sink: Ease::OPEN,
+            plane: Vec3::Z,
+            span: 4.0,
+            pivot: Vec2::ZERO,
+            offset: Vec3::ZERO,
+            sliding: 0.0,
+        };
+        let level = |row: &Row| row.moving_plane().z;
+        row.aim(Vec3::Z * 3.0, Vec2::ZERO);
+        assert_eq!(level(&row), 1.0);
+        row.slide(&timing, PATIENCE * 0.9);
+        assert_eq!(level(&row), 1.0, "still waiting");
+        row.slide(&timing, PATIENCE * 0.1 + timing.fade_in * 0.5);
+        assert!((1.5..2.5).contains(&level(&row)), "{}", level(&row));
+        let halfway = level(&row);
+        row.aim(Vec3::Z, Vec2::ZERO);
+        assert!((level(&row) - halfway).abs() < 1e-5);
+        row.slide(&timing, timing.fade_out);
+        assert!((level(&row) - 1.0).abs() < 1e-5, "no wait on the way down");
     }
 
     #[test]

@@ -1,11 +1,9 @@
-//! Keeps the figure and its surroundings in sight, by one of several techniques.
+//! Keeps the figure and its surroundings in sight, by one of three techniques.
 //!
-//! The one in use opens masses along the lines of sight to the places within a few steps, see
-//! `places`, `sightlines`, and `apertures`. The older ones stay available for comparison. The
-//! first one, from P1, hides whole sections that meet a line of sight. The second one opens
-//! them locally, see `veil` and `dissolve`. The third one also removes or cuts whole masses,
-//! see `verdict` and `reveal`, and works with or without the local opening. Only the view
-//! changes. Floors, collisions, and routes are untouched.
+//! The first one, from P1, hides whole sections that meet a line of sight. The second one
+//! opens them locally, see `veil` and `dissolve`. The third one also removes or cuts whole
+//! masses, see `verdict` and `reveal`. The older ones stay available for comparison. Only the
+//! view changes. Floors, collisions, and routes are untouched.
 
 use std::time::Instant;
 
@@ -63,10 +61,6 @@ pub enum Masking {
     Dissolve,
     /// Masses that hide the surroundings are removed or cut, then the shader opens the rest.
     Hybrid,
-    /// The same masses are removed or cut, and nothing opens locally.
-    Cuts,
-    /// Masses open along the lines of sight to the places the figure can walk to.
-    Sightlines,
 }
 
 impl Masking {
@@ -75,28 +69,12 @@ impl Masking {
         matches!(self, Self::Dissolve | Self::Hybrid)
     }
 
-    /// Whether whole masses are removed or cut.
-    pub fn removes_masses(self) -> bool {
-        matches!(self, Self::Hybrid | Self::Cuts)
-    }
-
-    pub fn opens_along_sight(self) -> bool {
-        self == Self::Sightlines
-    }
-
-    /// Whether the shader realizes the decisions. The technique from P1 does without it.
-    pub fn uses_shader(self) -> bool {
-        self.opens_locally() || self.removes_masses() || self.opens_along_sight()
-    }
-
     /// Order of the comparison key.
     fn next(self) -> Self {
         match self {
-            Self::Sightlines => Self::Hybrid,
-            Self::Hybrid => Self::Cuts,
-            Self::Cuts => Self::Dissolve,
+            Self::Hybrid => Self::Dissolve,
             Self::Dissolve => Self::Legacy,
-            Self::Legacy | Self::Off => Self::Sightlines,
+            Self::Legacy | Self::Off => Self::Hybrid,
         }
     }
 }
@@ -112,7 +90,7 @@ impl OcclusionSettings {
     /// `Off` keeps the new technique ready for the first toggle.
     pub fn starting_with(masking: Masking) -> Self {
         match masking {
-            Masking::Off => Self { enabled: false, technique: Masking::Sightlines },
+            Masking::Off => Self { enabled: false, technique: Masking::Hybrid },
             technique => Self { enabled: true, technique },
         }
     }
@@ -131,27 +109,22 @@ pub struct Sight {
     pub defects: Vec<Vec3>,
 }
 
-/// Screen marker used only while the figure cannot be seen.
-#[derive(Component)]
-struct Marker;
-
 pub fn plugin(app: &mut App) {
-    app.insert_resource(OcclusionSettings::starting_with(Masking::Sightlines))
+    app.insert_resource(OcclusionSettings::starting_with(Masking::Hybrid))
         .init_resource::<Sight>()
-        .add_systems(Startup, spawn_marker)
         .add_systems(Update, toggle.in_set(Phase::Edit))
         .add_systems(
             Update,
             hide_occluders
                 .run_if(|settings: Res<OcclusionSettings>| {
                     // One last pass after a switch restores what is still hidden.
-                    !settings.masking().uses_shader() || settings.is_changed()
+                    !settings.masking().opens_locally() || settings.is_changed()
                 })
                 // Both report what they see. The one that no longer applies goes first.
                 .after(veil::veil)
                 .in_set(Phase::Occlude),
         )
-        .add_systems(Update, (record_defect, place_marker).chain().after(Phase::Occlude));
+        .add_systems(Update, record_defect.after(Phase::Occlude));
 }
 
 fn toggle(keys: Res<ButtonInput<KeyCode>>, mut settings: ResMut<OcclusionSettings>) {
@@ -272,7 +245,7 @@ fn hide_occluders(
             commands.entity(entity).insert(Hidden { clear_for: 0.0, level: 1.0 });
         }
     }
-    if settings.masking().uses_shader() {
+    if settings.masking().opens_locally() {
         // Only here to restore. The local opening judges what it leaves in view.
         return;
     }
@@ -329,40 +302,4 @@ fn record_defect(
     let name = world.0.map.surface(explorer.footing.surface).map_or("nowhere", |s| &s.name);
     warn!("the figure is hidden at {at:.1} on {name}");
     sight.defects.push(at);
-}
-
-fn spawn_marker(mut commands: Commands) {
-    commands.spawn((
-        Marker,
-        Node {
-            position_type: PositionType::Absolute,
-            width: px(16),
-            height: px(16),
-            border: px(3).all(),
-            ..default()
-        },
-        BorderColor::all(Color::srgb(1.0, 0.45, 0.15)),
-        Visibility::Hidden,
-    ));
-}
-
-fn place_marker(
-    sight: Res<Sight>,
-    explorer: Single<&Explorer>,
-    camera: Single<(&Camera, &Transform), With<Camera3d>>,
-    marker: Single<(&mut Node, &mut Visibility), With<Marker>>,
-) {
-    let (mut node, mut visibility) = marker.into_inner();
-    let (camera, eye) = camera.into_inner();
-    let body = explorer.footing.position + Vec3::Y * 0.9;
-    let at = camera.world_to_viewport(&GlobalTransform::from(*eye), body);
-    match at {
-        Ok(at) if sight.lost => {
-            (node.left, node.top) = (px(at.x - 8.0), px(at.y - 8.0));
-            visibility.set_if_neq(Visibility::Inherited);
-        }
-        _ => {
-            visibility.set_if_neq(Visibility::Hidden);
-        }
-    }
 }

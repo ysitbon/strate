@@ -1,9 +1,10 @@
 //! Playable graybox of the authored layouts.
 
-mod apertures;
 mod bench;
 mod camera;
 mod capture;
+#[cfg(test)]
+mod climb;
 mod cutaway;
 mod diagnostics;
 mod display;
@@ -27,11 +28,8 @@ mod noise;
 mod occlusion;
 mod options;
 mod overlays;
-mod places;
 mod preview;
 mod projection;
-#[cfg(test)]
-mod quarters;
 mod record;
 mod region;
 mod replay;
@@ -41,12 +39,10 @@ mod route;
 mod scenes;
 mod schedule;
 mod series;
-mod sightlines;
+mod silhouette;
 mod snapshot;
 mod spots;
 mod still;
-#[cfg(test)]
-mod strides;
 mod suspects;
 mod sweep;
 mod trace;
@@ -55,8 +51,6 @@ mod tuning;
 mod variants;
 mod veil;
 mod verdict;
-#[cfg(test)]
-mod witness;
 
 use std::time::Instant;
 
@@ -114,20 +108,14 @@ fn main() -> AppExit {
     .add_plugins((schedule::plugin, measure::plugin, lighting::plugin, display::plugin))
     .add_plugins((dissolve::render_plugin, dissolve::plugin, veil::plugin, reveal::plugin))
     .add_plugins((edits::plugin, explorer::plugin, camera::plugin, occlusion::plugin))
-    .add_plugins((
-        projection::plugin,
-        gates::plugin,
-        cutaway::plugin,
-        region::plugin,
-        apertures::plugin,
-    ))
+    .add_plugins((projection::plugin, gates::plugin, cutaway::plugin, region::plugin))
     .add_plugins((
         diagnostics::plugin,
         overlays::plugin,
         region::overlay_plugin,
         evidence::overlay_plugin,
         reveal::overlay_plugin,
-        apertures::overlay_plugin,
+        silhouette::plugin,
         tuning::plugin,
         trail::plugin,
         snapshot::plugin,
@@ -145,7 +133,7 @@ fn main() -> AppExit {
             app.add_plugins(capture::plugin(directory));
         }
         Run::Record(directory) => {
-            app.add_plugins(record::plugin(directory));
+            app.add_plugins(record::plugin(directory, options.clip));
         }
         Run::Still(directory) => {
             app.add_plugins(still::plugin(directory, options.tour));

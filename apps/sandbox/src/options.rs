@@ -7,9 +7,9 @@ use district_demo::Layout;
 use crate::occlusion::Masking;
 use crate::spots::Tour;
 
-const USAGE: &str = "usage: strate-sandbox [--layout LAYOUT] [--occlusion off|legacy|dissolve|hybrid|cuts|sightlines] \
+const USAGE: &str = "usage: strate-sandbox [--layout LAYOUT] [--occlusion off|legacy|dissolve|hybrid] \
                      [--size WIDTHxHEIGHT] \
-                     [--replay REPORT] [--everywhere] [--share N/M] [--any-order] \
+                     [--replay REPORT] [--everywhere] [--share N/M] [--any-order] [--clip NAME] \
                      [--capture DIR | --record DIR | --still DIR | --sweep DIR | --bench | --bench-walk]";
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -47,6 +47,8 @@ pub struct Options {
     /// Lets the GPU choose the drawing order, which then varies from one image to the next.
     /// Whatever flickers only then is made of surfaces at one depth.
     pub any_order: bool,
+    /// Sequences saved by `--record`: those whose name contains this. All of them by default.
+    pub clip: String,
 }
 
 impl Options {
@@ -54,11 +56,12 @@ impl Options {
         let mut options = Self {
             run: Run::Play,
             layout: Layout::default(),
-            masking: Masking::Sightlines,
+            masking: Masking::Hybrid,
             size: None,
             replay: None,
             tour: Tour::default(),
             any_order: false,
+            clip: String::new(),
         };
         let mut layout_asked = false;
         while let Some(argument) = args.next() {
@@ -78,8 +81,6 @@ impl Options {
                         Some("legacy") => Masking::Legacy,
                         Some("dissolve") => Masking::Dissolve,
                         Some("hybrid") => Masking::Hybrid,
-                        Some("cuts") => Masking::Cuts,
-                        Some("sightlines") => Masking::Sightlines,
                         _ => return Err(format!("--occlusion needs a mode\n{USAGE}")),
                     };
                     continue;
@@ -99,6 +100,10 @@ impl Options {
                 }
                 "--any-order" => {
                     options.any_order = true;
+                    continue;
+                }
+                "--clip" => {
+                    options.clip = args.next().ok_or("--clip needs a name")?;
                     continue;
                 }
                 "--share" => {
@@ -126,6 +131,9 @@ impl Options {
             return Err(format!(
                 "--everywhere and --share choose places for --still or --sweep\n{USAGE}"
             ));
+        }
+        if !options.clip.is_empty() && !matches!(options.run, Run::Record(_)) {
+            return Err(format!("--clip chooses sequences for --record\n{USAGE}"));
         }
         if options.replay.is_some() {
             if layout_asked {
@@ -164,14 +172,11 @@ mod tests {
         let layout = Layout::Reference;
         let options = |run, masking| {
             let (size, replay, tour) = (None, None, Tour::default());
-            Ok(Options { run, layout, masking, size, replay, tour, any_order: false })
+            let clip = String::new();
+            Ok(Options { run, layout, masking, size, replay, tour, any_order: false, clip })
         };
-        assert_eq!(parse(""), options(Run::Play, Masking::Sightlines));
-        assert_eq!(
-            parse("--capture out"),
-            options(Run::Capture("out".into()), Masking::Sightlines)
-        );
-        assert_eq!(parse("--occlusion cuts"), options(Run::Play, Masking::Cuts));
+        assert_eq!(parse(""), options(Run::Play, Masking::Hybrid));
+        assert_eq!(parse("--capture out"), options(Run::Capture("out".into()), Masking::Hybrid));
         assert_eq!(
             parse("--bench --occlusion legacy"),
             options(Run::Bench { short: false }, Masking::Legacy)
@@ -191,6 +196,8 @@ mod tests {
         assert_eq!((replayed.replay, replayed.run), (Some("a".into()), Run::Still("b".into())));
         assert!(parse("--replay a").is_ok_and(|o| o.run == Run::Play));
         assert!(parse("--sweep b --replay a").is_ok());
+        assert_eq!(parse("--record a --clip walls").unwrap().clip, "walls");
+        assert!(parse("--clip walls").is_err());
         let tour = parse("--still a --everywhere --share 2/4").unwrap().tour;
         assert_eq!(tour, Tour { everywhere: true, share: [1, 4] });
         for wrong in ["0/4", "5/4", "1", "a/b"] {

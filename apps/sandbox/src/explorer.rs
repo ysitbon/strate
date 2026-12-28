@@ -20,6 +20,16 @@ const LONGEST_FRAME: f32 = 0.25;
 /// The figure has turned once it is this close, in radians.
 const FACING: f32 = 1e-3;
 
+/// Size and middle of each box of the figure, from a point between its feet.
+pub const LIMBS: [([f32; 3], [f32; 3]); 6] = [
+    ([0.51, 0.7, 0.32], [0.0, 1.1, 0.0]),
+    ([0.32, 0.34, 0.32], [0.0, 1.63, 0.0]),
+    ([0.19, 0.76, 0.22], [-0.14, 0.38, 0.06]),
+    ([0.19, 0.76, 0.22], [0.14, 0.38, -0.06]),
+    ([0.13, 0.62, 0.2], [-0.33, 1.08, 0.0]),
+    ([0.13, 0.62, 0.2], [0.33, 1.08, 0.0]),
+];
+
 #[derive(Component)]
 pub struct Explorer {
     pub footing: Footing,
@@ -32,13 +42,6 @@ pub struct Explorer {
 pub struct Intent {
     pub direction: Vec2,
     pub slow: bool,
-}
-
-impl Intent {
-    /// Meters per second in plan, unless something is in the way.
-    pub fn velocity(&self) -> Vec2 {
-        self.direction * if self.slow { SLOW_SPEED } else { SPEED }
-    }
 }
 
 /// Present while a script drives the figure and the camera. Live input is ignored.
@@ -67,25 +70,18 @@ fn spawn(
         emissive_exposure_weight: 0.0,
         ..matte(EXPLORER)
     });
-    let mut limb = |size: [f32; 3], at: [f32; 3]| {
+    let limbs = LIMBS.map(|(size, at)| {
         (
             Mesh3d(meshes.add(Cuboid::from_size(size.into()))),
             MeshMaterial3d(material.clone()),
             Transform::from_translation(at.into()),
         )
-    };
+    });
     commands.spawn((
         Explorer { footing, heading: Vec2::NEG_Y },
         Transform::from_translation(footing.position),
         Visibility::default(),
-        children![
-            limb([0.51, 0.7, 0.32], [0.0, 1.1, 0.0]),
-            limb([0.32, 0.34, 0.32], [0.0, 1.63, 0.0]),
-            limb([0.19, 0.76, 0.22], [-0.14, 0.38, 0.06]),
-            limb([0.19, 0.76, 0.22], [0.14, 0.38, -0.06]),
-            limb([0.13, 0.62, 0.2], [-0.33, 1.08, 0.0]),
-            limb([0.13, 0.62, 0.2], [0.33, 1.08, 0.0]),
-        ],
+        Children::spawn(SpawnIter(limbs.into_iter())),
     ));
 }
 
@@ -138,7 +134,8 @@ fn advance(
         return;
     }
     let start = Instant::now();
-    let step = intent.velocity() * time.delta_secs().min(LONGEST_FRAME);
+    let speed = if intent.slow { SLOW_SPEED } else { SPEED };
+    let step = intent.direction * speed * time.delta_secs().min(LONGEST_FRAME);
     let walked = walk(&world.0.map, world.0.structure.solids(), &BODY, explorer.footing, step);
     explorer.footing = walked.footing;
     costs.candidates = walked.candidates;

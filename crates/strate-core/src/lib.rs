@@ -9,7 +9,6 @@ pub mod contract;
 pub mod convex;
 pub mod geometry;
 pub mod id;
-pub mod prism;
 pub mod routes;
 pub mod solids;
 pub mod space;

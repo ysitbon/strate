@@ -10,7 +10,7 @@ P1 is the playable reference. [Plan V5](docs/demo/plan-v5.md) defines the next e
 - **P1.6** adds a second layout at human scale. A lower street leads into a building, up its stairs, and out onto a street 17 m higher. The [merged study](https://github.com/ysitbon/strate/pull/7) is the baseline for scale and traversal. See its [results](docs/demo/p1-6-results.md).
 
 - **P1.6.1** looks for the flicker reported during play. It corrects three causes found by experiment, and lets a player [report a defect with F12](#report-a-defect). The project owner tested it by hand and no longer sees the flicker. See its [results](docs/demo/p1-6-1-results.md).
-- **P1.6.2** keeps the city in the picture. A mass opens only where it hides the figure or a place within a few steps. It waits for the project owner to judge the picture in play. See its [results](docs/demo/p1-6-2-results.md).
+- **P1.6.2** makes the view steady on stairs. A building shows the storey in use like a plan with walls, and hides what is above. It waits for the project owner to judge the picture in play. See its [results](docs/demo/p1-6-2-results.md).
 
 **Next — [P1.6.3](docs/demo/plan-v5.md#thin-solids).** Check that measured widths and movement agree at a doorway. The [delivery order](docs/demo/plan-v5.md#delivery-order) keeps camera visibility and collision checks apart. Then build a sloping street loop, show how the block changed over time and try alternative ways up before expanding the district.
 
@@ -41,7 +41,7 @@ Both layouts share the engine, the controls, and the view.
 | Mouse drag, wheel, WASD, Q and E in inspection | Rotate, zoom, pan, lower and raise |
 | F3 | Cycle through gray, structure, surfaces, and portals |
 | F4 | Turn occlusion handling on or off |
-| F9 | Cycle through the lines of sight, the previous hybrid view, the same without its local dissolve, the dissolve alone, and the P1 section hiding |
+| F9 | Cycle through the hybrid view, the local dissolve alone, and the P1 section hiding |
 | F5 | Toggle routes and surface IDs |
 | V | Cycle through diagnostic views: region to keep in view, mask, protected floor, candidate sections, targets, reasons, masses, spaces |
 | C | Change the player framing: P1, raised, then the last custom one. In the scale layout: 40, 50, then 30.7 m |
@@ -55,11 +55,12 @@ Both layouts share the engine, the controls, and the view.
 
 Three routes lead from the Lower Plaza to the East Dock. [Results for P0 and P1](docs/demo/p1-results.md) include captures, a five-minute walkthrough, measurements, and known limitations.
 
-Scripted modes ignore live input, then exit. `--layout reference|scale`, `--occlusion off|legacy|dissolve|hybrid|cuts|sightlines`, and `--size 1600x900` apply to any mode.
+Scripted modes ignore live input, then exit. `--layout reference|scale`, `--occlusion off|legacy|dissolve|hybrid`, and `--size 1600x900` apply to any mode.
 
 ```sh
 cargo run --release -- --capture <directory>  # saves the reference views as PNG files
 cargo run --release -- --record <directory>   # saves scripted walks as images, with a trace of what opens
+cargo run --release -- --layout scale --record <directory> --clip walls   # only the walks whose name contains this
 cargo run --release -- --still <directory>    # finds pixels that change at rest, under 3 min
 cargo run --release -- --sweep <directory>    # finds pixels that shimmer while walking, stopping and turning back
 cargo run --release -- --bench                # prints frame and system times, about 75 s
@@ -114,7 +115,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 - [V5 district study](docs/demo/plan-v5.md) sequences P1.5–P1.8 and sets the review criteria for P2.
 - [V4 prototype plan — Docks of the Absent](docs/demo/plan-v4.md) records the original P0–P1 specification and regression fixtures.
 - [P1.6.1 results](docs/demo/p1-6-1-results.md) explain what flickered, how each cause was isolated, and what remains open.
-- [P1.6.2 results](docs/demo/p1-6-2-results.md) compare the previous view, the same without its halo, no handling, and the lines of sight.
+- [P1.6.2 results](docs/demo/p1-6-2-results.md) show the view of a storey, the stairs climbed along their walls, and the proposal that was rejected.
 - [P1.6 results](docs/demo/p1-6-results.md) give the plans, areas, clearances, camera distances, and measurements of the scale layout.
 - [P1.5 results](docs/demo/p1-5-results.md) compare the P1 view, the local dissolve, and the hybrid view, in images, clips, and measurements.
 - [P0 and P1 results](docs/demo/p1-results.md) record captures, measurements, and differences from the plan.

@@ -28,6 +28,8 @@ pub enum Reason {
     Foreground,
     /// Would float without the masses above.
     Unsupported,
+    /// Reaches above the cut of the storey in use, and stays below it.
+    Storey,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -81,6 +83,25 @@ const BEARING: f32 = 0.3;
 const BROAD: f32 = 0.3;
 const BROAD_INDOORS: f32 = 0.15;
 
+/// Height of wall needed behind a person for it to read as a wall, in meters.
+const STATURE: f32 = 1.8;
+/// Height left out below the ceiling of the storey in use, in meters.
+const HEADS: f32 = 0.55;
+/// Distance from an outer wall to a place that is surely outside, in meters.
+const OUTSIDE: f32 = 1.2;
+/// Distance from the middle of a wall to the floor behind it, in meters.
+const BEHIND: f32 = 0.6;
+/// Highest edge that a person looks over, above the floor.
+const WAIST: f32 = 1.3;
+/// Shortest wall that closes a side of a floor, in meters.
+const CLOSING: f32 = 1.2;
+/// Share of the widest plate of a building from which another one makes a storey.
+const PLATE: f32 = 0.2;
+/// Height left to climb when the storey above opens, in meters.
+const ARRIVAL: f32 = 0.5;
+/// Added on the way down, so that hesitating on the last steps changes nothing.
+const DEPARTURE: f32 = 0.3;
+
 struct Mass {
     solid: OrientedBox,
     bounds: Bounds,
@@ -95,6 +116,35 @@ struct Mass {
     truss: Option<usize>,
 }
 
+/// A plate that most of a building stands on or lies under. A storey starts at its top and ends
+/// below the next one.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Plate {
+    top: f32,
+    underside: f32,
+    /// One of its slabs, which tells whether the storey was in view.
+    slab: usize,
+}
+
+/// What is drawn of a building around the figure, between two of its plates.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Storey {
+    pub floor: f32,
+    /// Nothing that starts above is drawn. Infinite below an open sky.
+    pub ceiling: f32,
+}
+
+impl Storey {
+    /// Every wall of the storey ends here. Lintels and the heads of windows are left out: they
+    /// would hang across the rooms like bars.
+    pub fn cut(&self) -> f32 {
+        self.ceiling - HEADS
+    }
+}
+
+/// Storeys in use, by building.
+pub type Storeys = BTreeMap<usize, Storey>;
+
 /// What the decision needs to know about each part, in the order of the assembly.
 /// Derived from the structure and rebuilt with it.
 #[derive(Resource)]
@@ -103,6 +153,8 @@ pub struct Masses {
     masses: Vec<Mass>,
     trusses: Vec<Vec<usize>>,
     buildings: Vec<Envelope>,
+    /// Plates of each building, from the ground up.
+    plates: Vec<Vec<Plate>>,
 }
 
 impl Masses {
@@ -138,7 +190,59 @@ impl Masses {
                 masses[i].truss = Some(number);
             }
         }
-        Self { assembly, masses, trusses, buildings: buildings.to_vec() }
+        let plates = (0..buildings.len()).map(|b| plates(&assembly, &masses, b)).collect();
+        Self { assembly, masses, trusses, buildings: buildings.to_vec(), plates }
+    }
+
+    /// The storey in use of each building around the feet. The next one opens when the feet are
+    /// about to reach its floor, and not before: from further down, that floor would hide the
+    /// figure.
+    pub fn storeys(&self, feet: Vec3, previous: &Verdicts) -> Storeys {
+        let around = |b: &Envelope| b.holds(feet.xz(), feet.y + 0.5, 0.0);
+        let inside = self.buildings.iter().enumerate().filter(|(_, b)| around(b));
+        let storey = |building: usize| {
+            let plates = &self.plates[building];
+            let next = plates.iter().position(|plate| {
+                let slab = &self.assembly.parts()[plate.slab];
+                let hidden = previous.is_empty() || previous.contains_key(slab);
+                let early = if hidden { ARRIVAL } else { ARRIVAL + DEPARTURE };
+                feet.y < plate.top - early
+            });
+            let below = next.unwrap_or(plates.len()).checked_sub(1);
+            Storey {
+                floor: below.map_or(f32::NEG_INFINITY, |k| plates[k].top),
+                ceiling: next.map_or(f32::INFINITY, |k| plates[k].underside - 0.1),
+            }
+        };
+        inside.map(|(building, _)| (building, storey(building))).collect()
+    }
+
+    /// Whether a room belongs to a building that the figure is not in. It opens on the way in.
+    pub fn is_closed(&self, map: &WalkMap, floor: SurfaceId, storeys: &Storeys) -> bool {
+        let Some(surface) = map.surface(floor) else { return false };
+        let at = surface.at(surface.boundary.center());
+        let inside = |(b, _): &(usize, &Envelope)| !storeys.contains_key(b);
+        let mut others = self.buildings.iter().enumerate().filter(inside);
+        others.any(|(_, b)| b.holds(at.xz(), at.y + 0.5, 0.0))
+    }
+
+    /// Whether a floor belongs to another storey of a building around the feet.
+    pub fn is_away(&self, map: &WalkMap, floor: SurfaceId, storeys: &Storeys) -> bool {
+        let Some(surface) = map.surface(floor) else { return false };
+        let (low, high) = surface.elevation_range();
+        let center = surface.boundary.center();
+        storeys.iter().any(|(&building, storey)| {
+            (low >= storey.ceiling || high < storey.floor - BEARING)
+                && self.buildings[building].holds(center, low, BEARING)
+        })
+    }
+
+    /// Whether the local opening may open a part. Columns and the building around the figure are
+    /// left out: half a post or half a wall says nothing, and the figure shows through them.
+    pub fn may_open(&self, part: PartId, storeys: &Storeys) -> bool {
+        let Some(i) = self.assembly.index(part) else { return true };
+        let mass = &self.masses[self.assembly.host(i)];
+        mass.role != Role::Column && mass.building.is_none_or(|b| !storeys.contains_key(&b))
     }
 
     /// Declared building that a part belongs to.
@@ -152,6 +256,30 @@ impl Masses {
         let known = self.assembly.parts().iter().zip(self.masses.iter().map(|m| &m.solid));
         structure.parts().map(|p| (&p.id, &p.shape)).eq(known)
     }
+}
+
+/// Slabs of a building that lie at one elevation and cover a good part of it. Balconies and
+/// landings do not make a storey.
+fn plates(assembly: &Assembly, masses: &[Mass], building: usize) -> Vec<Plate> {
+    let slabs = masses.iter().enumerate().filter(|(i, m)| {
+        m.building == Some(building) && m.role == Role::Slab && assembly.host(*i) == *i
+    });
+    let mut slabs: Vec<(usize, &Mass, f32)> =
+        slabs.filter_map(|(i, m)| Some((i, m, m.solid.footprint()?.area()))).collect();
+    slabs.sort_by(|a, b| a.1.bounds.max.y.total_cmp(&b.1.bounds.max.y).then(a.0.cmp(&b.0)));
+    let level = |a: &(usize, &Mass, f32), b: &(usize, &Mass, f32)| {
+        b.1.bounds.max.y - a.1.bounds.max.y < BEARING
+    };
+    let groups: Vec<_> = slabs.chunk_by(level).collect();
+    let area = |group: &[(usize, &Mass, f32)]| group.iter().map(|s| s.2).sum::<f32>();
+    let widest = groups.iter().map(|g| area(g)).fold(0.0, f32::max);
+    let wide = groups.into_iter().filter(|g| area(g) > widest * PLATE);
+    wide.map(|group| Plate {
+        top: group.iter().map(|s| s.1.bounds.max.y).fold(f32::MIN, f32::max),
+        underside: group.iter().map(|s| s.1.bounds.min.y).fold(f32::MAX, f32::min),
+        slab: group[0].0,
+    })
+    .collect()
 }
 
 /// Beams of one owner held together by leaning ones. Losing a member would leave the others
@@ -195,17 +323,29 @@ pub struct Scene<'a> {
     pub footing: Footing,
     pub eye: Vec3,
     pub settings: VerdictSettings,
+    /// Storeys of the buildings around the feet, see [`Masses::storeys`].
+    pub storeys: &'a Storeys,
 }
 
 /// The floor nearest to a plan position, among those being shown. Its plane is what a wall
 /// beside it is cut along.
-pub fn nearest_floor(
+fn nearest_floor(
     map: &WalkMap,
     floors: impl Iterator<Item = SurfaceId>,
     p: Vec2,
 ) -> Option<&Surface> {
     let floors = floors.filter_map(|id| map.surface(id));
     floors.map(|s| (s.boundary.distance(p), s)).min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, s)| s)
+}
+
+/// The floor that a wall hides, which its cut follows. Two flights may lie on both sides of it.
+pub fn floor_behind(
+    map: &WalkMap,
+    floors: impl Iterator<Item = SurfaceId>,
+    p: Vec2,
+    eye: Vec3,
+) -> Option<&Surface> {
+    nearest_floor(map, floors, p + (p - eye.xz()).normalize_or_zero() * BEHIND)
 }
 
 fn level_at(surface: &Surface, p: Vec2) -> f32 {
@@ -223,19 +363,46 @@ impl Scene<'_> {
                 *kept = verdict;
             }
         };
-        let storeys = self.storeys();
-        for (&building, &level) in &storeys {
+        let ceilings = self.ceilings();
+        for (&building, &level) in &ceilings {
             for i in self.above(building, level) {
                 propose(i, Verdict { treatment: Treatment::Hidden, reason: Reason::Overhead });
+            }
+        }
+        for (&building, storey) in self.storeys {
+            // A flight climbs up to the cut. The wall beside it would vanish there. The whole
+            // stairwell decides at once, so that nothing changes from one flight to the next.
+            let room = self.spaces.of_floor(self.footing.surface);
+            let floors = room.into_iter().flat_map(|space| &space.floors);
+            let high = |f: &&Surface| f.elevation_range().1 + STATURE > storey.cut();
+            let climbs: Vec<_> =
+                floors.filter_map(|id| self.map.surface(*id)).filter(high).collect();
+            let stands = |i: &usize| climbs.iter().any(|floor| self.closes(*i, floor));
+            for i in self.sliced(building, storey.cut()).filter(|i| !stands(i)) {
+                let treatment = Treatment::CutAt(storey.cut());
+                propose(i, Verdict { treatment, reason: Reason::Storey });
+            }
+            for i in self.near_side(building).filter(|i| !self.closes_floor(*i)) {
+                if let Some(verdict) = self.lowered(i, storey) {
+                    propose(i, verdict);
+                }
             }
         }
         for patch in &self.focus.patches {
             for i in self.overhead(patch) {
                 propose(i, Verdict { treatment: Treatment::Hidden, reason: Reason::Overhead });
             }
-            for (i, verdict) in self.in_front(patch, &storeys, previous) {
-                propose(i, verdict);
+            for (i, verdict) in self.in_front(patch, &ceilings, previous) {
+                if !self.closes_floor(i) {
+                    propose(i, verdict);
+                }
             }
+        }
+        // The wall beside a flight often ends at the next floor. The one above continues it, or
+        // nothing would be left of it behind the figure at the top of the climb.
+        for (i, level) in self.continued() {
+            let treatment = Treatment::CutAt(level + STATURE);
+            chosen.insert(i, Verdict { treatment, reason: Reason::Storey });
         }
         self.keep_walkways_carried(&mut chosen);
         self.drop_what_would_float(&mut chosen);
@@ -260,9 +427,10 @@ impl Scene<'_> {
 
     /// Buildings with a room in view, and the elevation of its ceiling. The room under the
     /// feet decides for its own building.
-    fn storeys(&self) -> BTreeMap<usize, f32> {
+    fn ceilings(&self) -> BTreeMap<usize, f32> {
         let feet = self.footing.position.xz();
-        let mut out = BTreeMap::new();
+        let limited = self.storeys.iter().filter(|(_, storey)| storey.ceiling.is_finite());
+        let mut out: BTreeMap<_, _> = limited.map(|(b, storey)| (*b, storey.cut())).collect();
         for patch in &self.focus.patches {
             let space = patch.space.and_then(|id| self.spaces.get(id));
             let Some(space) = space.filter(|s| s.height.is_finite()) else {
@@ -297,6 +465,52 @@ impl Scene<'_> {
                 && !self.is_shown(mass)
         };
         masses.filter(concerned).map(|(i, _)| i)
+    }
+
+    /// Parts of a building that an elevation goes through, floors left aside.
+    fn sliced(&self, building: usize, level: f32) -> impl Iterator<Item = usize> + '_ {
+        let masses = self.masses.masses.iter().enumerate();
+        let crosses = move |(_, mass): &(usize, &Mass)| {
+            mass.building == Some(building)
+                && mass.surface.is_none()
+                && mass.role != Role::Foundation
+                && mass.bounds.min.y < level
+                && mass.bounds.max.y > level
+        };
+        masses.filter(crosses).map(|(i, _)| i)
+    }
+
+    /// Outer walls of the building in use that face the camera. They stay low from the moment the
+    /// figure is inside, wherever it goes on that storey.
+    fn near_side(&self, building: usize) -> impl Iterator<Item = usize> + '_ {
+        let outline = &self.masses.buildings[building];
+        let toward = (self.eye - self.footing.position).xz().normalize_or_zero();
+        let masses = self.masses.masses.iter().enumerate();
+        let faces_eye = move |(_, mass): &(usize, &Mass)| {
+            let center = mass.solid.center;
+            mass.building == Some(building)
+                && mass.surface.is_none()
+                && !matches!(mass.role, Role::Foundation | Role::Slab)
+                && !outline.holds(center.xz() + toward * OUTSIDE, center.y, 0.0)
+        };
+        masses.filter(faces_eye).map(|(i, _)| i)
+    }
+
+    /// How a mass of the building in use gives way: everything ends at one height above the
+    /// storey, so that the cut reads as a plan. What is lower than that stays.
+    fn lowered(&self, i: usize, storey: &Storey) -> Option<Verdict> {
+        let mass = self.mass(i);
+        let level = storey.floor + self.settings.cut_height;
+        let treatment = if !level.is_finite() {
+            Treatment::CutAlongFloors
+        } else if mass.bounds.max.y <= level {
+            return None;
+        } else if mass.bounds.min.y >= level - BEARING {
+            Treatment::Hidden
+        } else {
+            Treatment::CutAt(level)
+        };
+        Some(Verdict { treatment, reason: Reason::Boundary })
     }
 
     /// Masses near a volume. Details are left out, they follow their host.
@@ -346,7 +560,7 @@ impl Scene<'_> {
     fn in_front(
         &self,
         patch: &Patch,
-        storeys: &BTreeMap<usize, f32>,
+        ceilings: &BTreeMap<usize, f32>,
         previous: &Verdicts,
     ) -> Vec<(usize, Verdict)> {
         let total = patch.total();
@@ -390,7 +604,8 @@ impl Scene<'_> {
             if offset.distance_squared(toward * along) > limit * limit {
                 continue;
             }
-            let gone = previous.contains_key(&self.masses.assembly.parts()[i]);
+            let former = previous.get(&self.masses.assembly.parts()[i]);
+            let gone = former.is_some_and(|v| v.reason != Reason::Storey);
             let margin = if gone { RELEASE_MARGIN } else { 0.0 };
             let hidden = |at: Vec3| mass.solid.meets_segment(at, self.eye, margin);
             let mask = points().enumerate().filter(|(_, p)| hidden(*p));
@@ -419,10 +634,13 @@ impl Scene<'_> {
             let Some(building) = mass.building.filter(|b| leaving.contains(b)) else {
                 return false;
             };
+            if self.storeys.contains_key(&building) {
+                return false;
+            }
             let ahead = (mass.solid.center - center).xz().dot(-toward.xz()) > 0.0;
             let raised = mass.bounds.min.y > ground + self.settings.cut_height;
             ahead
-                && (raised || !storeys.contains_key(&building))
+                && (raised || !ceilings.contains_key(&building))
                 && self.masses.assembly.host(i) == i
                 && mass.role != Role::Foundation
                 && !self.is_shown(mass)
@@ -438,7 +656,11 @@ impl Scene<'_> {
             {
                 continue;
             }
-            let verdict = if beside {
+            let around = self.mass(i).building.and_then(|b| self.storeys.get(&b));
+            let verdict = if let Some(storey) = around {
+                let Some(verdict) = self.lowered(i, storey) else { continue };
+                verdict
+            } else if beside {
                 Verdict { treatment: Treatment::CutAlongFloors, reason: Reason::Boundary }
             } else {
                 let deep = self.mass(i).bounds.min.y < ground - DEEP;
@@ -448,6 +670,76 @@ impl Scene<'_> {
             out.push((i, verdict));
         }
         out
+    }
+
+    /// Whether a wall runs along the far side of the floor in use, with no way through that
+    /// side. Between two flights of a stair, the same wall hides one and closes the other.
+    pub fn closes_floor(&self, i: usize) -> bool {
+        self.map.surface(self.footing.surface).is_some_and(|floor| self.closes(i, floor))
+    }
+
+    /// Whether a wall stands behind the figure, alone or on top of one that closes the floor.
+    pub fn backs_floor(&self, i: usize) -> bool {
+        self.closes_floor(i) || self.continued().iter().any(|(above, _)| *above == i)
+    }
+
+    /// Walls of the next storey along the far side of the flight in use, with the elevation where
+    /// that flight ends.
+    fn continued(&self) -> Vec<(usize, f32)> {
+        let Some(floor) = self.map.surface(self.footing.surface) else {
+            return Vec::new();
+        };
+        let (low, high) = floor.elevation_range();
+        if high - low < BEARING {
+            return Vec::new();
+        }
+        let (min, max) = floor.boundary.bounds();
+        let around = Bounds {
+            min: Vec3::new(min.x - BESIDE, high - BEARING, min.y - BESIDE),
+            max: Vec3::new(max.x + BESIDE, high + BEARING, max.y + BESIDE),
+        };
+        let starts = |i: &usize| (self.mass(*i).bounds.min.y - high).abs() < BEARING;
+        let near = self.hosts_near(&around).filter(starts);
+        near.filter(|i| self.runs_behind(*i, floor, high)).map(|i| (i, high)).collect()
+    }
+
+    fn closes(&self, i: usize, floor: &Surface) -> bool {
+        // The wall of the next storey starts where a flight ends, and closes nothing yet.
+        let (low, high) = floor.elevation_range();
+        self.runs_behind(i, floor, low.midpoint(high))
+    }
+
+    /// Whether a wall that starts no higher than an elevation runs along the far side of a floor.
+    fn runs_behind(&self, i: usize, floor: &Surface, highest: f32) -> bool {
+        let mass = self.mass(i);
+        if mass.role != Role::Wall {
+            return false;
+        }
+        let corners = mass.solid.corners();
+        let ways: Vec<Vec2> = self.map.exits(floor.id).map(|p| p.middle().xz()).collect();
+        floor.boundary.edges().any(|(a, b)| {
+            let along = (b - a).normalize_or_zero();
+            let mut inward = along.perp();
+            if inward.dot(floor.boundary.center() - a) < 0.0 {
+                inward = -inward;
+            }
+            let faces_eye = inward.dot(self.eye.xz() - a) > 0.0;
+            let leads = |p: &Vec2| (*p - a).dot(inward).abs() < 0.1;
+            if !faces_eye || ways.iter().any(leads) {
+                return false;
+            }
+            let span = |axis: Vec2| {
+                let reach = corners.iter().map(|p| axis.dot(p.xz() - a));
+                reach.fold((f32::MAX, f32::MIN), |(low, high), at| (low.min(at), high.max(at)))
+            };
+            let ((back, front), (start, end)) = (span(inward), span(along));
+            let shared = end.min(a.distance(b)) - start.max(0.0);
+            let levels = [a, b].map(|p| level_at(floor, p));
+            let stands = mass.bounds.max.y > levels[0].min(levels[1]) + WAIST
+                && mass.bounds.min.y < highest + BEARING;
+            // The end of a wall that meets the side at an angle does not close it.
+            stands && (-BESIDE..0.1).contains(&front) && shared >= (front - back).max(CLOSING)
+        })
     }
 
     fn is_beside(&self, patch: &Patch, i: usize) -> bool {
@@ -469,7 +761,7 @@ impl Scene<'_> {
         match verdict.treatment {
             Treatment::Hidden => f32::NEG_INFINITY,
             Treatment::CutAt(level) => level,
-            Treatment::CutAlongFloors => nearest_floor(self.map, self.focus.floors(), p)
+            Treatment::CutAlongFloors => floor_behind(self.map, self.focus.floors(), p, self.eye)
                 .map_or(f32::INFINITY, |s| level_at(s, p) + self.settings.cut_height),
         }
     }
@@ -610,6 +902,7 @@ mod tests {
     use crate::focus::{Reach, Site};
     use crate::scenes::Scene as Views;
     use district_demo::{District, Layout, Stage};
+    use strate_core::contract::Tier;
     use strate_core::space::{SpacePlan, Spaces};
     use strate_core::structure::{Era, Part};
     use strate_core::surface::{Footing, WalkPlan};
@@ -685,11 +978,24 @@ mod tests {
         footing: Footing,
         previous: &Seen,
     ) -> Seen {
-        let site = Site { map, spaces, structure };
+        let storeys = &masses.storeys(footing.position, &previous.verdicts);
+        let away = |floor| masses.is_away(map, floor, storeys);
+        let closed = |floor| masses.is_closed(map, floor, storeys);
+        let site = Site { map, spaces, structure, away: &away, closed: &closed };
         let focus = Focus::around(site, footing, REACH, &previous.focus);
         let eye = player_view(footing.position, lens).translation;
         let settings = VerdictSettings::default();
-        let scene = Scene { map, structure, spaces, masses, focus: &focus, footing, eye, settings };
+        let scene = Scene {
+            map,
+            structure,
+            spaces,
+            masses,
+            focus: &focus,
+            footing,
+            eye,
+            settings,
+            storeys,
+        };
         let verdicts = scene.decide(&previous.verdicts);
         Seen { focus, verdicts }
     }
@@ -747,7 +1053,13 @@ mod tests {
     fn an_upper_floor_leaves_unless_it_is_shown_as_well() {
         assert_eq!(in_town("hall", 5.0, 5.0)["deck/attic"].reason, Reason::Overhead);
         let (map, spaces, structure) = town();
-        let site = Site { map: &map, spaces: &spaces, structure: &structure };
+        let site = Site {
+            map: &map,
+            spaces: &spaces,
+            structure: &structure,
+            away: &|_| false,
+            closed: &|_| false,
+        };
         let floor = |name: &str, p: Vec2| {
             let floor = map.surface_named(name).unwrap();
             Footing { surface: floor.id, position: floor.at(p) }
@@ -764,6 +1076,7 @@ mod tests {
             footing: floor("hall", Vec2::splat(5.0)),
             eye: player_view(Vec3::new(5.0, 0.0, 5.0), Lens::P1).translation,
             settings: VerdictSettings::default(),
+            storeys: &Storeys::new(),
         };
         let verdicts = scene.decide(&Verdicts::new());
         let gives_way = |name: &str| verdicts.contains_key(&PartId::from_name(name));
@@ -777,7 +1090,13 @@ mod tests {
         let masses = Masses::of(&structure, &[]);
         let hall = map.surface_named("hall").unwrap();
         let footing = Footing { surface: hall.id, position: hall.center() };
-        let site = Site { map: &map, spaces: &spaces, structure: &structure };
+        let site = Site {
+            map: &map,
+            spaces: &spaces,
+            structure: &structure,
+            away: &|_| false,
+            closed: &|_| false,
+        };
         let focus = Focus::around(site, footing, REACH, &Focus::default());
         let kiosk = PartId::from_name("kiosk/body");
         let gives_way = |obstruction: f32, previous: &Verdicts| {
@@ -790,6 +1109,7 @@ mod tests {
                 footing,
                 eye: player_view(footing.position, Lens::P1).translation,
                 settings: VerdictSettings { obstruction, ..default() },
+                storeys: &Storeys::new(),
             };
             scene.decide(previous).contains_key(&kiosk)
         };
@@ -846,7 +1166,9 @@ mod tests {
         let District { map, spaces, structure, .. } = district;
         let (eye, focus, settings) = (Vec3::ZERO, &seen.focus, VerdictSettings::default());
         let footing = district.spawn();
-        let scene = Scene { map, structure, spaces, masses, focus, footing, eye, settings };
+        let storeys = &Storeys::new();
+        let scene =
+            Scene { map, structure, spaces, masses, focus, footing, eye, settings, storeys };
         let assembly = &masses.assembly;
         let verdict = |i: usize| seen.verdicts.get(&assembly.parts()[i]).copied();
         let mut held: Vec<bool> =
@@ -1033,5 +1355,56 @@ mod tests {
             let area = spots.filter(|p| framed(*p) && clear(*p)).count();
             assert!(area >= 10, "{} m: {area} m² of the street", lens.distance);
         }
+    }
+
+    /// Two halves of a house whose floors do not line up. Nothing says how high a storey is.
+    #[test]
+    fn a_storey_is_read_from_the_slabs_and_changes_near_its_floor() {
+        let slab = |name: &str, x: [f32; 2], top: f32| {
+            part(name, Role::Slab, [x[0], top - 0.3, 0.0], [x[1], top, 10.0])
+        };
+        let post = |name: &str, x: f32, top: f32| {
+            part(name, Role::Wall, [x, -0.5, 0.0], [x + 0.3, top, 10.0])
+        };
+        let structure = Structure::new([
+            part("bed", Role::Foundation, [-30.0, -3.0, -30.0], [40.0, -0.5, 40.0]),
+            slab("low/ground", [0.0, 10.0], 0.0),
+            slab("low/first", [0.0, 10.0], 3.1),
+            slab("low/second", [0.0, 10.0], 7.7),
+            post("low/wall", 0.0, 7.4),
+            slab("high/ground", [10.0, 20.0], 1.4),
+            slab("high/first", [10.0, 20.0], 6.0),
+            post("high/wall", 19.7, 5.7),
+        ])
+        .unwrap();
+        let envelope = |name: &str, x: [f32; 2]| Envelope {
+            name: name.into(),
+            tiers: vec![Tier {
+                outline: ConvexPolygon::rect(Vec2::new(x[0], 0.0), Vec2::new(x[1], 10.0)),
+                base: -0.5,
+                top: 12.0,
+            }],
+        };
+        let buildings = [envelope("low", [0.0, 10.0]), envelope("high", [10.0, 20.0])];
+        let masses = Masses::of(&structure, &buildings);
+        let floor = |x: f32, y: f32, previous: &Verdicts| {
+            let storeys = masses.storeys(Vec3::new(x, y, 5.0), previous);
+            assert_eq!(storeys.len(), 1);
+            storeys.into_values().next().unwrap().floor
+        };
+        let none = Verdicts::new();
+        assert_eq!(
+            [0.0, 2.5, 2.7, 3.1, 7.1].map(|y| floor(5.0, y, &none)),
+            [0.0, 0.0, 3.1, 3.1, 3.1]
+        );
+        assert!(floor(15.0, 5.4, &none) < 1.5 && floor(15.0, 5.6, &none) > 5.9);
+        // On the way down the storey stays a little longer than it waited on the way up.
+        let gone = |name: &str| {
+            let verdict = Verdict { treatment: Treatment::Hidden, reason: Reason::Overhead };
+            Verdicts::from([(PartId::from_name(name), verdict)])
+        };
+        assert_eq!(floor(5.0, 2.45, &gone("low/first")), 0.0);
+        assert_eq!(floor(5.0, 2.45, &gone("low/second")), 3.1);
+        assert_eq!(floor(5.0, 2.2, &gone("low/second")), 0.0);
     }
 }

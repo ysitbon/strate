@@ -38,10 +38,7 @@ const REPLAYED: usize = 180;
 /// Images taken after each stop. The camera needs about half a second to settle.
 const REST: usize = 40;
 
-const VARIANTS: [Variant; 9] = [
-    Variant::new("sightlines", Masking::Sightlines),
-    Variant::new("sightlines-no-ssao", Masking::Sightlines).without_ambient_occlusion(),
-    Variant::new("sightlines-no-smoothing", Masking::Sightlines).without_smoothing(),
+const VARIANTS: [Variant; 6] = [
     Variant::new("hybrid", Masking::Hybrid),
     Variant::new("hybrid-no-ssao", Masking::Hybrid).without_ambient_occlusion(),
     Variant::new("hybrid-no-shadows", Masking::Hybrid).without_shadows(),
