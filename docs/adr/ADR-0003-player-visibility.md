@@ -26,7 +26,7 @@ Each rule outranks the ones below it.
 | 2 | Closed gates stay visible, and count among the points to reveal | `focus`, `verdict` |
 | 3 | The occupied space is shown whole, and the next one near its doorway | `focus` |
 | 4 | Masses that hide it are removed or cut | `verdict`, `reveal` |
-| 5 | What still hides the body or the way ahead opens locally | `region`, `evidence`, `veil` |
+| 5 | What still hides the body, and belongs to no building, opens locally | `region`, `evidence`, `veil` |
 | 6 | Everything else stays | default |
 
 ```mermaid
@@ -188,17 +188,44 @@ Added in P1.6.2. The project owner wants the view of games such as Baldur's Gate
 | Floors of other storeys | Out of the decision, except the landing that the flight in use leads to |
 | Rooms of a building that the figure has not entered | Closed. A street does not open the houses along it. |
 
-**The wall between two flights.** The project owner asked for this rule. The same wall hides the flight behind it and closes the back of the flight in front of it. So it is low while the figure climbs behind it, and whole while the figure climbs in front of it. Where the wall of a storey ends at the top of the flight, the wall of the next storey continues it, up to 1.8 m above the last step. Otherwise nothing would be left of it behind the figure. The rule reads the outline of the floor, its portals and the side of the camera. It does not know what a stair is.
+**Walls beside a stair.** A stair, its landings and the corridor that leads to it are one place. The decision measures the walk from the feet, across surfaces and through open doors, so the edge of a step changes nothing. For each flight and landing in view, it samples the floor and counts what each wall hides from the camera.
+
+- A wall drops when it hides a sixth of a floor that is at the level of the feet or above, or any ground within 1 m of them. It rises again when it hides less than 14 % and nothing within 1.5 m.
+- It is cut 0.8 m above the lowest floor it hides at that level. Flights left behind and below stay enclosed.
+- A wall that hides none of them stays whole. This holds for the back wall of a stair, and for the wall between two flights once the figure climbs in front of it.
+- Where the wall of a storey ends at the top of a flight, the wall of the next storey continues it. It is drawn at the height it will have once its own storey opens, so it moves once.
+- Guardrails and other parts up to 1.3 m high say where a floor ends. They stay with their floor.
+- Only what stands beside the stair, and starts no higher than its last step, counts as its wall. A footbridge above it is judged like anything else in front of the figure.
+
+These facts come from the outlines, the slopes and the portals of floors. Nothing in them knows what a stair is, or names a building.
+
+**A building in front leaves as one.** Its roof, posts and walls used to be judged one by one, and went at different places along the street. Now the building is judged as a whole. It keeps the manner in which it left until it comes back.
 
 **When it changes.**
 
-- A cut that changes height slides there in 0.25 s. It used to jump in one frame.
-- A wall drops at once and waits 1.2 s before it rises. Turning on a landing takes less than that. The wall right behind the figure does not wait.
+- A decision names one of three states: whole, cut at a plane, or gone. What two states share stays solid. The band in between fades in 0.25 s where it stands, and no cut ever travels. See [the comparison](#how-a-wall-leaves).
+- Turning back runs the same fade in reverse from where it stands. A third state waits for the end of the first fade, so one band at most is open.
+- Every wall comes back after 0.1 s. An earlier version waited 1.2 s to hide decisions that changed their mind, and walls then came back too late. The slack is now in the decision, in meters.
 - Windows and pillars continue from where their wall stands. They used to appear in one frame when a storey opened.
 - From a flight, the rooms around the landing ahead open together with the storey, not one step later.
 - A room in view stays until its doorway is 9 m away.
 
-**The figure.** Its shape shows through whatever still hides it, such as a post in a street or a low wall beside a stair. One mesh and one transparent material compare its depth with the depth drawn before the main pass. In the building in use, and for lone columns, this replaces the local dissolve, which left half-erased posts and walls. Bridges and docks still open locally.
+**The figure.** Its shape shows through whatever still hides it, such as a post in a street or a low wall beside a stair. One mesh and one transparent material compare its depth with the depth drawn before the main pass. It also shows on the grain of a wall that is fading, which that earlier pass leaves out. In the building in use, and for lone columns, this replaces the local dissolve, which left half-erased posts and walls. Only what belongs to no building still opens locally, such as a bridge or a dock, and only when it hides the body. It used to open for the way ahead as well, and left holes in roofs that hid nothing useful.
+
+#### How a wall leaves
+
+The decision says which state to reach. `transition` holds the way there, and the shader draws it. The look can change without touching the decision. Four were filmed on the same walks:
+
+| Look | What it shows | Verdict |
+|---|---|---|
+| Sliding cut | The top of the wall travels, with its dark face | Rejected. It reads as a machine moving the wall. |
+| Patches, 0.7 m wide, fixed in the world | Clear-cut holes that grow. No grain. | Rejected. Half of a wall over a room looks like camouflage. |
+| Patches with a border of grain | The same, softer | Rejected for the same reason |
+| **Even grain between two fixed cuts** | The band becomes lighter everywhere at once, like glass | **Chosen** |
+
+`--transition grain|patches|frayed` shows the last three. Alpha blending was left out without a trial: it needs a sorted transparent pass and leaves the depth pass, which ambient occlusion and the shape of the figure both read.
+
+The band opens along the line of sight. A point is gone or not according to the ray that goes through it, so a ray crosses every face of a wall or none, and the inside never shows. Where that ray enters the part that stays, the shader draws its final top. Shadows keep the whole building at all times.
 
 **Rejected: opening along the lines of sight.** A first proposal of P1.6.2 kept every storey and opened masses only on the lines between the eye and the places needed. It changed three times less of the picture, and scripts judged it well. The project owner played it and rejected it: the openings were confusing, and stairs showed many different glitches. What a player reads is a whole room, not the smallest hole that shows its floor.
 
@@ -207,7 +234,8 @@ Added in P1.6.2. The project owner wants the view of games such as Baldur's Gate
 - The view removes everything above the storey in use, over the whole building. It shows less of the density around it, on purpose.
 - A building must declare its envelope. Its levels must have slabs that cover a good part of it.
 - Buildings made of one solid block show a large dark face where they are cut.
-- A storey change moves the whole picture for a quarter of a second.
+- A storey change fades a large part of the picture for a quarter of a second. The grain can be seen then on bright roofs, at one pixel a cell.
+- The pattern of the grain is fixed on the screen. It does not follow the wall while the camera moves.
 - On a flight, the landing ahead shows alone for a moment before its storey opens.
 
 ## Regression protocol
