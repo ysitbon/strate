@@ -32,30 +32,30 @@ const PROUD: f32 = 0.3;
 /// Workers for the checks that visit a whole layout.
 const WORKERS: usize = 4;
 
-struct Place {
-    district: District,
-    masses: Masses,
+pub struct Place {
+    pub district: District,
+    pub masses: Masses,
     lens: Lens,
 }
 
 /// One decision, with what it was taken from.
 #[derive(Default)]
-struct Look {
-    focus: Focus,
-    verdicts: Verdicts,
+pub struct Look {
+    pub focus: Focus,
+    pub verdicts: Verdicts,
     storeys: Storeys,
     log: Vec<Proposal>,
 }
 
 impl Place {
-    fn of(layout: Layout) -> Self {
+    pub fn of(layout: Layout) -> Self {
         let district = District::of(layout);
         let masses = Masses::of(&district.structure, &district.program.envelopes);
         let lens = if layout == Layout::Scale { Lens::DISTANT } else { Lens::P1 };
         Self { district, masses, lens }
     }
 
-    fn at(&self, surface: &str, [x, z]: [f32; 2]) -> Footing {
+    pub fn at(&self, surface: &str, [x, z]: [f32; 2]) -> Footing {
         let floor = self.district.map.surface_named(surface).unwrap();
         Footing { surface: floor.id, position: floor.at(Vec2::new(x, z)) }
     }
@@ -72,7 +72,7 @@ impl Place {
     }
 
     /// Runs a decision and reads the result. The log is only kept when asked for.
-    fn judge<T>(
+    pub fn judge<T>(
         &self,
         footing: Footing,
         previous: &Look,
@@ -103,7 +103,7 @@ impl Place {
         read(&scene, look)
     }
 
-    fn look(&self, footing: Footing, previous: &Look) -> Look {
+    pub fn look(&self, footing: Footing, previous: &Look) -> Look {
         self.judge(footing, previous, |_, look| look)
     }
 
@@ -124,7 +124,7 @@ impl Place {
     }
 
     /// The view at the end of a walk that starts with nothing on screen.
-    fn walk(&self, surface: &str, points: &[[f32; 2]]) -> (Footing, Look) {
+    pub fn walk(&self, surface: &str, points: &[[f32; 2]]) -> (Footing, Look) {
         let mut at = self.at(surface, points[0]);
         let mut look = self.look(at, &Look::default());
         for &to in points {
@@ -148,7 +148,7 @@ impl Place {
 
     /// Top of what is left of a part around a place, `None` when nothing is. A long wall beside
     /// a stair ends at several heights.
-    fn top(&self, scene: &Scene, look: &Look, i: usize, at: Vec2) -> Option<f32> {
+    pub fn top(&self, scene: &Scene, look: &Look, i: usize, at: Vec2) -> Option<f32> {
         let own = self.bounds(i);
         let Some(cut) = look.verdicts.get(&self.masses.assembly.parts()[i]) else {
             return Some(own.max.y);
@@ -157,7 +157,7 @@ impl Place {
         (level > own.min.y + 0.02).then_some(level.min(own.max.y))
     }
 
-    fn bounds(&self, i: usize) -> Bounds {
+    pub fn bounds(&self, i: usize) -> Bounds {
         let part = self.masses.assembly.parts()[i];
         self.district.structure.part(part).unwrap().shape.bounds()
     }
@@ -191,7 +191,9 @@ impl Place {
             }
             // A bracket is what remains of a wall below the box it carried.
             let host = assembly.host(i);
-            if host == i || part(host).surface.is_some() || part(i).role == Role::Bracket {
+            // A rail ends with its floor. `railings_stay_with_their_floor` covers it.
+            let rail = part(i).name.starts_with("edging/");
+            if rail || host == i || part(host).surface.is_some() || part(i).role == Role::Bracket {
                 continue;
             }
             let own = assembly.supports(i).filter(|&j| part(j).group == part(i).group);
