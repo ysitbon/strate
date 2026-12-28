@@ -387,6 +387,29 @@ fn level_at(surface: &Surface, p: Vec2) -> f32 {
     surface.height_at(p).clamp(low, high)
 }
 
+/// Cone from the eye to a group of points. Rejects cheaply what cannot stand in between.
+struct Sight {
+    eye: Vec3,
+    toward: Vec3,
+    /// Radius around the middle of the points.
+    spread: f32,
+}
+
+impl Sight {
+    fn over(eye: Vec3, points: impl Iterator<Item = Vec3> + Clone) -> Self {
+        let center = points.clone().sum::<Vec3>() / points.clone().count().max(1) as f32;
+        let spread = points.map(|p| p.distance(center)).fold(0.0, f32::max);
+        Self { eye, toward: center - eye, spread }
+    }
+
+    fn misses(&self, mass: &Mass, margin: f32) -> bool {
+        let offset = mass.solid.center - self.eye;
+        let along = (offset.dot(self.toward) / self.toward.length_squared()).clamp(0.0, 1.0);
+        let limit = mass.solid.half.length() + self.spread * along + margin;
+        offset.distance_squared(self.toward * along) > limit * limit
+    }
+}
+
 impl Scene<'_> {
     pub fn decide(&self, previous: &Verdicts) -> Verdicts {
         // Proposals of all rules and areas, reduced to one per mass.
@@ -493,11 +516,13 @@ impl Scene<'_> {
     fn beside_climbs(&self, climbs: &[&Surface], previous: &Verdicts) -> Vec<(usize, Verdict)> {
         let feet = self.footing.position;
         let raised = |at: Vec3| at + Vec3::Y * 0.1;
-        let grids: Vec<(&Surface, Vec<Vec3>)> = climbs
+        let grids: Vec<(&Surface, Vec<Vec3>, Sight)> = climbs
             .iter()
             .map(|floor| {
                 let points = floor.boundary.grid(FINE).into_iter().map(|p| raised(floor.at(p)));
-                (*floor, points.collect())
+                let points: Vec<Vec3> = points.collect();
+                let sight = Sight::over(self.eye, points.iter().copied());
+                (*floor, points, sight)
             })
             .collect();
         let near: Vec<Spot> = self.focus.vicinity.spots(self.map, FINE, NEAR[1]).collect();
@@ -505,19 +530,22 @@ impl Scene<'_> {
             return Vec::new();
         }
         let points = || {
-            let floors = grids.iter().flat_map(|(_, points)| points.iter().copied());
+            let floors = grids.iter().flat_map(|(_, points, _)| points.iter().copied());
             floors.chain(near.iter().map(|s| raised(s.at)))
         };
         let around = Bounds {
             min: points().fold(self.eye, Vec3::min),
             max: points().fold(self.eye, Vec3::max),
         };
+        let close = Sight::over(self.eye, near.iter().map(|s| raised(s.at)));
         let mut out = Vec::new();
         for i in self.hosts_near(&around) {
             let mass = self.mass(i);
             let Some(storey) = self.storey(i).filter(|_| !self.is_shown(mass)) else { continue };
             let passes = matches!(mass.role, Role::Foundation | Role::Bracket | Role::Trim);
-            if passes || mass.girth < BROAD_INDOORS || self.is_guard(i) {
+            let hopeless =
+                close.misses(mass, 0.0) && grids.iter().all(|(.., sight)| sight.misses(mass, 0.0));
+            if passes || mass.girth < BROAD_INDOORS || hopeless {
                 continue;
             }
             let former = previous.get(&self.masses.assembly.parts()[i]);
@@ -526,7 +554,18 @@ impl Scene<'_> {
             let hides = |at: Vec3| mass.solid.meets_segment(at, self.eye, 0.0);
             // The step right below is still where the figure stands.
             let matters = |at: Vec3| at.y >= feet.y - BELOW[k];
-            let mut asked = false;
+            let ahead = grids.iter().any(|(floor, points, sight)| {
+                let used = floor.id == self.footing.surface;
+                let counts = |at: &&Vec3| (used || matters(**at)) && hides(**at);
+                !sight.misses(mass, 0.0)
+                    && points.iter().filter(counts).count() as f32 >= SHARE[k] * points.len() as f32
+            });
+            let spots = near.iter().filter(|s| s.distance <= NEAR[k] && matters(s.at));
+            let spots: BTreeSet<SurfaceId> =
+                spots.filter(|s| hides(raised(s.at))).map(|s| s.floor).collect();
+            if !(ahead || !spots.is_empty()) || self.is_guard(i) {
+                continue;
+            }
             let mut lowest = [f32::MAX; 2];
             // The floors it hides, but for those a flight or more below.
             let mut serves = |floor: &Surface| {
@@ -537,29 +576,13 @@ impl Scene<'_> {
                     }
                 }
             };
-            for (floor, points) in &grids {
-                let hidden = points.iter().filter(|p| hides(**p));
-                let used = floor.id == self.footing.surface;
-                let (mut all, mut ahead) = (0, 0);
-                for p in hidden {
-                    all += 1;
-                    ahead += usize::from(used || matters(*p));
-                }
-                let share = |count: usize| count as f32 / points.len().max(1) as f32;
-                if share(all) >= SHARE[1] {
+            for (floor, points, sight) in &grids {
+                let hidden = || points.iter().filter(|p| hides(**p)).count() as f32;
+                if !sight.misses(mass, 0.0) && hidden() >= SHARE[1] * points.len() as f32 {
                     serves(floor);
                 }
-                asked |= share(ahead) >= SHARE[k];
             }
-            for spot in near.iter().filter(|s| s.distance <= NEAR[k] && matters(s.at)) {
-                if hides(raised(spot.at)) {
-                    asked = true;
-                    self.map.surface(spot.floor).into_iter().for_each(&mut serves);
-                }
-            }
-            if !asked {
-                continue;
-            }
+            spots.iter().filter_map(|id| self.map.surface(*id)).for_each(&mut serves);
             let [strict, loose] = lowest.map(|low| {
                 let low = if low == f32::MAX { storey.floor } else { low };
                 low + self.settings.cut_height
@@ -772,9 +795,7 @@ impl Scene<'_> {
         let low = points().fold(self.eye, Vec3::min);
         let high = points().fold(self.eye, Vec3::max);
         let ground = points().map(|p| p.y).fold(f32::MAX, f32::min);
-        let center = points().sum::<Vec3>() / patch.samples.len() as f32;
-        let spread = points().map(|p| p.distance(center)).fold(0.0, f32::max);
-        let toward = center - self.eye;
+        let sight = Sight::over(self.eye, points());
         let broad = if indoors { BROAD_INDOORS } else { BROAD };
 
         let share = |mask: u64| {
@@ -800,11 +821,7 @@ impl Scene<'_> {
             if !eligible || mass.girth < broad || mass.bounds.max.y < ground + 0.1 {
                 continue;
             }
-            // Cheap rejection around the cone from the eye to the area.
-            let offset = mass.solid.center - self.eye;
-            let along = (offset.dot(toward) / toward.length_squared()).clamp(0.0, 1.0);
-            let limit = mass.solid.half.length() + spread * along + RELEASE_MARGIN;
-            if offset.distance_squared(toward * along) > limit * limit {
+            if sight.misses(mass, RELEASE_MARGIN) {
                 continue;
             }
             let former = previous.get(&self.masses.assembly.parts()[i]);
