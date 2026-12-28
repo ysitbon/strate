@@ -25,7 +25,7 @@ use crate::transition::level;
 use crate::veil::Candidates;
 use crate::verdict::{Masses, Treatment};
 
-const RATES: [f32; 3] = [30.0, 60.0, 120.0];
+pub const RATES: [f32; 3] = [30.0, 60.0, 120.0];
 /// A wall this high above a floor stands, in meters. A cut one ends at 0.8 m.
 const STANDS: f32 = 1.0;
 /// Changes smaller than this go unnoticed, in meters.
@@ -33,13 +33,13 @@ const SEEN: f32 = 0.05;
 /// A surface, a place on it, then the points to walk through.
 type Tour = (&'static str, [f32; 2], &'static [[f32; 2]]);
 
-struct Walk {
-    app: App,
+pub struct Walk {
+    pub app: App,
     seconds: f32,
 }
 
 impl Walk {
-    fn starting(rate: f32, surface: &str, at: [f32; 2]) -> Self {
+    pub fn starting(rate: f32, surface: &str, at: [f32; 2]) -> Self {
         let mut app = app_in(Layout::Scale, Masking::Hybrid);
         let seconds = 1.0 / rate;
         app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(seconds)));
@@ -56,7 +56,7 @@ impl Walk {
         check(&mut self.app);
     }
 
-    fn along(&mut self, points: &[[f32; 2]], mut check: impl FnMut(&mut App)) {
+    pub fn along(&mut self, points: &[[f32; 2]], mut check: impl FnMut(&mut App)) {
         let mut route = Route::along(points);
         let mut left = (20.0 / self.seconds) as usize;
         while !route.is_done() {
@@ -67,7 +67,7 @@ impl Walk {
         }
     }
 
-    fn wait(&mut self, seconds: f32, mut check: impl FnMut(&mut App)) {
+    pub fn wait(&mut self, seconds: f32, mut check: impl FnMut(&mut App)) {
         for _ in 0..(seconds / self.seconds).ceil() as usize {
             self.step(Vec2::ZERO, &mut check);
         }
@@ -86,19 +86,19 @@ impl Walk {
     }
 }
 
-fn name(app: &App, part: PartId) -> String {
+pub fn name(app: &App, part: PartId) -> String {
     app.world().resource::<LogicalWorld>().0.structure.part(part).unwrap().name.clone()
 }
 
 /// Counts the moves of every part: how many times what is drawn of it starts to change.
 #[derive(Default)]
-struct Moves {
+pub struct Moves {
     last: HashMap<Entity, (f32, f32)>,
     count: BTreeMap<PartId, BTreeMap<Entity, usize>>,
 }
 
 impl Moves {
-    fn watch(&mut self, app: &mut App) {
+    pub fn watch(&mut self, app: &mut App) {
         for piece in drawn(app) {
             let (height, trend) = *self.last.get(&piece.entity).unwrap_or(&(piece.height, 0.0));
             let step = piece.height - height;
@@ -110,7 +110,7 @@ impl Moves {
         }
     }
 
-    fn most(&self) -> Option<(PartId, usize)> {
+    pub fn most(&self) -> Option<(PartId, usize)> {
         let of = |moves: &BTreeMap<Entity, usize>| *moves.values().max().unwrap();
         self.count.iter().map(|(part, moves)| (*part, of(moves))).max_by_key(|m| m.1)
     }

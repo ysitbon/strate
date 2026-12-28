@@ -5,6 +5,8 @@ mod camera;
 mod capture;
 #[cfg(test)]
 mod climb;
+#[cfg(test)]
+mod coherence;
 mod cutaway;
 mod diagnostics;
 mod display;
