@@ -31,12 +31,16 @@ pub struct Site<'a> {
 
 /// Points in one patch, so that a set of them fits in a word.
 const SAMPLES: usize = 64;
+/// Height of the points above the ground, in meters.
+const RAISED: f32 = 0.05;
 /// Height between the feet and a doorway from which it belongs to another storey, in meters.
 /// A declared building tells its storeys itself.
 const STOREY: f32 = 2.5;
 /// Distance added before a space that was shown is left out again. Its walls would otherwise rise
-/// and sink around every doorway.
-const LEAVE: f32 = 5.5;
+/// and sink around every doorway. Short, so that a place looks the same whichever way one came.
+const LEAVE: f32 = 2.0;
+/// The same from a stair, where every flight turns the figure around.
+const LEAVE_CLIMBING: f32 = 5.5;
 /// A space just left stays in use up to this walk from it, in meters. Hesitating on its threshold
 /// would otherwise change what encloses it.
 const LINGER: f32 = 1.5;
@@ -55,6 +59,9 @@ const DOORWAY_WEIGHT: f32 = 2.0;
 const COLUMN_WEIGHT: f32 = 3.0;
 /// Smallest half width of such a column. Thinner ones are part of a wall.
 const STOUT: f32 = 0.4;
+
+/// Height that a standing person still looks over, in meters.
+pub const WAIST: f32 = 1.3;
 
 /// A point that should stay in view.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -79,9 +86,9 @@ impl Patch {
         self.samples.iter().map(|s| s.weight).sum()
     }
 
-    /// Elevation of its lowest point.
+    /// Elevation of its lowest ground.
     pub fn lowest(&self) -> f32 {
-        self.samples.iter().map(|s| s.at.y).fold(f32::MAX, f32::min)
+        self.samples.iter().map(|s| s.at.y).fold(f32::MAX, f32::min) - RAISED
     }
 }
 
@@ -108,8 +115,10 @@ impl Focus {
         let enters = |portal: &Portal| {
             [portal.a, portal.b].iter().all(|id| *id == footing.surface || !(site.closed)(*id))
         };
-        let vicinity = Vicinity::around(map, footing, reach.doorway + LEAVE, enters);
+        let vicinity = Vicinity::around(map, footing, reach.doorway + LEAVE_CLIMBING, enters);
         let occupied = spaces.of_floor(footing.surface);
+        let leave =
+            if occupied.is_some_and(|s| climbs(map, &s.floors)) { LEAVE_CLIMBING } else { LEAVE };
         let former = |floor: SurfaceId, space: Option<&Space>| {
             let same = |p: &&Patch| {
                 p.floors.contains(&floor) || (space.is_some() && p.space == space.map(|s| s.id))
@@ -132,7 +141,7 @@ impl Focus {
         for (floor, entry) in near {
             let space = spaces.of_floor(floor);
             let former = former(floor, space);
-            let limit = reach.doorway + if former.is_some() { LEAVE } else { 0.0 };
+            let limit = reach.doorway + if former.is_some() { leave } else { 0.0 };
             let apart = (entry.at.y - footing.position.y).abs() >= STOREY && !(site.level)(floor);
             if entry.distance >= limit || apart {
                 continue;
@@ -187,6 +196,13 @@ impl Focus {
     pub fn floors(&self) -> impl Iterator<Item = SurfaceId> + '_ {
         self.patches.iter().flat_map(|p| p.floors.iter().copied())
     }
+}
+
+/// Whether floors climb by more than a person looks over.
+pub fn climbs(map: &WalkMap, floors: &[SurfaceId]) -> bool {
+    let ranges = floors.iter().filter_map(|id| map.surface(*id)).map(|s| s.elevation_range());
+    let (low, high) = ranges.fold((f32::MAX, f32::MIN), |(a, b), (l, h)| (a.min(l), b.max(h)));
+    high - low > WAIST
 }
 
 /// The finest grid that leaves room for the marks, which may take up to half of the points.
@@ -247,6 +263,11 @@ fn columns(site: Site, space: &Space) -> Vec<Sample> {
             let at = |share: f32| p.extend(floor + share * space.height).xzy();
             [0.4, 0.7].map(|share| Sample { at: at(share), weight: COLUMN_WEIGHT })
         })
+        // A column behind a wall belongs to the next room.
+        .filter(|s| {
+            let mut around = near.iter().filter_map(|id| structure.part(*id));
+            !around.any(|part| part.shape.meets_segment(s.at, s.at, 0.0))
+        })
         .collect()
 }
 
@@ -255,7 +276,7 @@ fn indoors(site: Site, space: &Space) -> Patch {
     let Site { map, spaces, .. } = site;
     let grid = |spacing| {
         let points = space.floor_grid(map, spacing).into_iter();
-        points.map(|at| Sample { at: at + Vec3::Y * 0.05, weight: 1.0 }).collect()
+        points.map(|at| Sample { at: at + Vec3::Y * RAISED, weight: 1.0 }).collect()
     };
     let doorways = spaces.openings(map, space).map(|(portal, _)| doorway(portal));
     let marks = doorways.chain(columns(site, space)).chain(walls(map, space)).collect();
@@ -272,7 +293,7 @@ fn arrival(map: &WalkMap, floors: Vec<SurfaceId>) -> Patch {
     let grid = |spacing| {
         let shown = floors.iter().filter_map(|id| map.surface(*id));
         let points = shown.flat_map(|s| s.boundary.grid(spacing).into_iter().map(|p| s.at(p)));
-        points.map(|at| Sample { at: at + Vec3::Y * 0.05, weight: 1.0 }).collect()
+        points.map(|at| Sample { at: at + Vec3::Y * RAISED, weight: 1.0 }).collect()
     };
     let samples = sampled(grid, Vec::new());
     Patch { space: None, floors, samples, in_use: false }
@@ -288,7 +309,7 @@ fn outdoors(map: &WalkMap, floors: Vec<SurfaceId>, feet: Vec2, reach: f32) -> Pa
         let near = shown().filter_map(|s| Some((s, s.boundary.intersection(&disk)?)));
         near.flat_map(|(s, part)| part.grid(spacing).into_iter().map(move |p| (s, p)))
             .filter(|(_, p)| weight(*p) > 0.0)
-            .map(|(s, p)| Sample { at: s.at(p) + Vec3::Y * 0.05, weight: weight(p) })
+            .map(|(s, p)| Sample { at: s.at(p) + Vec3::Y * RAISED, weight: weight(p) })
             .collect()
     };
     // A closed gate explains why the way stops.
@@ -362,8 +383,8 @@ mod tests {
         // Between the two distances the answer depends on where one comes from.
         assert_eq!(hall(16.9, &far).patches.len(), 1);
         assert_eq!(hall(16.9, &close).patches.len(), 2);
-        assert_eq!(hall(20.0, &close).patches.len(), 2, "a few steps back change nothing");
-        assert_eq!(hall(22.0, &close).patches.len(), 1);
+        assert_eq!(hall(18.0, &close).patches.len(), 2, "a few steps back change nothing");
+        assert_eq!(hall(18.6, &close).patches.len(), 1, "further back, the way there is forgotten");
     }
 
     #[test]
