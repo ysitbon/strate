@@ -1,9 +1,15 @@
 // Removes or cuts whole masses, then opens what remains around the region that has to stay
 // readable.
 //
-// Every section of a mass reads the same row of a table. The vertex stage lowers the box of a
-// section to the cut plane of its row, which leaves a closed solid. The fragment stage draws
-// the share of a mass that is on its way out as a grain. Neither exists in shadow maps.
+// Every section of a mass reads the same row of a table: two planes, and how much is gone of the
+// band between them. At rest both planes are the same. The vertex stage lowers the box of a
+// section to the upper plane, which leaves a closed solid. The fragment stage opens the band.
+// Neither exists in shadow maps.
+//
+// The band opens along the line of sight: whether a point of it is gone depends on where the ray
+// through it meets one level of the world, not on the point. A ray that goes through one face
+// therefore goes through every other one, and never shows the inside of a wall. Where it enters
+// what remains below, the shader draws the top that the cut will have at rest.
 //
 // `opening` mirrors `Lobe::opening` on the CPU. Shadow maps are drawn without this fragment
 // stage and keep the whole building.
@@ -73,11 +79,12 @@ struct Lobe {
 struct Mask {
     // Inner radius, outer radius, share of both kept by tight sections, count of lobes.
     shape: vec4<f32>,
-    // Noise intensity, pixels per noise cell, diagnostic view.
+    // Noise intensity, pixels per noise cell, diagnostic view, softness of the band.
     grain: vec4<f32>,
     lobes: array<Lobe, 20>,
-    // One row for each mass: reason and share removed, then the cut plane.
-    slots: array<vec4<f32>, 512>,
+    // Two rows for each mass: reason and share gone with the upper plane, then the level where
+    // the pattern lies still with the lower plane.
+    slots: array<vec4<f32>, 1024>,
 }
 
 struct Noise {
@@ -101,11 +108,14 @@ struct DissolveIndices {
 // Shadow maps have no access to the material.
 @if(!PREPASS_PIPELINE || PREPASS_FRAGMENT)
 struct Mass {
-    // Share of the whole mass to remove.
-    removal: f32,
+    // Share gone of the band between both planes.
+    gone: f32,
     reason: u32,
     // Slope along X and Z, then elevation at the origin.
-    plane: vec3<f32>,
+    high: vec3<f32>,
+    low: vec3<f32>,
+    // Level of the world where the pattern lies still.
+    anchor: f32,
     number: u32,
     view: u32,
 }
@@ -116,15 +126,19 @@ fn mass_of(instance: u32) -> Mass {
 @if(BINDLESS)
     let index = dissolve_indices[mesh[instance].material_and_lightmap_bind_group_slot & 0xffffu].mask;
 @if(BINDLESS)
-    let row = masks[index].slots[number];
+    let row = masks[index].slots[2u * number];
+@if(BINDLESS)
+    let below = masks[index].slots[2u * number + 1u];
 @else
-    let row = mask.slots[number];
+    let row = mask.slots[2u * number];
+@if(!BINDLESS)
+    let below = mask.slots[2u * number + 1u];
 @if(BINDLESS)
     let view = u32(masks[index].grain.z);
 @else
     let view = u32(mask.grain.z);
     let reason = floor(row.x * 0.5);
-    return Mass(row.x - 2.0 * reason, u32(reason), row.yzw, number, view);
+    return Mass(row.x - 2.0 * reason, u32(reason), row.yzw, below.yzw, below.x, number, view);
 }
 
 @if(!PREPASS_PIPELINE || PREPASS_FRAGMENT)
@@ -150,7 +164,7 @@ struct Corner {
     clip: vec4<f32>,
 }
 
-// Places a vertex, lowered to the cut plane when its section is cut.
+// Places a vertex, lowered to the upper plane of its mass.
 fn corner(instance: u32, local: vec3<f32>) -> Corner {
     let world_from_local = mesh_functions::get_world_from_local(instance);
     var world = mesh_functions::mesh_position_local_to_world(world_from_local, vec4(local, 1.0));
@@ -161,16 +175,16 @@ fn corner(instance: u32, local: vec3<f32>) -> Corner {
         let rise = 0.5 * abs(vec3(world_from_local[0].y, world_from_local[1].y, world_from_local[2].y));
         let half = rise.x + rise.y + rise.z;
         let center = world_from_local[3].xyz;
-        let level = elevation(mass.plane, center.xz);
+        let level = elevation(mass.high, center.xz);
         let upright = max(max(rise.x, rise.y), rise.z) > 0.999 * half;
         // A leaning beam cannot be cut by moving its corners. It goes or stays as a whole.
         let reference = select(center.y, center.y - half, upright);
-        if mass.removal >= 1.0 || reference >= level {
+        if reference >= level {
             return Corner(world, vec4(2.0, 2.0, 2.0, 1.0));
         }
         if upright {
             let low = center.y - half;
-            world.y = max(min(world.y, elevation(mass.plane, world.xz)), min(world.y, low));
+            world.y = max(min(world.y, elevation(mass.high, world.xz)), min(world.y, low));
         }
     }
 }
@@ -199,11 +213,94 @@ fn vertex(raw: Vertex) -> VertexOutput {
     return out;
 }
 
+// Side of a patch of the band, in meters.
+const PATCH: f32 = 0.7;
+
+// One value in 0..1 for each cell, the same on every frame.
+@if(!PREPASS_PIPELINE || PREPASS_FRAGMENT)
+fn hash(cell: vec2<i32>) -> f32 {
+    var n = (bitcast<u32>(cell.x) * 0x9e3779b1u) ^ (bitcast<u32>(cell.y) * 0x85ebca77u);
+    n = (n ^ (n >> 15u)) * 0xc2b2ae3du;
+    return f32((n ^ (n >> 13u)) & 0xffffu) / 65535.0;
+}
+
+// Smooth noise in 0..1 between the cells.
+@if(!PREPASS_PIPELINE || PREPASS_FRAGMENT)
+fn blotch(at: vec2<f32>) -> f32 {
+    let cell = vec2<i32>(floor(at));
+    let f = fract(at);
+    let u = f * f * (3.0 - 2.0 * f);
+    let near = mix(hash(cell), hash(cell + vec2(1, 0)), u.x);
+    let far = mix(hash(cell + vec2(0, 1)), hash(cell + vec2(1, 1)), u.x);
+    return mix(near, far, u.y);
+}
+
+// What the band between both planes leaves of a fragment.
+@if(!PREPASS_PIPELINE || PREPASS_FRAGMENT)
+struct Band {
+    // Share of the fragment that is gone.
+    share: f32,
+    // Behind it, the ray enters what remains below, here.
+    lands: bool,
+    landing: vec3<f32>,
+}
+
+@if(!PREPASS_PIPELINE || PREPASS_FRAGMENT)
+fn band_at(instance: u32, mass: Mass, softness: f32, point: vec3<f32>, ray: vec3<f32>) -> Band {
+    var out = Band(0.0, false, point);
+    if mass.gone == 0.0 || is_whole(mass) {
+        return out;
+    }
+    let world_from_local = mesh_functions::get_world_from_local(instance);
+    let center = world_from_local[3].xyz;
+    let rise = 0.5 * abs(vec3(world_from_local[0].y, world_from_local[1].y, world_from_local[2].y));
+    let half = rise.x + rise.y + rise.z;
+    let upright = max(max(rise.x, rise.y), rise.z) > 0.999 * half;
+    // What starts above the lower plane leaves whole, and a leaning beam is never cut.
+    let reference = select(center.y, center.y - half, upright);
+    let leaves = reference >= elevation(mass.low, center.xz);
+    let above = point.y - elevation(mass.low, point.xz);
+    if !leaves && (!upright || above <= 0.0) {
+        return out;
+    }
+    if softness >= 1.0 {
+        out.share = mass.gone;
+    } else {
+        let along = (mass.anchor - point.y) / min(ray.y, -0.05);
+        let at = (point.xz + ray.xz * along) / PATCH;
+        // Two sizes, spread so that the share of patches gone follows the time.
+        let mixed = 0.7 * blotch(at) + 0.3 * blotch(at * 2.7 + 17.0);
+        let threshold = smoothstep(0.15, 0.85, mixed);
+        let front = mass.gone * (1.0 + softness) - threshold;
+        out.share = select(step(0.0, front), clamp(front / max(softness, 1e-3), 0.0, 1.0), softness > 0.0);
+    }
+    if !leaves && out.share > 0.0 {
+        let fall = dot(mass.low.xy, ray.xz) - ray.y;
+        if fall > 1e-3 {
+            let landing = point + ray * (above / fall);
+            let offset = landing - center;
+            var inside = true;
+            for (var i = 0u; i < 3u; i++) {
+                let axis = world_from_local[i].xyz;
+                inside = inside && abs(dot(offset, axis)) <= 0.5 * dot(axis, axis) + 1e-4;
+            }
+            out.lands = inside;
+            out.landing = landing;
+        }
+    }
+    return out;
+}
+
 @if(!PREPASS_PIPELINE || PREPASS_FRAGMENT)
 struct Look {
-    // Share of this fragment to remove.
+    // Share of this fragment removed by the opening and by its mass.
     removal: f32,
     discarded: bool,
+    // The band is gone here and shows the top of what remains.
+    lands: bool,
+    landing: vec3<f32>,
+    // Nothing of it is left to the grain: the depth pass draws it too.
+    solid: bool,
     view: u32,
     // What the widest opening keeps in view.
     cause: u32,
@@ -272,7 +369,7 @@ fn look(instance: u32, frag_coord: vec2<f32>, point: vec3<f32>) -> Look {
     let grain = masks[index].grain;
 @else
     let grain = mask.grain;
-    var out = Look(0.0, false, u32(grain.z), 0u);
+    var out = Look(0.0, false, false, point, true, u32(grain.z), 0u);
     let tag = get_tag(instance);
     let strength = f32(tag & 0xffu) / 255.0;
     // The body comes first.
@@ -282,7 +379,7 @@ fn look(instance: u32, frag_coord: vec2<f32>, point: vec3<f32>) -> Look {
         return out;
     }
     let mass = mass_of(instance);
-    if (strength == 0.0 || count == 0u) && mass.removal == 0.0 {
+    if (strength == 0.0 || count == 0u) && mass.gone == 0.0 {
         return out;
     }
     let eye = view.world_position;
@@ -302,28 +399,44 @@ fn look(instance: u32, frag_coord: vec2<f32>, point: vec3<f32>) -> Look {
             break;
         }
     }
+    let opened = out.removal * strength;
+    let band = band_at(instance, mass, grain.w, point, ray);
     // A mass on its way out takes whatever the opening left.
-    out.removal = 1.0 - (1.0 - out.removal * strength) * (1.0 - mass.removal);
+    out.removal = 1.0 - (1.0 - opened) * (1.0 - band.share);
     let cell = vec2<u32>(frag_coord / max(grain.y, 1.0)) % NOISE_SIDE;
 @if(BINDLESS)
     let sample = noises[dissolve_indices[slot].noise].cells[cell.y * NOISE_SIDE + cell.x];
 @else
     let sample = noise.cells[cell.y * NOISE_SIDE + cell.x];
     let threshold = mix(0.5, sample, grain.x);
-    out.discarded = !is_painted(out.view) && threshold < out.removal;
+    if is_painted(out.view) {
+        return out;
+    }
+    out.lands = band.lands && threshold < band.share;
+    out.landing = band.landing;
+    out.discarded = threshold < select(out.removal, opened, out.lands);
+    out.solid = opened == 0.0 && (band.share == 0.0 || (band.share == 1.0 && band.lands));
     return out;
+}
+
+// Normal of the top left by a cut.
+@if(!PREPASS_PIPELINE || PREPASS_FRAGMENT)
+fn cap_normal(instance: u32) -> vec3<f32> {
+    let plane = mass_of(instance).low;
+    return normalize(vec3(-plane.x, 1.0, -plane.y));
 }
 
 @if(PREPASS_PIPELINE && PREPASS_FRAGMENT)
 @fragment
 fn fragment(in: VertexOutput) -> FragmentOutput {
     let seen = look(in.instance_index, in.position.xy, in.world_position.xyz);
-    if !is_painted(seen.view) && seen.removal > 0.0 {
+    if !seen.solid {
         discard;
     }
     var out: FragmentOutput;
 @if(NORMAL_PREPASS)
-    out.normal = vec4(normalize(in.world_normal) * 0.5 + vec3(0.5), 1.0);
+    let normal = select(normalize(in.world_normal), cap_normal(in.instance_index), seen.lands);
+    out.normal = vec4(normal * 0.5 + vec3(0.5), 1.0);
 @if(UNCLIPPED_DEPTH_ORTHO_EMULATION)
     out.frag_depth = in.unclipped_depth;
     return out;
@@ -358,10 +471,15 @@ fn fragment(in: VertexOutput) {
 
 @if(!PREPASS_PIPELINE)
 @fragment
-fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> FragmentOutput {
+fn fragment(input: VertexOutput, @builtin(front_facing) is_front: bool) -> FragmentOutput {
+    var in = input;
     let seen = look(in.instance_index, in.position.xy, in.world_position.xyz);
     if seen.discarded {
         discard;
+    }
+    if seen.lands {
+        in.world_position = vec4(seen.landing, 1.0);
+        in.world_normal = cap_normal(in.instance_index);
     }
     var pbr_input = pbr_input_from_standard_material(in, is_front);
     pbr_input.material.base_color = alpha_discard(
@@ -370,11 +488,11 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         pbr_input.material.base_color
     );
     let mass = mass_of(in.instance_index);
-    let level = elevation(mass.plane, in.world_position.xz);
-    if !is_whole(mass) && in.world_normal.y > 0.5 && in.world_position.y > level - 0.005 {
+    let level = elevation(mass.high, in.world_position.xz);
+    if seen.lands || (!is_whole(mass) && in.world_normal.y > 0.5 && in.world_position.y > level - 0.005) {
         pbr_input.material.base_color = vec4(pbr_input.material.base_color.rgb * SECTION_SHADE, 1.0);
     }
-    if !is_painted(seen.view) && seen.removal > 0.0 {
+    if !seen.solid {
         pbr_input.N = normalize(pbr_input.world_normal);
         pbr_input.clearcoat_N = pbr_input.N;
         pbr_input.diffuse_occlusion = vec3(PLAIN_OCCLUSION);
@@ -396,7 +514,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     if mass.number != 0u && seen.view == VIEW_REASONS {
         tint = vec4(reason_color(mass.reason), 0.7);
         // The part of a mass that stays, below its cut.
-        if mass.removal == 0.0 && in.world_position.y < level {
+        if mass.gone == 0.0 && in.world_position.y < level {
             tint = vec4(tint.rgb, 0.25);
         }
     } else if mass.number != 0u && seen.view == VIEW_MASSES {

@@ -11,6 +11,7 @@ use strate_core::geometry::OrientedBox;
 use crate::LogicalWorld;
 use crate::projection::Section;
 use crate::reveal::{Reveal, Shown, Slot};
+use crate::transition::level;
 
 /// Faces this close along a ray compete for the same pixel, in meters.
 const TIE: f32 = 1e-3;
@@ -66,10 +67,8 @@ impl Suspects<'_, '_> {
 
 /// What is left of a section once its mass has given way.
 fn cut(shape: &OrientedBox, row: &Shown) -> Option<OrientedBox> {
-    if row.removal >= 1.0 {
-        return None;
-    }
-    let level = row.plane.xy().dot(shape.center.xz()) + row.plane.z;
+    // On the way, a pixel may meet the band or not. The lower plane is what surely stands.
+    let level = level(row.planes[usize::from(row.gone == 0.0)], shape.center.xz());
     let bounds = shape.bounds();
     if !shape.is_upright() {
         return (shape.center.y < level).then_some(*shape);
@@ -108,11 +107,12 @@ mod tests {
 
     #[test]
     fn a_mass_is_met_where_it_is_drawn() {
-        let row = |removal, level| Shown {
+        let row = |gone, low, high| Shown {
             slot: 1,
             reason: Reason::Boundary,
-            removal,
-            plane: Vec3::Z * level,
+            planes: [low, high].map(|level| Vec3::Z * level),
+            gone,
+            anchor: 0.0,
         };
         let down = Ray3d::new(Vec3::new(1.0, 10.0, 0.5), Dir3::NEG_Y);
         let met = |row| {
@@ -120,9 +120,10 @@ mod tests {
             entry(&shape, down).map(|distance| (distance * 1e3).round() / 1e3)
         };
         assert_eq!(entry(&wall(), down), Some(7.0));
-        assert_eq!(met(row(0.0, 0.8)), Some(9.2));
-        assert_eq!(met(row(0.0, f32::MAX)), Some(7.0));
-        assert_eq!(met(row(1.0, f32::MAX)), None);
-        assert_eq!(met(row(0.0, -1.0)), None);
+        assert_eq!(met(row(0.0, 0.8, 0.8)), Some(9.2));
+        assert_eq!(met(row(0.0, f32::MAX, f32::MAX)), Some(7.0));
+        assert_eq!(met(row(0.5, 0.8, f32::MAX)), Some(9.2));
+        assert_eq!(met(row(0.0, f32::MIN, f32::MIN)), None);
+        assert_eq!(met(row(0.0, -1.0, -1.0)), None);
     }
 }
