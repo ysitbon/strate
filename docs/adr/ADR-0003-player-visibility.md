@@ -199,7 +199,23 @@ Added in P1.6.2. The project owner wants the view of games such as Baldur's Gate
 
 These facts come from the outlines, the slopes and the portals of floors. Nothing in them knows what a stair is, or names a building.
 
-**A building in front leaves as one.** Its roof, posts and walls used to be judged one by one, and went at different places along the street. Now the building is judged as a whole. It keeps the manner in which it left until it comes back.
+**A building in front keeps its foot.** The aim is to remove as little as the view needs. For each part, the first of these that keeps the place readable applies:
+
+1. The part stays whole.
+2. It is cut 0.8 m above the lowest ground that the building hides, so its outline, its street front and its low walls stay.
+3. It goes, when it starts above that cut.
+
+- **Wings.** A building in front is judged as a whole, then only the wings in the way give way, each at one height. Tiers of an envelope that overlap in plan are one wing. Tiers that only touch are two. A setback therefore goes with the wing below it, and the low arm of an angled building stays.
+- **No memory of how it left.** The cut comes from the places hidden now, in no particular order. The view before only decides whether a wall is still in the way, with the slack below. An earlier rule kept the manner in which a building had left, and one place then had two pictures.
+- **The ground at the foot of a wall is not hidden by that wall.** Lines of sight start 0.1 m off the ground they come from. A sample that falls inside a wall belongs to the next room and is left out.
+
+**What remains holds together.** The steps below run last, on what is still in view, and each has the last word on the parts it changes.
+
+- A part that rests on nothing in view goes. Bridges and floors in use never do.
+- A detail ends with the mass that it is fixed to. When that mass is gone, it ends where the rest of its own wing still holds it. A pane ends with its shop front, and a gate leaf with its bench.
+- A detail follows a guardrail only when both have the same owner. A cornice that touches the parapet of a bridge belongs to its house.
+
+**Slack.** The way there may change the picture near a limit only. A wall counts as 0.2 m larger once it gave way, and comes back below half of the threshold. A room in view stays until its doorway is 5.5 m away, and it shows from 3.5 m. On a stair, where each flight turns the figure around, these are 0.5 m and 9 m.
 
 **When it changes.**
 
@@ -208,7 +224,6 @@ These facts come from the outlines, the slopes and the portals of floors. Nothin
 - Every wall comes back after 0.1 s. An earlier version waited 1.2 s to hide decisions that changed their mind, and walls then came back too late. The slack is now in the decision, in meters.
 - Windows and pillars continue from where their wall stands. They used to appear in one frame when a storey opened.
 - From a flight, the rooms around the landing ahead open together with the storey, not one step later.
-- A room in view stays until its doorway is 9 m away.
 
 **The figure.** Its shape shows through whatever still hides it, such as a post in a street or a low wall beside a stair. One mesh and one transparent material compare its depth with the depth drawn before the main pass. It also shows on the grain of a wall that is fading, which that earlier pass leaves out. In the building in use, and for lone columns, this replaces the local dissolve, which left half-erased posts and walls. Only what belongs to no building still opens locally, such as a bridge or a dock, and only when it hides the body. It used to open for the way ahead as well, and left holes in roofs that hid nothing useful.
 
@@ -233,7 +248,7 @@ The band opens along the line of sight. A point is gone or not according to the 
 
 - The view removes everything above the storey in use, over the whole building. It shows less of the density around it, on purpose.
 - A building must declare its envelope. Its levels must have slabs that cover a good part of it.
-- Buildings made of one solid block show a large dark face where they are cut.
+- Buildings made of one solid block show a large dark face where they are cut. Those in front of the figure now keep their foot, so this face shows more often.
 - A storey change fades a large part of the picture for a quarter of a second. The grain can be seen then on bright roofs, at one pixel a cell.
 - The pattern of the grain is fixed on the screen. It does not follow the wall while the camera moves.
 - On a flight, the landing ahead shows alone for a moment before its storey opens.

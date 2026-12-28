@@ -2,7 +2,7 @@
 
 A building now shows the storey in use like a plan with walls, and hides everything above it. The view stays steady on stairs, along the walls as well as in the middle of the flights.
 
-**Delivered for a third review.** The project owner played the two versions before this one. The second had the right picture and [five defects](#second-review-five-defects), corrected here. The owner decides after [playing it](#play-it). Every figure below comes from scripts and tests. The physical world did not change: no part, collision, support, route or identifier moved.
+**Delivered for a fourth review.** The project owner played the three versions before this one. The third had the right transitions, and [left architecture that did not hold together](#third-review-architecture-that-holds-together). This one corrects it and keeps those transitions. The owner decides after [playing it](#play-it). Every figure below comes from scripts and tests. The physical world did not change: no part, collision, support, route or identifier moved.
 
 ```sh
 cargo run --release -- --layout scale   # the section at human scale
@@ -14,6 +14,70 @@ cargo run --release                     # the P1 district
 | ![Switchback before](captures/p1-6-2/stairs-before.jpg) | ![Switchback after](captures/p1-6-2/stairs.jpg) |
 | ![Half landing before](captures/p1-6-2/half-landing-before.jpg) | ![Half landing after](captures/p1-6-2/half-landing.jpg) |
 | ![Street entrance before](captures/p1-6-2/entrance-before.jpg) | ![Street entrance after](captures/p1-6-2/entrance.jpg) |
+
+## Third review: architecture that holds together
+
+The transitions were accepted as the baseline. The defects were in what remained once the decisions were made. In every picture and clip below, the reviewed version, commit `8601ca2`, is on the left and the new one on the right.
+
+**In the works.** A panel stood above a cut wall, and a beam crossed the picture with nothing below it.
+
+![In the works, before and after](captures/p1-6-2/works-coherence.jpg)
+
+**Under the viaduct.** The booth behind the figure lost its corner, and the buildings in front vanished down to the ground. The same beam is there.
+
+![Under the viaduct, before and after](captures/p1-6-2/viaduct-coherence.jpg)
+
+**One place in the street, reached two ways.** From the viaduct at the top, along the street at the bottom. The two pictures on the left differ. Those on the right are the same.
+
+![The same place reached from two sides, before and after](captures/p1-6-2/one-place-two-ways.jpg)
+
+| Walk | Before and after, side by side |
+|---|---|
+| Works, viaduct, passage, viaduct, street, and across again | [under-the-viaduct](clips/p1-6-2/coherence-under-the-viaduct.mp4) |
+| Into the works and across the hall | [in-the-works](clips/p1-6-2/coherence-in-the-works.mp4) |
+| To the same place along the street | [from-the-street](clips/p1-6-2/coherence-from-the-street.mp4) |
+
+### What each part was asked
+
+The number of parts that give way matches the screenshots of the review: 228 and 218 for the two pictures of the street, 1633 in the passage.
+
+| Defect | Part, role, building | Fixed to, touches | Asked for before | Before | Now |
+|---|---|---|---|---|---|
+| Panel above a cut wall | `works/door/leaf`, trim, works | `works/bench/east/1`; the bench and `works/door/rail` | Detail: cut at 4.50, from the rail above it, which is gone | Whole, 4.5 m | Cut at 1.10, the top of its bench |
+| Beam in the air | `south-row/west/cornice`, trim, south row | `south-row/west/mass`; also a parapet of `high/crossing` | Building in front: gone. Then detail: cut at 16.50, as a railing of the crossing | Whole, 16 m up | Gone with its wall |
+| Corner behind the figure | `viaduct/booth/wall/4`, wall, viaduct | Itself; front and floor of the booth | Cut of the storey: 2.35. Then in front of the room: 0.80 | 0.80 | 2.35 |
+| Shutter beside it | `viaduct/booth/shutter/3`, trim, viaduct | `viaduct/booth/front`; that wall | Detail: 0.80, from that wall | 0.80 | 2.35 |
+| No foot in front | `south-row/west` and `east`, `residence` | Themselves | Building in front, seen from further away: all gone, and kept so | Gone | Cut at 0.80 |
+| Tall panes over a low front | `south-row/*/street/front/*/pane`, trim, south row | `front/head`, a beam; sill and piers | Building in front: 0.80. Then detail: 2.70, from the beam above, which is gone | Whole, 2.7 m | Cut at 0.80 |
+
+### Causes
+
+| Cause | Correction |
+|---|---|
+| A building kept the manner in which it had left. Gone from a distance, it stayed gone where a low cut was enough. The first area judged also chose for the others. | The cut comes from all the places that the building hides now. Nothing about it is remembered. |
+| Seen from more than a meter away, a building in front could only vanish | It is cut like any other, and only its wings in the way are |
+| A detail took the height of the mass above it, even when that mass was gone | It ends where something in view still holds it |
+| Any detail that touched a guardrail was taken for a part of it | Only when both have the same owner |
+| A sample of the room fell inside the wall of the next one, and others lay against the foot of a wall. Those walls seemed to hide the room. | Such a sample is left out, and lines of sight start 0.1 m off the ground |
+| The slack that prevents hesitation reached 5.5 m of walk and 0.5 m around each wall, everywhere | 2 m and 0.2 m. Stairs keep the wider values: the climbs flicker without them. |
+
+No place or building is named in these rules. [ADR-0003, V7](../adr/ADR-0003-player-visibility.md#v7-one-storey-at-a-time) gives them.
+
+### How far the way there still matters
+
+Each place was reached from eight sides, by walks of up to 6 m, and compared with a figure placed there directly. A difference counts when no place within 1.6 m gives the same result.
+
+| | Before | Now |
+|---|---|---|
+| Walks that end with another picture, human scale | 157 of 1240 | 31 of 1240 |
+| The same, P1 district | 78 of 679 | 32 of 679 |
+| Straight walks of up to 12 m where a part changes three times or more | 35 of 788 | 35 of 788 |
+
+Most of the walks that remain are on stairs, where walls wait longer on purpose. The narrower slack did not bring flicker back, as the last line shows.
+
+### See why a part gives way
+
+F12 now also writes `visibility.csv`. Each line is a part that a rule named: its role, its building, what it is fixed to and touches, what every rule asked for in order, and the final decision with its reason.
 
 ## Second review: five defects
 
@@ -159,13 +223,38 @@ Two of these checks changed in this review. The exception for the wall just left
 - no cut travels: between two frames, a section is on one fade or at one of its ends, and all of a part fades together;
 - nothing changes once the figure has stopped, and no grain is left.
 
+`coherence.rs` reads what is left once every decision is made:
+
+- from every walkway of both layouts, every 4 m, nothing hangs in the air, no detail outlasts its owner, and none stands above what holds it. The same check finds the cornice and the panel when they are put back;
+- four places give exactly the same picture placed there or reached from two to four sides;
+- all over the human scale layout, the way there only matters near a limit, but for 4 % of the walks at most;
+- from the works to the street and back under the viaduct, at three rates and on every frame, the shops keep their foot, the booth its corner, and the cornice never outlasts its wall;
+- six crossings between the street and the viaduct show the same two pictures;
+- the table of a report names every part that gives way.
+
+A small angled building checks that the tall wing in front is cut, its cornice goes, and the low wing stays with its plinth.
+
+Two older tests changed. A mass in front of a room is now expected to keep its foot, where it used to vanish. The figure may step back 2 m from a doorway before the next room closes, where it was 4 m. The others pass as they were.
+
 Another test in `climb.rs` stands on each flight of both stairs of the residence, at nine places on each, and checks how much of the wall between them is drawn. A small house with two halves at different levels checks that a storey is read from its slabs. The passage from one state to another has its own tests. The older tests still run on both layouts and every foundry stage: no floor in use gives way, nothing floats, decisions settle, and the walk is the same with any view.
 
-320 tests pass, with formatting and Clippy.
+329 tests pass, with formatting and Clippy.
 
 ## Rest and cost
 
-1600 × 900, release build, walks through a whole layout, three passes each. **Another program was using the graphics card**, so frame times are longer than in the earlier version of this page and vary from one run to the next. Only runs made in the same conditions are compared.
+**This review.** 1600 × 900, release build, three passes through each layout, one version after the other. Another program was running at first, so the first pair of runs on the human scale layout is left out. All passes below ran at the same pace.
+
+| | Before | Now |
+|---|---|---|
+| **Decision**, 95th / 99th percentile, human scale | 1.65 / 2.83 ms | 1.81 / 3.21 ms |
+| Decision, 95th / 99th percentile, P1 district | 0.30 / 0.59 ms | 0.33 / 0.62 ms |
+| Frame, 95th / 99th percentile, human scale | 6.1 to 6.2 / 6.6 to 6.7 ms | 6.1 to 6.2 / 6.6 to 6.9 ms |
+| GPU, median, human scale | 1.24 to 1.29 ms | 1.26 to 1.27 ms |
+| Draw calls, meshes, materials, human scale | 500, 151, 17 | 500, 151, 17 |
+
+A decision costs about a tenth more, and frames take the same time. Cut parts need a row each in the table of the shader: 287 at most, of 511. No pixel changes at rest: the reference views of both layouts, each drawn in the same ways as before.
+
+**The review before.** 1600 × 900, release build, walks through a whole layout, three passes each. **Another program was using the graphics card**, so frame times are longer than in the earlier version of this page and vary from one run to the next. Only runs made in the same conditions are compared.
 
 | | A | C |
 |---|---|---|
@@ -198,9 +287,10 @@ About five minutes, with `--layout scale`.
 4. Climb along the outer walls, then along the wall between the flights. That wall should be low when you climb behind it, and whole when you climb in front of it. Stop on a landing, on each side of its middle.
 5. Turn back in the middle of a flight, then while a wall is fading. Nothing should jump or flicker.
 6. Walk along the low street, past the kiosks. Each building should leave and return as one.
-7. Leave by the upper door, then come back through the works: catwalk, stairs, hall.
-8. Press F9 to compare with the older techniques, and F4 to see the city without any handling.
-9. Press F12 wherever the picture is wrong, and send the folder.
+7. Leave by the upper door, then come back through the works: catwalk, stairs, hall. Nothing should float or stand above a cut wall.
+8. Go out under the viaduct, into the passage, then to the street. The buildings in front should keep a low outline all the way. Come back to one spot of the street from both sides: it should look the same.
+9. Press F9 to compare with the older techniques, and F4 to see the city without any handling.
+10. Press F12 wherever the picture is wrong, and send the folder.
 
 Then run the P1 district without `--layout`. Visit the second crossing, the gallery, the nave and the Toll House.
 
@@ -210,13 +300,14 @@ Questions for the review: does a wall that fades distract you less than one that
 
 - **Not accepted in play yet.**
 - **The density above is gone while inside.** This follows from the chosen view. The playtest of P1.6 had noted this loss.
-- **Solid blocks show a large dark face** where they are cut, in front of the covered street and the courtyard.
+- **Solid blocks show a large dark face** where they are cut, in front of the covered street and the courtyard. Buildings in front now keep their foot, so this shows more often, as at the bottom of the pictures of the street.
 - **Posts in the street still cross the figure.** Its shape shows through them.
 - **The landing ahead shows alone** for a moment, just before its storey opens.
 - **The P1 district declares no building.** It keeps the rules of P1.5, with the new timing, the fades and the shape of the figure.
 - **The wall between two flights stands only 0.8 m high on the last steps.** It has the height of the next storey, so that it does not move again on the landing.
 - **The kiosk facing the shop is cut while the figure is at the door.** It hides the street the figure walks out to. It used to stay whole, with a hole in its roof.
 - **The grain shows for a quarter of a second** on bright roofs, on a large screen with one pixel per cell. It is fixed on the screen, not on the wall.
+- **The residence changes as a whole at the edge of the viaduct.** It hides the passage from below, and stands behind the figure from the street. On one diagonal of the street it closes, then gives way again 2 m further.
 - **While coming down, the landing of the storey just left** stays in view for about 4 m of walk.
 - **Climbs are judged frame by frame in the residence only.** In the works, tests check the railings and the footbridge, and captures the rest.
 - **The measures of time were not made alone on the machine.** They compare versions, and are not reference values.
