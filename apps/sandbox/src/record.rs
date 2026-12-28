@@ -18,7 +18,7 @@ use crate::LogicalWorld;
 use crate::camera::Tracking;
 use crate::explorer::{Autopilot, Explorer, Intent};
 use crate::route::Route;
-use crate::scenes::Action::{Follow, Place, Wait, Walk};
+use crate::scenes::Action::{Along, Follow, Place, Wait, Walk};
 use crate::scenes::Scene;
 use crate::schedule::Phase;
 use crate::trace::{HEADER, Seen};
@@ -32,6 +32,8 @@ const BACKLOG: usize = 24;
 #[derive(Resource)]
 struct Recording {
     directory: PathBuf,
+    /// Part of the names of the sequences to save.
+    wanted: String,
     launched: Instant,
     clip: usize,
     action: usize,
@@ -45,12 +47,13 @@ struct Recording {
     pending: Arc<AtomicUsize>,
 }
 
-pub fn plugin(directory: PathBuf) -> impl Fn(&mut App) {
+pub fn plugin(directory: PathBuf, wanted: String) -> impl Fn(&mut App) {
     move |app| {
         app.insert_resource(Autopilot)
             .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO))
             .insert_resource(Recording {
                 directory: directory.clone(),
+                wanted: wanted.clone(),
                 launched: Instant::now(),
                 clip: 0,
                 action: 0,
@@ -91,6 +94,10 @@ fn play(
         }
         return;
     };
+    if !clip.name.contains(&recording.wanted) {
+        recording.clip += 1;
+        return;
+    }
     recording.clock += time.delta_secs();
     intent.direction = Vec2::ZERO;
     // A placement takes no time, so the next action starts on the same frame.
@@ -107,6 +114,11 @@ fn play(
         }
         Some(Follow(surfaces)) => {
             let route = recording.route.get_or_insert_with(|| Route::through(&world, surfaces));
+            intent.direction = route.direction(explorer.footing.position);
+            route.is_done()
+        }
+        Some(Along(places)) => {
+            let route = recording.route.get_or_insert_with(|| Route::along(places));
             intent.direction = route.direction(explorer.footing.position);
             route.is_done()
         }

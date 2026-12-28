@@ -3,7 +3,6 @@
 use bevy::prelude::*;
 
 use crate::LogicalWorld;
-use crate::apertures::Apertures;
 use crate::camera::{Framing, ViewMode};
 use crate::cutaway::Cutaway;
 use crate::display::DisplayMode;
@@ -49,7 +48,7 @@ fn refresh(
     sight: Res<Sight>,
     notice: Res<Notice>,
     explorer: Single<&Explorer>,
-    (candidates, reveal, apertures): (Res<Candidates>, Res<Reveal>, Res<Apertures>),
+    (candidates, reveal): (Res<Candidates>, Res<Reveal>),
     hidden: Query<(), With<Hidden>>,
     mut readout: Single<&mut Text, With<Readout>>,
 ) {
@@ -62,10 +61,6 @@ fn refresh(
         Masking::Off => "off".into(),
         Masking::Legacy => format!("legacy ({} hidden)", hidden.iter().count()),
         Masking::Dissolve => format!("dissolve ({} candidates)", candidates.0),
-        Masking::Cuts => format!("cuts ({} parts give way)", reveal.verdicts().len()),
-        Masking::Sightlines => {
-            format!("sightlines ({} units open)", apertures.decision().openings().count())
-        }
         Masking::Hybrid => {
             format!(
                 "hybrid ({} parts give way, {} candidates)",

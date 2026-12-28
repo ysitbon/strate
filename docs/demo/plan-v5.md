@@ -93,7 +93,7 @@ Use the [diagnostic protocol](../adr/ADR-0003-player-visibility.md#isolating-fli
 
 ## Camera and visibility
 
-**Delivered for review.** The [results](p1-6-2-results.md) compare the hybrid view, the same cuts without the halo, no handling, and the new lines of sight. The questions to an unaided player below are still open.
+**Delivered for review.** The [results](p1-6-2-results.md) show one storey at a time, after a first proposal that the project owner played and rejected. The questions to an unaided player below are still open.
 
 **P1.6.2** revisits the hybrid view with the scene, lens and input held constant. Use the [visibility review](../adr/ADR-0003-player-visibility.md#reading-a-stair-in-motion) on the residence switchback, the works, the upper door and the P1 crossing.
 

@@ -10,17 +10,16 @@ use bevy::mesh::MeshTag;
 use bevy::prelude::*;
 
 use crate::LogicalWorld;
-use crate::apertures::Apertures;
 use crate::camera::ViewMode;
 use crate::dissolve::DissolveSettings;
 use crate::evidence::{Evidence, Targets, View};
 use crate::explorer::{Explorer, SPEED};
 use crate::ground::Ground;
 use crate::measure::Costs;
-use crate::occlusion::{Bulk, OcclusionSettings, Sight, bulk, sight_targets};
+use crate::occlusion::{Bulk, Masking, OcclusionSettings, Sight, bulk, sight_targets};
 use crate::projection::Section;
 use crate::region::{Ease, Region, RegionSettings, depth_inside};
-use crate::reveal::Slot;
+use crate::reveal::{Reveal, Slot};
 use crate::schedule::Phase;
 use crate::verdict::Masses;
 
@@ -69,9 +68,7 @@ impl Veil {
         // An idle section keeps an empty tag, so nothing is sent to the renderer.
         let body_only = strength > 0 && bulk == Bulk::Slender;
         let row = u32::from(slot.0) << SLOT_SHIFT;
-        // Both openings need to know which sections carry a mesh of their own.
-        let used = strength > 0 || (row != 0 && depth == [NOT_A_BOX; 3]);
-        let depth = if used { depth[0] | depth[1] << 2 | depth[2] << 4 } else { 0 };
+        let depth = if strength > 0 { depth[0] | depth[1] << 2 | depth[2] << 4 } else { 0 };
         strength | tight << 8 | flag(body_only, BODY_ONLY) | depth << DEPTH_SHIFT | row
     }
 }
@@ -84,7 +81,7 @@ pub fn plugin(app: &mut App) {
     app.init_resource::<Candidates>().init_resource::<Evidence>().add_systems(
         Update,
         veil.run_if(|settings: Res<OcclusionSettings>| {
-            settings.masking().uses_shader() || settings.is_changed()
+            settings.masking().opens_locally() || settings.is_changed()
         })
         .in_set(Phase::Occlude),
     );
@@ -92,8 +89,12 @@ pub fn plugin(app: &mut App) {
 
 pub fn veil(
     time: Res<Time>,
-    (world, masses, mut evidence): (Res<LogicalWorld>, Res<Masses>, ResMut<Evidence>),
-    apertures: Res<Apertures>,
+    (world, masses, reveal, mut evidence): (
+        Res<LogicalWorld>,
+        Res<Masses>,
+        Res<Reveal>,
+        ResMut<Evidence>,
+    ),
     mode: Res<ViewMode>,
     masking: Res<OcclusionSettings>,
     easing: Res<RegionSettings>,
@@ -107,8 +108,7 @@ pub fn veil(
     mut sections: Query<(&Section, &Slot, &mut Veil, &mut MeshTag)>,
 ) {
     let start = Instant::now();
-    let active = *mode == ViewMode::Player && masking.masking().uses_shader();
-    let local = masking.masking().opens_locally();
+    let active = *mode == ViewMode::Player && masking.masking().opens_locally();
     if !active {
         if !mode.is_changed() && !masking.is_changed() {
             return;
@@ -124,7 +124,7 @@ pub fn veil(
         }
         return;
     }
-    let along = masking.masking().opens_along_sight();
+    let removes = masking.masking() == Masking::Hybrid;
     let eye = camera.translation;
     let [_, outer] = shape.radii();
     let lead = SPEED * easing.timing.fade_out + EARLY;
@@ -149,18 +149,17 @@ pub fn veil(
         let bulk = bulk(&section.bounds);
         // A mass that gives way has nothing left to open. A cut one would show its hollow box.
         let whole = *slot == Slot::default();
-        let open = local
-            && near
+        let open = near
             && whole
             && !protected
             && bulk != Bulk::Thin
             && scope.reaches(&section.bounds, bulk)
+            && (!removes || masses.may_open(section.part, reveal.storeys()))
             && evidence.justifies(&view, section.part);
         // The body is wider than any thin part, which cannot hide it.
-        if near && !open && bulk != Bulk::Thin && (whole || along) {
+        if near && !open && bulk != Bulk::Thin && whole {
             for (covered, target) in covered.iter_mut().zip(targets) {
-                *covered |= section.bounds.meets_segment(target, eye, 0.0)
-                    && !(along && apertures.clears(*slot, target));
+                *covered |= section.bounds.meets_segment(target, eye, 0.0);
             }
         }
         let mut next = *veil;
@@ -188,8 +187,8 @@ pub fn veil(
         // Only an opening asks where the outside of the part is.
         let solid = !next.strength.is_closed() && section.surface.is_none();
         let part = solid.then(|| world.0.structure.part(section.part)).flatten();
-        let unknown = if section.surface.is_some() || open { [NOT_A_BOX; 3] } else { [0; 3] };
-        let depth = part.map_or(unknown, |part| depth_inside(&part.shape, &section.bounds, eye));
+        let depth =
+            part.map_or([NOT_A_BOX; 3], |part| depth_inside(&part.shape, &section.bounds, eye));
         tag.set_if_neq(MeshTag::new(next.tag(*slot, protected, bulk, depth)));
     }
     let lost = covered == [true; 3];

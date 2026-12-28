@@ -9,7 +9,6 @@ use bevy::prelude::*;
 use strate_core::geometry::OrientedBox;
 
 use crate::LogicalWorld;
-use crate::apertures::Apertures;
 use crate::projection::Section;
 use crate::reveal::{Reveal, Shown, Slot};
 
@@ -20,7 +19,6 @@ const TIE: f32 = 1e-3;
 pub struct Suspects<'w, 's> {
     world: Res<'w, LogicalWorld>,
     reveal: Res<'w, Reveal>,
-    apertures: Res<'w, Apertures>,
     camera: Single<'w, 's, (&'static Camera, &'static GlobalTransform), With<Camera3d>>,
     sections: Query<'w, 's, (&'static Section, &'static Transform, &'static Slot)>,
 }
@@ -34,27 +32,22 @@ impl Suspects<'_, '_> {
             return "outside the view".into();
         };
         let rows: Vec<Shown> = self.reveal.shown().collect();
-        let mut hits: Vec<(f32, &Section)> =
-            self.sections
-                .iter()
-                .filter_map(|(section, at, slot)| {
-                    let shape = OrientedBox {
-                        center: at.translation,
-                        half: at.scale * 0.5,
-                        rotation: at.rotation,
-                    };
-                    // Floors carry their own mesh. Everything else is a scaled unit box.
-                    let shape = if section.surface.is_some() { section.bounds } else { shape };
-                    let row = rows.iter().find(|row| slot.0 != 0 && row.slot == slot.0);
-                    let shape = row.map_or(Some(shape), |row| cut(&shape, row))?;
-                    let met = entry(&shape, ray)?;
-                    let at = ray.get_point(met);
-                    let open = self.apertures.volumes(*slot).any(|(prism, share)| {
-                        prism.raised(share).is_hidden_by(ray.origin, at, &shape)
-                    });
-                    (!open).then_some((met, section))
-                })
-                .collect();
+        let mut hits: Vec<(f32, &Section)> = self
+            .sections
+            .iter()
+            .filter_map(|(section, at, slot)| {
+                let shape = OrientedBox {
+                    center: at.translation,
+                    half: at.scale * 0.5,
+                    rotation: at.rotation,
+                };
+                // Floors carry their own mesh. Everything else is a scaled unit box.
+                let shape = if section.surface.is_some() { section.bounds } else { shape };
+                let row = rows.iter().find(|row| slot.0 != 0 && row.slot == slot.0);
+                let shape = row.map_or(Some(shape), |row| cut(&shape, row))?;
+                Some((entry(&shape, ray)?, section))
+            })
+            .collect();
         hits.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.part.cmp(&b.1.part)));
         let name = |(at, section): &(f32, &Section)| {
             let part = self.world.0.structure.part(section.part);

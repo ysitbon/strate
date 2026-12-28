@@ -69,6 +69,8 @@ pub enum Action {
     Place(&'static str, f32, f32),
     Walk(Vec2, f32),
     Follow(&'static [&'static str]),
+    /// Straight from one place in plan to the next, so that a walk can hug a wall.
+    Along(&'static [[f32; 2]]),
     Wait(f32),
 }
 
@@ -105,7 +107,7 @@ mod tests {
                                 assert!(!Route::through(&world, leg).is_done(), "{leg:?}");
                             }
                         }
-                        Action::Walk(..) | Action::Wait(_) => {}
+                        Action::Walk(..) | Action::Along(_) | Action::Wait(_) => {}
                     }
                 }
             }
