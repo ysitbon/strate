@@ -153,6 +153,39 @@ const CLIPS: &[Clip] = &[
         ],
     },
     Clip {
+        name: "in-the-works",
+        actions: &[
+            Place("low/under", -18.0, 3.0),
+            Wait(0.4),
+            Along(&[[-22.7, 3.0], [-25.7, -5.2]]),
+            Wait(1.0),
+            Along(&[[-27.0, 3.0]]),
+            Wait(0.8),
+        ],
+    },
+    // From the works to the passage, then back and forth between the viaduct and the street.
+    Clip {
+        name: "under-the-viaduct",
+        actions: &[
+            Place("works/floor", -25.6, 3.0),
+            Wait(0.5),
+            Along(&[[-22.7, 3.0], [-19.6, 1.6]]),
+            Wait(0.8),
+            Along(&[[-16.8, 1.2], [-16.8, -6.0]]),
+            Wait(0.6),
+            Along(&[[-16.8, 1.6], [-12.4, 2.6]]),
+            Wait(1.0),
+            Along(&[[-16.0, 2.0]]),
+            Wait(1.0),
+            Along(&[[-12.4, 2.6], [-10.0, 3.4]]),
+            Wait(1.2),
+        ],
+    },
+    Clip {
+        name: "from-the-street",
+        actions: &[Place("low/street", 4.0, 3.4), Wait(0.4), Along(&[[-10.0, 3.4]]), Wait(1.2)],
+    },
+    Clip {
         name: "entering-the-building",
         actions: &[
             Place("low/street", 11.0, 3.0),
