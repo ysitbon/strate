@@ -6,8 +6,10 @@ use district_demo::Layout;
 
 use crate::occlusion::Masking;
 use crate::spots::Tour;
+use crate::transition::Pattern;
 
 const USAGE: &str = "usage: strate-sandbox [--layout LAYOUT] [--occlusion off|legacy|dissolve|hybrid] \
+                     [--transition grain|patches|frayed] \
                      [--size WIDTHxHEIGHT] \
                      [--replay REPORT] [--everywhere] [--share N/M] [--any-order] [--clip NAME] \
                      [--capture DIR | --record DIR | --still DIR | --sweep DIR | --bench | --bench-walk]";
@@ -38,6 +40,8 @@ pub struct Options {
     pub layout: Layout,
     /// How obstructions give way at launch.
     pub masking: Masking,
+    /// How masses disappear.
+    pub pattern: Pattern,
     /// Exact size in pixels, whatever the scale of the display.
     pub size: Option<[u32; 2]>,
     /// Defect report to start from: a file, or the folder that holds it. It sets the layout.
@@ -57,6 +61,7 @@ impl Options {
             run: Run::Play,
             layout: Layout::default(),
             masking: Masking::Hybrid,
+            pattern: Pattern::default(),
             size: None,
             replay: None,
             tour: Tour::default(),
@@ -83,6 +88,12 @@ impl Options {
                         Some("hybrid") => Masking::Hybrid,
                         _ => return Err(format!("--occlusion needs a mode\n{USAGE}")),
                     };
+                    continue;
+                }
+                "--transition" => {
+                    let pattern = args.next().and_then(|name| Pattern::named(&name));
+                    options.pattern =
+                        pattern.ok_or(format!("--transition needs a pattern\n{USAGE}"))?;
                     continue;
                 }
                 "--size" => {
@@ -172,8 +183,18 @@ mod tests {
         let layout = Layout::Reference;
         let options = |run, masking| {
             let (size, replay, tour) = (None, None, Tour::default());
-            let clip = String::new();
-            Ok(Options { run, layout, masking, size, replay, tour, any_order: false, clip })
+            let (clip, pattern) = (String::new(), Pattern::default());
+            Ok(Options {
+                run,
+                layout,
+                masking,
+                pattern,
+                size,
+                replay,
+                tour,
+                any_order: false,
+                clip,
+            })
         };
         assert_eq!(parse(""), options(Run::Play, Masking::Hybrid));
         assert_eq!(parse("--capture out"), options(Run::Capture("out".into()), Masking::Hybrid));
@@ -192,6 +213,8 @@ mod tests {
         assert!(parse("--occlusion").is_err());
         assert!(parse("--occlusion maybe").is_err());
         assert!(parse("--seed 42").is_err());
+        assert_eq!(parse("--transition grain").map(|o| o.pattern), Ok(Pattern::Grain));
+        assert!(parse("--transition slide").is_err());
         let replayed = parse("--replay a --still b").unwrap();
         assert_eq!((replayed.replay, replayed.run), (Some("a".into()), Run::Still("b".into())));
         assert!(parse("--replay a").is_ok_and(|o| o.run == Run::Play));

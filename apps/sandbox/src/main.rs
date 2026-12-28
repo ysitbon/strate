@@ -49,6 +49,7 @@ mod suspects;
 mod sweep;
 mod trace;
 mod trail;
+mod transition;
 mod tuning;
 mod variants;
 mod veil;
@@ -60,6 +61,7 @@ use bevy::prelude::*;
 use bevy::window::{PresentMode, WindowResolution};
 use district_demo::District;
 
+use crate::dissolve::DissolveSettings;
 use crate::occlusion::OcclusionSettings;
 use crate::options::{Options, Run};
 
@@ -123,6 +125,7 @@ fn main() -> AppExit {
         snapshot::plugin,
     ));
     app.insert_resource(OcclusionSettings::starting_with(options.masking));
+    app.insert_resource(DissolveSettings { pattern: options.pattern, ..default() });
     if options.any_order {
         app.insert_resource(camera::AnyOrder);
     }

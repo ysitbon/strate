@@ -6,6 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::time::Duration;
 
+use bevy::math::Vec3Swizzles;
 use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
 use district_demo::Layout;
@@ -17,8 +18,10 @@ use crate::climb::{drawn, top_of_wall};
 use crate::explorer::{Autopilot, Intent};
 use crate::headless::{app_in, face, footing};
 use crate::occlusion::Masking;
-use crate::reveal::Reveal;
+use crate::projection::Section;
+use crate::reveal::{Reveal, Shown, Slot};
 use crate::route::Route;
+use crate::transition::level;
 use crate::veil::Candidates;
 use crate::verdict::{Masses, Treatment};
 
@@ -27,6 +30,8 @@ const RATES: [f32; 3] = [30.0, 60.0, 120.0];
 const STANDS: f32 = 1.0;
 /// Changes smaller than this go unnoticed, in meters.
 const SEEN: f32 = 0.05;
+/// A surface, a place on it, then the points to walk through.
+type Tour = (&'static str, [f32; 2], &'static [[f32; 2]]);
 
 struct Walk {
     app: App,
@@ -225,7 +230,6 @@ const STAIR: [[f32; 2]; 7] = [
 /// Guardrails say where a floor ends. They stay for as long as their floor does.
 #[test]
 fn railings_stay_with_their_floor() {
-    type Tour = (&'static str, [f32; 2], &'static [[f32; 2]]);
     let walks: [Tour; 3] = [
         ("residence/first/0", [2.1, -17.4], &STAIR),
         ("works/stairs/0/half", [-37.7, -8.6], &[[-37.7, -1.5], [-37.7, -8.4], [-40.2, -8.4]]),
@@ -403,6 +407,83 @@ fn nothing_moves_after_stopping_on_a_stair() {
                 let most = moves.most().map(|(part, _)| name(&walk.app, part));
                 assert_eq!(most, None, "{rate} Hz at {:?}", footing(&mut walk.app).position);
             }
+        }
+    }
+}
+
+/// What the shader is given for every section: its two planes, and how much is gone between.
+#[derive(Default)]
+struct Bands {
+    last: HashMap<Entity, ([f32; 2], f32)>,
+    /// Sections seen on their way.
+    seen: usize,
+}
+
+impl Bands {
+    fn watch(&mut self, app: &mut App, fastest: f32) {
+        let rows = app.world().resource::<Reveal>().shown();
+        let rows: HashMap<u16, Shown> = rows.map(|row| (row.slot, row)).collect();
+        let mut query = app.world_mut().query::<(Entity, &Section, &Slot)>();
+        let mut together: BTreeMap<PartId, Vec<f32>> = BTreeMap::new();
+        for (entity, section, slot) in query.iter(app.world()) {
+            let whole = ([1e6; 2], 0.0);
+            let at = section.bounds.center.xz();
+            let next = rows.get(&slot.0).filter(|_| slot.0 != 0).map_or(whole, |row| {
+                (row.planes.map(|plane| level(plane, at).clamp(-1e6, 1e6)), row.gone)
+            });
+            let last = self.last.insert(entity, next).unwrap_or(next);
+            let same = |a: f32, b: f32| (a - b).abs() < SEEN;
+            let ([low, high], gone) = next;
+            let ([below, above], before) = last;
+            // Between two frames, a section is on one passage or at one of its ends.
+            let one = same(low, below) && same(high, above);
+            let begins = same(below, above) && (same(below, low) || same(below, high));
+            let ends = same(low, high) && (same(low, below) || same(low, above));
+            let part = section.part;
+            assert!(one || begins || ends, "{}: {last:?} then {next:?}", name(app, part));
+            // The share kept of the band, whichever end it started from.
+            if one && !same(low, high) {
+                let step = (gone - before).abs();
+                assert!(step <= fastest, "{}: {before} then {gone}", name(app, part));
+            }
+            if gone > 0.0 {
+                self.seen += 1;
+                together.entry(part).or_default().push(gone);
+            }
+        }
+        for (part, shares) in together {
+            let (least, most) =
+                shares.iter().fold((1.0_f32, 0.0_f32), |(a, b), s| (a.min(*s), b.max(*s)));
+            assert!(most - least < 1e-3, "{}: parts of it differ, {shares:?}", name(app, part));
+        }
+    }
+}
+
+/// A cut never travels. Whatever changes does so between two states that stay in place, in one
+/// piece, also when the figure turns around on the way.
+#[test]
+fn what_gives_way_does_so_in_place() {
+    for rate in RATES {
+        // A quarter of a second from one state to the other, half again as fast in the middle.
+        let fastest = 6.0 / rate + 1e-3;
+        let walks: [Tour; 2] = [
+            ("low/east", [38.5, 4.0], &[[33.0, 4.0], [38.5, 4.0], [34.2, 4.0], [36.4, 4.0]]),
+            ("residence/first/0", [2.1, -17.4], &STAIR),
+        ];
+        for (surface, from, legs) in walks {
+            let mut walk = Walk::starting(rate, surface, from);
+            let mut bands = Bands::default();
+            walk.along(legs, |app| bands.watch(app, fastest));
+            for _ in 0..3 {
+                for direction in [Vec2::X, Vec2::NEG_X] {
+                    for _ in 0..(0.15 * rate) as usize {
+                        walk.step(direction, |app| bands.watch(app, fastest));
+                    }
+                }
+            }
+            walk.wait(0.6, |app| bands.watch(app, fastest));
+            assert!(bands.seen > 0, "{surface}: nothing changed");
+            assert!(bands.last.values().all(|(_, gone)| *gone == 0.0), "a grain remains");
         }
     }
 }

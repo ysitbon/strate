@@ -21,8 +21,11 @@ use crate::joints::UNDER_FLOOR;
 use crate::measure::Costs;
 use crate::occlusion::{Masking, OcclusionSettings};
 use crate::projection::{Projection, Section};
-use crate::region::{self, Ease, Region, Timing};
+use crate::region::{self, Region, Timing};
 use crate::schedule::Phase;
+#[cfg(test)]
+use crate::transition::level;
+use crate::transition::{Passage, Stand};
 use crate::verdict::{
     Masses, Reason, Scene, Storeys, Treatment, Verdict, VerdictSettings, Verdicts, floor_behind,
 };
@@ -73,67 +76,13 @@ struct Row {
     verdict: Verdict,
     /// Still asked for by the last decision.
     wanted: bool,
-    /// Progress toward leaving the view.
-    hide: Ease,
-    /// Progress of the cut from the top of the mass down to its plane.
-    sink: Ease,
-    /// Slope along X and Z, then elevation at the origin.
-    plane: Vec3,
-    /// Height of the mass above that plane.
-    span: f32,
+    /// What the decision leaves of the mass, as long as it is wanted.
+    target: Stand,
     /// Middle of the mass in plan.
     pivot: Vec2,
-    /// What the former plane adds to this one while the cut slides between them: slope, then
-    /// elevation at the pivot.
-    offset: Vec3,
-    /// Time since the plane changed, in seconds.
-    sliding: f32,
-}
-
-impl Row {
-    /// The cut starts level at the top of the mass and only leans on its way down, so that a
-    /// flat roof is never sliced askew.
-    fn moving_plane(&self) -> Vec3 {
-        let progress = self.sink.weight();
-        let slope = (self.plane.xy() + self.offset.xy()) * progress;
-        let level = self.level() + self.offset.z * progress + self.span * (1.0 - progress);
-        slope.extend(level - slope.dot(self.pivot))
-    }
-
-    /// Elevation of the plane at the pivot.
-    fn level(&self) -> f32 {
-        self.plane.xy().dot(self.pivot) + self.plane.z
-    }
-
-    /// Aims at another plane without moving what is drawn.
-    fn aim(&mut self, plane: Vec3, pivot: Vec2) {
-        if plane == self.plane && pivot == self.pivot {
-            return;
-        }
-        let former = self.plane.xy().extend(self.level()) + self.offset;
-        (self.plane, self.pivot) = (plane, pivot);
-        if !self.sink.is_closed() {
-            let rises = self.offset.z < 0.0;
-            self.offset = former - plane.xy().extend(self.level());
-            // A wall that keeps waiting to rise does not start to wait again.
-            if !(rises && self.offset.z < 0.0) {
-                self.sliding = 0.0;
-            }
-        }
-    }
-
-    /// Brings the cut closer to its plane. A wall drops at once and takes its time to rise.
-    fn slide(&mut self, timing: &Timing, seconds: f32) {
-        let (delay, length) = match self.offset.z < 0.0 {
-            true => (timing.return_delay, timing.fade_in),
-            false => (0.0, timing.fade_out),
-        };
-        let before = (self.sliding - delay).max(0.0);
-        self.sliding += seconds;
-        let step = (self.sliding - delay).max(0.0) - before;
-        let left = length - before;
-        self.offset *= if step >= left { 0.0 } else { 1.0 - step / left };
-    }
+    passage: Passage,
+    /// Elevation of the feet when the passage began.
+    anchor: f32,
 }
 
 /// What a row tells the shader.
@@ -141,10 +90,24 @@ impl Row {
 pub struct Shown {
     pub slot: u16,
     pub reason: Reason,
-    /// Share of the mass already gone, whatever the elevation.
-    pub removal: f32,
-    /// Nothing is drawn above this plane: slope along X and Z, then elevation at the origin.
-    pub plane: Vec3,
+    /// Everything below the first plane is drawn and nothing above the second one is: slope
+    /// along X and Z, then elevation at the origin.
+    pub planes: [Vec3; 2],
+    /// Share gone of what lies between them.
+    pub gone: f32,
+    /// Elevation where the pattern of the band lies still. Everything that starts to change
+    /// together shares it, so holes line up along the line of sight.
+    pub anchor: f32,
+}
+
+impl Shown {
+    /// Elevation up to which a box is drawn at a place, counting only the share that is left of
+    /// the band above its lower plane.
+    #[cfg(test)]
+    pub fn top(&self, at: Vec2, [low, high]: [f32; 2]) -> f32 {
+        let [kept, drawn] = self.planes.map(|plane| level(plane, at).clamp(low, high));
+        kept.lerp(drawn, 1.0 - self.gone)
+    }
 }
 
 #[derive(Resource, Default)]
@@ -190,8 +153,9 @@ impl Reveal {
         self.rows.values().map(|row| Shown {
             slot: row.slot,
             reason: row.verdict.reason,
-            removal: row.hide.weight(),
-            plane: if row.sink.is_closed() { Vec3::Z * f32::MAX } else { row.moving_plane() },
+            planes: row.passage.planes(),
+            gone: row.passage.gone(),
+            anchor: row.anchor,
         })
     }
 
@@ -207,23 +171,13 @@ impl Reveal {
                 Key::Mass(mass, _) => self.any_row(mass),
                 Key::Cohort(_) => None,
             };
-            let (hide, sink) = sibling.map(|r| (r.hide, r.sink)).unwrap_or_default();
-            let (plane, pivot) = sibling.map(|r| (r.plane, r.pivot)).unwrap_or_default();
-            let (offset, sliding) = sibling.map(|r| (r.offset, r.sliding)).unwrap_or_default();
+            let passage = sibling.map(|r| r.passage).unwrap_or_default();
+            let pivot = sibling.map(|r| r.pivot).unwrap_or_default();
+            let anchor = sibling.map(|r| r.anchor).unwrap_or_default();
             let next = self.rows.len() as u16 + 1;
             let slot = self.free.pop().or((usize::from(next) < SLOTS).then_some(next))?;
-            let row = Row {
-                slot,
-                verdict,
-                wanted: true,
-                hide,
-                sink,
-                plane,
-                span: 0.0,
-                pivot,
-                offset,
-                sliding,
-            };
+            let target = passage.rest().unwrap_or_default();
+            let row = Row { slot, verdict, wanted: true, target, pivot, passage, anchor };
             self.rows.insert(key, row);
         }
         self.rows.get_mut(&key)
@@ -242,7 +196,7 @@ impl Reveal {
         if detail == host {
             return true;
         }
-        let gone = |r: &Row| r.hide.is_open();
+        let gone = |r: &Row| r.passage.rest() == Some(Stand::Gone);
         match (self.any_row(detail), self.any_row(host)) {
             (None, _) => true,
             (Some(own), Some(host)) => gone(own) && gone(host),
@@ -321,35 +275,23 @@ impl Reveal {
         moved
     }
 
-    fn advance(&mut self, timing: &Timing, seconds: f32, cut: bool) {
-        let settle = |ease: &mut Ease, on: bool, timing: &Timing| {
-            if cut {
-                *ease = if on { Ease::OPEN } else { Ease::default() };
-            } else {
-                ease.advance(on, timing, seconds);
-            }
-        };
+    fn advance(&mut self, timing: &Timing, seconds: f32, cut: bool, ground: f32) {
         for row in self.rows.values_mut() {
-            let hidden = row.verdict.treatment == Treatment::Hidden;
-            // Nobody sees where the top of a hidden mass stands. It comes back already cut, and
-            // it leaves as it is.
-            if cut || row.hide.is_open() || row.sink.is_closed() {
-                row.offset = Vec3::ZERO;
+            let target = if row.wanted { row.target } else { Stand::Whole };
+            if row.passage.rest().is_some() {
+                row.anchor = ground;
             }
-            row.slide(timing, seconds);
-            if row.hide.is_open() {
-                row.sink = if row.wanted && !hidden { Ease::OPEN } else { Ease::default() };
-            }
-            settle(&mut row.hide, row.wanted && hidden, timing);
-            if !(row.wanted && hidden) {
-                settle(&mut row.sink, row.wanted, timing);
+            if cut {
+                row.passage = Passage::resting(target);
+            } else {
+                row.passage.advance(target, row.pivot, timing, seconds);
             }
         }
     }
 
     /// Forgets rows that no longer change anything. Tells whether there were any.
     fn release(&mut self) -> bool {
-        let idle = |r: &Row| !r.wanted && r.hide.is_closed() && r.sink.is_closed();
+        let idle = |r: &Row| !r.wanted && r.passage.rest() == Some(Stand::Whole);
         let done: Vec<Key> = self.rows.iter().filter(|(_, r)| idle(r)).map(|(k, _)| *k).collect();
         for key in &done {
             if let Some(row) = self.rows.remove(key) {
@@ -465,7 +407,7 @@ fn update(
         reveal.storeys = storeys;
         assign(&mut reveal, &world, &masses, &projection, *rules, eye, &mut sections);
     }
-    reveal.advance(&settings.timing, time.delta_secs(), cut);
+    reveal.advance(&settings.timing, time.delta_secs(), cut, feet.y);
     if reveal.release() {
         let used: HashSet<u16> = reveal.rows.values().map(|r| r.slot).collect();
         for (_, mut slot) in &mut sections {
@@ -557,15 +499,11 @@ fn assign(
                 reveal.overflow += 1;
                 continue;
             };
-            if !row.wanted {
-                // First section of this pass.
-                (row.wanted, row.verdict, row.span) = (true, verdict, 0.0);
-            }
-            if verdict.treatment != Treatment::Hidden {
-                row.aim(plane, pivot);
-                let top = section.bounds.bounds().max.y;
-                row.span = row.span.max(top - plane.xy().dot(pivot) - plane.z);
-            }
+            (row.wanted, row.verdict, row.pivot) = (true, verdict, pivot);
+            row.target = match verdict.treatment {
+                Treatment::Hidden => Stand::Gone,
+                _ => Stand::Cut(plane),
+            };
             slot.set_if_neq(Slot(row.slot));
         }
         if departure.is_none() {
@@ -635,68 +573,18 @@ mod tests {
     }
 
     #[test]
-    fn a_cut_starts_level_and_ends_along_the_slope() {
-        let cut = Verdict { treatment: Treatment::CutAlongFloors, reason: Reason::Boundary };
-        let mut row = Row {
-            slot: 1,
-            verdict: cut,
-            wanted: true,
-            hide: Ease::default(),
-            sink: Ease::default(),
-            plane: Vec3::new(0.5, 0.0, 1.0),
-            span: 4.0,
-            pivot: Vec2::new(10.0, 3.0),
-            offset: Vec3::ZERO,
-            sliding: 0.0,
-        };
-        assert_eq!(row.moving_plane(), Vec3::new(0.0, 0.0, 10.0));
-        row.sink = Ease::OPEN;
-        assert!(row.moving_plane().distance(row.plane) < 1e-5);
-    }
-
-    /// A cut that changes height slides there. It drops at once and waits before it rises.
-    #[test]
-    fn a_cut_slides_to_its_next_height() {
-        let timing = RevealSettings::default().timing;
-        let mut row = Row {
-            slot: 1,
-            verdict: Verdict { treatment: Treatment::CutAt(1.0), reason: Reason::Boundary },
-            wanted: true,
-            hide: Ease::default(),
-            sink: Ease::OPEN,
-            plane: Vec3::Z,
-            span: 4.0,
-            pivot: Vec2::ZERO,
-            offset: Vec3::ZERO,
-            sliding: 0.0,
-        };
-        let level = |row: &Row| row.moving_plane().z;
-        row.aim(Vec3::Z * 3.0, Vec2::ZERO);
-        assert_eq!(level(&row), 1.0);
-        row.slide(&timing, timing.return_delay * 0.9);
-        assert_eq!(level(&row), 1.0, "still waiting");
-        row.slide(&timing, timing.return_delay * 0.1 + timing.fade_in * 0.5);
-        assert!((1.5..2.5).contains(&level(&row)), "{}", level(&row));
-        let halfway = level(&row);
-        row.aim(Vec3::Z, Vec2::ZERO);
-        assert!((level(&row) - halfway).abs() < 1e-5);
-        row.slide(&timing, timing.fade_out);
-        assert!((level(&row) - 1.0).abs() < 1e-5, "no wait on the way down");
-    }
-
-    #[test]
     fn a_mass_that_changes_floors_or_treatment_continues_its_transition() {
         let mut reveal = Reveal::default();
         let timing = RevealSettings::default().timing;
         let mass = PartId::from_name("wall");
         let cut = Verdict { treatment: Treatment::CutAlongFloors, reason: Reason::Boundary };
         let key = |floor: &str| Key::Mass(mass, Some(SurfaceId::from_name(floor)));
-        reveal.row(key("hall"), cut).unwrap();
-        reveal.advance(&timing, 0.2, false);
-        let sink = reveal.rows[&key("hall")].sink;
-        assert!(sink.weight() > 0.0 && sink.weight() < 1.0);
-        assert_eq!(reveal.row(key("stairs"), cut).unwrap().sink, sink);
-        assert_eq!(reveal.row(Key::Mass(mass, None), HIDDEN).unwrap().sink, sink);
+        reveal.row(key("hall"), cut).unwrap().target = Stand::Cut(Vec3::Z);
+        reveal.advance(&timing, 0.2, false, 0.0);
+        let passage = reveal.rows[&key("hall")].passage;
+        assert!(passage.gone() > 0.0 && passage.gone() < 1.0);
+        assert_eq!(reveal.row(key("stairs"), cut).unwrap().passage, passage);
+        assert_eq!(reveal.row(Key::Mass(mass, None), HIDDEN).unwrap().passage, passage);
     }
 
     /// A storey uses one row. A wall that comes back earlier than the others does so from where
@@ -710,24 +598,24 @@ mod tests {
         let mut forming = None;
         for mass in &masses {
             let key = reveal.departure(*mass, &mut forming);
-            assert!(reveal.row(key, HIDDEN).is_some());
+            reveal.row(key, HIDDEN).unwrap().target = Stand::Gone;
         }
         assert_eq!(reveal.rows.len(), 1);
-        reveal.advance(&timing, 0.2, false);
-        let gone = reveal.any_row(masses[0]).unwrap().hide;
-        assert!(gone.weight() > 0.0 && gone.weight() < 1.0);
+        reveal.advance(&timing, 0.2, false, 0.0);
+        let on_its_way = reveal.any_row(masses[0]).unwrap().passage;
+        assert!(on_its_way.gone() > 0.0 && on_its_way.gone() < 1.0);
 
         let moved = reveal.split(|mass| mass != masses[3]);
         assert_eq!(moved.len(), 1);
         assert_eq!((moved[0].0, reveal.rows.len()), (masses[3], 2));
         let [back, away] = [masses[3], masses[4]].map(|m| *reveal.any_row(m).unwrap());
-        assert_eq!((back.hide, back.wanted), (gone, false));
-        assert_eq!((away.hide, away.wanted), (gone, true));
+        assert_eq!((back.passage, back.wanted), (on_its_way, false));
+        assert_eq!((away.passage, away.wanted), (on_its_way, true));
         assert!(reveal.split(|mass| mass != masses[3]).is_empty(), "already apart");
 
         // Once whole again, it can leave with others.
         for _ in 0..20 {
-            reveal.advance(&timing, 0.2, false);
+            reveal.advance(&timing, 0.2, false, 0.0);
             reveal.release();
         }
         assert_eq!(reveal.rows.len(), 1);

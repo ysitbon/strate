@@ -161,10 +161,9 @@ pub fn drawn(app: &mut App) -> Vec<Piece> {
     let height = |(entity, section, slot): (Entity, &Section, &Slot)| {
         let Bounds { min, max } = section.bounds.bounds();
         let whole = max.y - min.y;
-        let left = rows.get(&slot.0).map_or(whole, |row| {
-            let cut = row.plane.xy().dot(section.bounds.center.xz()) + row.plane.z;
-            (cut.min(max.y) - min.y).max(0.0) * (1.0 - row.removal)
-        });
+        let left = rows
+            .get(&slot.0)
+            .map_or(whole, |row| row.top(section.bounds.center.xz(), [min.y, max.y]) - min.y);
         Piece { entity, part: section.part, foot: min.y, height: left, whole }
     };
     sections.iter(app.world()).map(height).collect()

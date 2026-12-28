@@ -16,6 +16,7 @@ use crate::occlusion::OcclusionSettings;
 use crate::region::{LOBES, Lobe, Region};
 use crate::reveal::{Reveal, SLOTS, Shown};
 use crate::schedule::Phase;
+use crate::transition::Pattern;
 
 pub type SectionMaterial = ExtendedMaterial<StandardMaterial, Dissolve>;
 
@@ -60,11 +61,19 @@ pub struct DissolveSettings {
     pub noise_intensity: f32,
     /// Screen pixels covered by one cell of the pattern.
     pub noise_scale: f32,
+    /// How the masses that give way disappear.
+    pub pattern: Pattern,
 }
 
 impl Default for DissolveSettings {
     fn default() -> Self {
-        Self { inner_radius: 1.5, outer_radius: 3.5, noise_intensity: 1.0, noise_scale: 1.0 }
+        Self {
+            inner_radius: 1.5,
+            outer_radius: 3.5,
+            noise_intensity: 1.0,
+            noise_scale: 1.0,
+            pattern: Pattern::default(),
+        }
     }
 }
 
@@ -185,7 +194,9 @@ fn upload(
     }
 }
 
-const ROWS: usize = 2 + 3 * LOBES + SLOTS;
+/// Two for each mass.
+const MASSES: usize = 2 * SLOTS;
+const ROWS: usize = 2 + 3 * LOBES + MASSES;
 
 /// Rows of `Mask` in the shader, four numbers each.
 fn encode(
@@ -197,7 +208,8 @@ fn encode(
     let [inner, outer] = settings.radii();
     let mut rows = Vec::with_capacity(ROWS);
     rows.push([inner, outer, TIGHT, lobes.len() as f32]);
-    rows.push([settings.noise_intensity, settings.noise_scale, f32::from(paint as u8), 0.0]);
+    let softness = settings.pattern.softness();
+    rows.push([settings.noise_intensity, settings.noise_scale, f32::from(paint as u8), softness]);
     for lobe in lobes {
         let [a, b] = lobe.ends;
         rows.push([a.x, a.y, a.z, lobe.scale[0]]);
@@ -207,9 +219,11 @@ fn encode(
     rows.resize(ROWS, [0.0, 0.0, 0.0, f32::MAX]);
     for mass in masses {
         // The reason travels in the integer part.
-        let share = mass.removal + 2.0 * f32::from(mass.reason as u8);
-        rows[ROWS - SLOTS + usize::from(mass.slot)] =
-            [share, mass.plane.x, mass.plane.y, mass.plane.z];
+        let share = mass.gone + 2.0 * f32::from(mass.reason as u8);
+        let [low, high] = mass.planes;
+        let row = ROWS - MASSES + 2 * usize::from(mass.slot);
+        rows[row] = [share, high.x, high.y, high.z];
+        rows[row + 1] = [mass.anchor, low.x, low.y, low.z];
     }
     rows
 }
@@ -235,7 +249,7 @@ mod tests {
             format!("const NOT_A_BOX: u32 = {NOT_A_BOX}u;"),
             format!("const CLEAR: vec2<f32> = vec2({}, {});", CLEAR[0], CLEAR[1]),
             format!("const VIEW_TARGETS: u32 = {}u;", Paint::Targets as u32),
-            format!("slots: array<vec4<f32>, {SLOTS}>"),
+            format!("slots: array<vec4<f32>, {MASSES}>"),
             format!("const VIEW_REASONS: u32 = {}u;", Paint::Reasons as u32),
             format!("const VIEW_MASSES: u32 = {}u;", Paint::Masses as u32),
             format!("const VIEW_MASK: u32 = {}u;", Paint::Mask as u32),

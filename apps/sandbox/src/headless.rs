@@ -37,6 +37,7 @@ use crate::scenes::Scene;
 use crate::snapshot::Scenery;
 use crate::spots::Tour;
 use crate::trace::{room, skin};
+use crate::transition::Stand;
 use crate::veil::{SLOT_SHIFT, Veil};
 use crate::{
     LogicalWorld, camera, cutaway, display, dissolve, edits, explorer, gates, measure, occlusion,
@@ -1014,12 +1015,17 @@ fn entering_a_room_opens_it_and_leaving_closes_it() {
     let roof = "toll-house/hall/ceiling/1/1";
     assert!(row_of(&mut app, roof).is_none(), "seen from the far side of the plaza");
     place(&mut app, "house/hall", 35.0, 18.0);
-    assert_eq!(row_of(&mut app, roof).map(|r| r.removal), Some(1.0), "a cut settles at once");
+    assert_eq!(
+        row_of(&mut app, roof).map(|r| r.planes),
+        Some([Stand::Gone.plane(); 2]),
+        "a cut settles at once"
+    );
     // The near wall stops at the cut height above the floor of the hall, or right under the
     // ledge at the same height.
     let wall = row_of(&mut app, "toll-house/hall/wall/east").unwrap();
-    assert_eq!((wall.removal, wall.plane.xy()), (0.0, Vec2::ZERO));
-    assert!((0.78..=0.8).contains(&wall.plane.z), "{}", wall.plane);
+    let [low, high] = wall.planes;
+    assert_eq!((low, low.xy()), (high, Vec2::ZERO));
+    assert!((0.78..=0.8).contains(&low.z), "{low}");
     place(&mut app, "lower-plaza", 14.0, 24.0);
     assert!(row_of(&mut app, roof).is_none());
 }
@@ -1033,7 +1039,8 @@ fn walls_beside_a_stair_are_cut_along_its_slope() {
     let (slope, origin) = (flight.gradient(), flight.height_at(Vec2::ZERO) + 0.8);
     assert!(slope.length() > 0.1, "a real slope");
     let expected = slope.extend(origin);
-    let planes: Vec<Vec3> = app.world().resource::<Reveal>().shown().map(|row| row.plane).collect();
+    let planes: Vec<Vec3> =
+        app.world().resource::<Reveal>().shown().map(|row| row.planes[1]).collect();
     assert!(planes.iter().any(|p| p.distance(expected) < 1e-3), "{expected} in {planes:?}");
 }
 
@@ -1084,7 +1091,10 @@ fn turning_back_reverses_a_transition_where_it_stands() {
     {
         for _ in 0..frames {
             walk_toward(&mut app, direction, 1);
-            let removal = row_of(&mut app, roof).map_or(0.0, |row| row.removal);
+            let removal = row_of(&mut app, roof).map_or(0.0, |row| match row.planes {
+                [low, high] if low == high => f32::from(low == Stand::Gone.plane()),
+                _ => row.gone,
+            });
             assert!((removal - last).abs() < 0.12, "jumps from {last} to {removal}");
             last = removal;
             course.push(removal);
@@ -1420,8 +1430,11 @@ fn cuts_in_a_natural_top(app: &mut App) -> Vec<String> {
     let mut sections: HashMap<_, Vec<_>> = HashMap::new();
     for (section, slot) in query.iter(app.world()) {
         let row = planes.get(&slot.0).copied();
-        if row.is_none_or(|row| row.removal < 1.0) {
-            sections.entry(section.part).or_default().push((section.drawn, row.map(|r| r.plane)));
+        if row.is_none_or(|row| row.planes[1] != Stand::Gone.plane()) {
+            sections
+                .entry(section.part)
+                .or_default()
+                .push((section.drawn, row.map(|r| r.planes[1])));
         }
     }
     let level = |plane: Vec3, at: Vec2| plane.xy().dot(at) + plane.z;
