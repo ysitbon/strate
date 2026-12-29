@@ -6,6 +6,7 @@ use bevy::prelude::*;
 use crate::camera::{Framing, Lens};
 use crate::dissolve::DissolveSettings;
 use crate::occlusion::OcclusionSettings;
+use crate::partitions::{InteriorWalls, Policy};
 use crate::region::RegionSettings;
 use crate::reveal::RevealSettings;
 use crate::verdict::VerdictSettings;
@@ -28,6 +29,14 @@ impl Dials {
     /// Every value with its name.
     pub fn labelled(&self) -> impl Iterator<Item = (&'static str, f32)> {
         DIALS.iter().map(|dial| (dial.label, dial.read(self)))
+    }
+
+    pub fn walls(&self) -> InteriorWalls {
+        self.rules.walls
+    }
+
+    pub fn set_policy(&mut self, policy: Policy) {
+        self.rules.walls.policy = policy;
     }
 
     /// Changes one value. An unknown name changes nothing.
@@ -84,6 +93,9 @@ pub fn restore(commands: &mut Commands, dials: &Dials) {
     commands.insert_resource(Framing::of(dials.lens));
 }
 
+/// Height of the walls between rooms while they all end at one.
+pub const PARTITION_HEIGHT: &str = "partition height";
+
 struct Dial {
     label: &'static str,
     unit: &'static str,
@@ -102,7 +114,7 @@ const fn dial(
     Dial { label, unit, step, range, value }
 }
 
-const DIALS: [Dial; 18] = [
+const DIALS: [Dial; 19] = [
     dial("inner radius", "m", 0.1, [0.3, 6.0], |d| &mut d.shape.inner_radius),
     dial("outer radius", "m", 0.1, [0.4, 10.0], |d| &mut d.shape.outer_radius),
     dial("anticipation", "m", 0.25, [0.0, 10.0], |d| &mut d.region.anticipation),
@@ -112,6 +124,7 @@ const DIALS: [Dial; 18] = [
     dial("noise intensity", "", 0.05, [0.0, 1.0], |d| &mut d.shape.noise_intensity),
     dial("noise scale", "px", 1.0, [1.0, 8.0], |d| &mut d.shape.noise_scale),
     dial("cut height", "m", 0.1, [0.0, 3.0], |d| &mut d.rules.cut_height),
+    dial(PARTITION_HEIGHT, "m", 0.1, [0.5, 3.0], |d| &mut d.rules.walls.low),
     dial("obstruction", "", 0.01, [0.01, 1.0], |d| &mut d.rules.obstruction),
     dial("ground reach", "m", 0.5, [3.0, 16.0], |d| &mut d.reveal.reach),
     dial("doorway reach", "m", 0.25, [0.0, 10.0], |d| &mut d.reveal.approach),
@@ -227,7 +240,10 @@ fn adjust(
         dial.reset(&mut next);
     }
     if keys.just_pressed(KeyCode::Delete) {
+        // The policy has its own key. Losing it here would spoil a comparison.
+        let policy = next.rules.walls.policy;
         next = Dials::default();
+        next.rules.walls.policy = policy;
     }
     shape.set_if_neq(next.shape);
     region.set_if_neq(next.region);

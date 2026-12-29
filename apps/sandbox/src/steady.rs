@@ -18,12 +18,13 @@ use crate::climb::{drawn, top_of_wall};
 use crate::explorer::{Autopilot, Intent};
 use crate::headless::{app_in, face, footing};
 use crate::occlusion::Masking;
+use crate::partitions::InteriorWalls;
 use crate::projection::Section;
 use crate::reveal::{Reveal, Shown, Slot};
 use crate::route::Route;
 use crate::transition::level;
 use crate::veil::Candidates;
-use crate::verdict::{Masses, Treatment};
+use crate::verdict::{Masses, Treatment, VerdictSettings};
 
 pub const RATES: [f32; 3] = [30.0, 60.0, 120.0];
 /// A wall this high above a floor stands, in meters. A cut one ends at 0.8 m.
@@ -40,7 +41,13 @@ pub struct Walk {
 
 impl Walk {
     pub fn starting(rate: f32, surface: &str, at: [f32; 2]) -> Self {
+        Self::under(InteriorWalls::default(), rate, surface, at)
+    }
+
+    /// The same under another policy for the walls between rooms.
+    pub fn under(walls: InteriorWalls, rate: f32, surface: &str, at: [f32; 2]) -> Self {
         let mut app = app_in(Layout::Scale, Masking::Hybrid);
+        app.world_mut().resource_mut::<VerdictSettings>().walls = walls;
         let seconds = 1.0 / rate;
         app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(seconds)));
         app.insert_resource(Autopilot);
@@ -94,7 +101,7 @@ pub fn name(app: &App, part: PartId) -> String {
 #[derive(Default)]
 pub struct Moves {
     last: HashMap<Entity, (f32, f32)>,
-    count: BTreeMap<PartId, BTreeMap<Entity, usize>>,
+    pub count: BTreeMap<PartId, BTreeMap<Entity, usize>>,
 }
 
 impl Moves {

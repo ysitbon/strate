@@ -17,8 +17,9 @@ use crate::camera::{Orbit, ViewMode};
 use crate::display::DisplayMode;
 use crate::dissolve::Paint;
 use crate::occlusion::Masking;
+use crate::partitions::Policy;
 use crate::trail::Moment;
-use crate::tuning::Dials;
+use crate::tuning::{Dials, PARTITION_HEIGHT};
 use crate::verdict::Verdicts;
 
 /// First line of the file. The number changes when an older file can no longer be read.
@@ -140,6 +141,7 @@ impl std::fmt::Display for Report {
         writeln!(f, "orbit = {}", numbers(&orbit))?;
         let masking = MASKINGS.iter().find(|(_, m)| *m == s.masking).map_or("?", |(name, _)| name);
         writeln!(f, "occlusion = {masking}")?;
+        writeln!(f, "interior walls = {}", s.dials.walls().policy.name())?;
         writeln!(f, "colors = {:?}", s.display)?;
         writeln!(f, "showing = {:?}", s.paint)?;
         writeln!(f, "cutaway = {}", s.cutaway)?;
@@ -280,7 +282,16 @@ impl Report {
             let _ = district.map.set_access(*passage, Access::Closed, &[], 0.0);
         }
         let mut dials = Dials::default();
+        // Reports made before the comparison lack both lines. Their view was the default one.
+        let has = |name: &str| entries.iter().any(|(_, key, _)| *key == name);
+        if has("interior walls") {
+            let known = Policy::ALL.map(|policy| (policy.name().to_string(), policy));
+            dials.set_policy(field(&entries, "interior walls", |v| one_of(v, known))?);
+        }
         for (label, _) in Dials::default().labelled() {
+            if label == PARTITION_HEIGHT && !has("interior walls") {
+                continue;
+            }
             let value = field(&entries, &format!("dial {label}"), |v| whole(v, |w| w.number()))?;
             dials.set(label, value);
         }
@@ -357,6 +368,8 @@ mod tests {
         };
         let mut dials = Dials::default();
         dials.set("cut height", 1.1);
+        dials.set(PARTITION_HEIGHT, 1.5);
+        dials.set_policy(Policy::FixedLow);
         let setting = Setting {
             layout,
             stage: district.stage(),
@@ -392,6 +405,22 @@ mod tests {
             assert_eq!(closed_passages(&world), closed_passages(&district));
             assert_eq!(closed_passages(&world).len(), 1);
         }
+    }
+
+    /// Reports of earlier versions stay readable, and come back as they looked.
+    #[test]
+    fn a_report_without_a_policy_reads_as_the_default_one() {
+        let (mut report, _) = report(Layout::Scale);
+        let text = report.to_string();
+        let added =
+            |line: &&str| !line.starts_with("interior walls") && !line.contains(PARTITION_HEIGHT);
+        let older: Vec<&str> = text.lines().filter(added).collect();
+        assert_eq!(older.len() + 2, text.lines().count());
+        report.setting.dials.set_policy(Policy::Dynamic);
+        report.setting.dials.set(PARTITION_HEIGHT, 1.8);
+        assert_eq!(Report::read(&older.join("\n")).unwrap().0, report);
+        let missing = text.replace("dial partition height", "dial something");
+        assert!(Report::read(&missing).unwrap_err().contains("partition height"));
     }
 
     #[test]

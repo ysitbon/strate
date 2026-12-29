@@ -7,6 +7,8 @@ mod capture;
 mod climb;
 #[cfg(test)]
 mod coherence;
+#[cfg(test)]
+mod comparison;
 mod cutaway;
 mod diagnostics;
 mod display;
@@ -22,6 +24,7 @@ mod gates;
 mod ground;
 #[cfg(test)]
 mod headless;
+mod interior;
 mod joints;
 mod lighting;
 mod measure;
@@ -32,6 +35,7 @@ mod noise;
 mod occlusion;
 mod options;
 mod overlays;
+mod partitions;
 mod preview;
 mod projection;
 mod reasons;
@@ -69,6 +73,7 @@ use district_demo::District;
 use crate::dissolve::DissolveSettings;
 use crate::occlusion::OcclusionSettings;
 use crate::options::{Options, Run};
+use crate::verdict::VerdictSettings;
 
 /// The authoritative logical state. Presentation systems only read it.
 #[derive(Resource)]
@@ -128,6 +133,7 @@ fn main() -> AppExit {
         tuning::plugin,
         trail::plugin,
         snapshot::plugin,
+        partitions::plugin,
     ));
     app.insert_resource(OcclusionSettings::starting_with(options.masking));
     app.insert_resource(DissolveSettings { pattern: options.pattern, ..default() });
@@ -136,6 +142,9 @@ fn main() -> AppExit {
     }
     if let Some(report) = report {
         app.add_plugins(replay::plugin(report, options.run == Run::Play));
+    }
+    if let Some(walls) = options.walls {
+        app.world_mut().resource_mut::<VerdictSettings>().walls = walls;
     }
     match options.run {
         Run::Play => {}

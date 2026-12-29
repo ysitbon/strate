@@ -20,6 +20,7 @@ use crate::focus::{Focus, Reach, Site};
 use crate::joints::UNDER_FLOOR;
 use crate::measure::Costs;
 use crate::occlusion::{Masking, OcclusionSettings};
+use crate::partitions::InteriorWalls;
 use crate::projection::{Projection, Section};
 use crate::region::{self, Region, Timing};
 use crate::schedule::Phase;
@@ -125,6 +126,7 @@ pub struct Reveal {
     /// the answer only changes with the structure.
     planes: HashMap<(PartId, [u32; 3]), Vec3>,
     judged_from: Option<(Vec3, Vec3)>,
+    judged_with: InteriorWalls,
     /// Masses left whole because the table was full.
     pub overflow: usize,
 }
@@ -336,7 +338,8 @@ fn index(
     let start = Instant::now();
     let structure = &world.0.structure;
     if !masses.is_some_and(|m| m.describes(structure)) {
-        commands.insert_resource(Masses::of(structure, &world.0.program.envelopes));
+        let masses = Masses::of(structure, &world.0.program.envelopes);
+        commands.insert_resource(masses.with_partitions(structure, &world.0.map, &world.0.spaces));
     }
     costs.index = start.elapsed();
 }
@@ -402,6 +405,12 @@ fn update(
             settings: *rules,
             storeys: &storeys,
         };
+        // What one policy lowered says nothing about another. The view is judged as if the figure
+        // had just been put there.
+        if reveal.judged_with != rules.walls {
+            reveal.judged_with = rules.walls;
+            reveal.verdicts.clear();
+        }
         let verdicts = scene.decide(&reveal.verdicts);
         (reveal.focus, reveal.verdicts) = (focus, verdicts);
         reveal.storeys = storeys;
