@@ -68,6 +68,12 @@ impl InteriorWalls {
         if !matches!(wall.divider, Divider::Rooms | Divider::Void) {
             return None;
         }
+        self.height(wall, cut)
+    }
+
+    /// Where the ordinary walls on the same floor end. The pieces of a long wall beside a stair
+    /// come no higher, so that the wall ends in one line while nothing lowers them.
+    pub fn height(&self, wall: Partition, cut: f32) -> Option<f32> {
         match self.policy {
             Policy::Dynamic => None,
             Policy::Fixed => Some(cut),

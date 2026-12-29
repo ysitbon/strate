@@ -166,21 +166,22 @@ const LANDING: &str = "plate/residence/second/5";
 /// next landing shows as soon as it covers nothing.
 #[test]
 fn a_climb_keeps_the_wall_behind_it_and_shows_where_it_leads() {
-    let place = Place::of(Layout::Scale);
+    let policies = KEPT.map(|(walls, height)| (Place::of(Layout::Scale).with_walls(walls), height));
     let way = [[-12.1, -18.5], [-12.4, -20.5], [-12.3, -22.1]];
-    for n in 1..=way.len() {
+    let stops = || 1..=way.len();
+    for ((place, height), n) in policies.iter().flat_map(|p| stops().map(move |n| (p, n))) {
         let (at, look) = place.walk("residence/second/4", &way[..n]);
         let surface = &place.district.map.surface(at.surface).unwrap().name;
         let here = at.position.xz().to_array();
-        let rear = top(&place, &look, surface, here, REAR);
-        assert!(is(rear, far_top(&place, REAR)), "from {surface}: {rear:?}");
+        let rear = top(place, &look, surface, here, REAR);
+        assert!(is(rear, far_top(place, REAR)), "from {surface}: {rear:?}");
         // In front of the first landing, the wall of the corridor is low. Further up it hides
         // nothing of the way.
-        let wall = top(&place, &look, surface, here, "residence/4/wall/north");
-        let expected = 13.6 + if n == 1 { LOW } else { STOREY };
+        let wall = top(place, &look, surface, here, "residence/4/wall/north");
+        let expected = 13.6 + if n == 1 { LOW } else { *height };
         assert!(is(wall, expected), "from {surface}: {wall:?}");
         // On the flight, the landing above is between the figure and the camera.
-        let landing = top(&place, &look, surface, here, LANDING);
+        let landing = top(place, &look, surface, here, LANDING);
         if n == 2 {
             assert_eq!(landing, None, "from {surface}");
         } else if n == 3 {

@@ -128,7 +128,8 @@ The view now judges such a wall in pieces. What stands beside a stair, and 1.6 m
 - Only the view knows of the pieces. The part of the world, its identity, the collisions and the routes did not change.
 - The rule reads the geometry. In both districts, these four walls are the only ones that it cuts.
 - **Price.** The wash house is now like any other room: the figure is more than half hidden in 29 of 270 places, half a meter apart, where it was in one.
-- The pieces beside a stair still move, so steps show in the wall where they meet the others.
+- **One line.** Under a fixed policy, the pieces beside a stair come no higher than the others. They used to end 0.55 m above them under `fixed-low`. The wall is level unless a piece is lowered for the stair or the next steps, and a step then shows at its end.
+- That limit changes nothing to how visible the figure is, in the residence or on the walks above.
 
 ## Limits
 
