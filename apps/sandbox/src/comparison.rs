@@ -156,7 +156,7 @@ fn a_fixed_wall_ends_at_one_height_wherever_the_figure_is() {
                             top.is_none_or(|t| t - own.min.y < 0.3) && expected.is_none()
                         }
                     };
-                    let part = &place.district.structure.part(part).unwrap().name;
+                    let part = &place.masses.structure.part(part).unwrap().name;
                     assert!(same, "{walls}, {part} from {spot:?}: {top:?}, not {expected:?}");
                     seen += 1;
                 }
@@ -183,7 +183,7 @@ fn a_policy_only_reaches_the_walls_between_rooms() {
                 let end = |look: &Look| look.verdicts.get(*part).map(|v| v.treatment);
                 !depends(*i) && end(&before) != end(look)
             });
-            let name = |part| &place.district.structure.part(part).unwrap().name;
+            let name = |part| &place.masses.structure.part(part).unwrap().name;
             other.map(|(_, part)| format!("{} from {spot:?}", name(*part))).collect()
         });
     }
@@ -331,7 +331,7 @@ fn survey(walls: InteriorWalls) -> Vec<f32> {
                 .filter_map(|i| {
                     let Bounds { min, max } = place.bounds(i);
                     let top = place.top(scene, &look, i, min.midpoint(max).xz())?;
-                    let part = place.district.structure.part(assembly.parts()[i]).unwrap();
+                    let part = place.masses.structure.part(assembly.parts()[i]).unwrap();
                     if top > max.y - SEEN {
                         return Some(part.shape);
                     }
@@ -563,5 +563,32 @@ fn study_of_the_interior_walls() {
             share(&|s| s > 0.5),
             share(&|s| s > 0.95),
         );
+    }
+}
+
+/// Upstairs, the corridor wall in front of the wash house meets both stairs. It used to rise and
+/// drop with the figure over its whole length.
+#[test]
+fn a_corridor_wall_stays_still_between_two_stairs() {
+    let between = PartId::from_name("residence/3/wall/north/stretch/1");
+    for rate in RATES {
+        let mut walk = Walk::starting(rate, "residence/wash-house", [-1.0, -17.6]);
+        let top = |app: &mut App| {
+            let own = drawn(app).into_iter().filter(|p| p.part == between);
+            own.map(|p| p.foot + p.height).fold(f32::MIN, f32::max)
+        };
+        let floor = footing(&mut walk.app).position.y;
+        let mut heights = Vec::new();
+        for points in [
+            // Along the wall, across the room, then onto the landing of each stair.
+            &[[-7.0, -17.4], [-7.0, -20.0], [-1.0, -21.0], [-1.0, -17.4]][..],
+            &[[2.4, -17.6], [-1.0, -17.6]],
+            &[[-10.4, -17.6], [-7.0, -17.6]],
+        ] {
+            walk.along(points, |app| heights.push(top(app) - floor));
+        }
+        let moved = heights.iter().find(|h| (*h - 1.8).abs() > SEEN);
+        assert_eq!(moved, None, "{rate} Hz");
+        assert!(heights.len() as f32 > 5.0 * rate);
     }
 }

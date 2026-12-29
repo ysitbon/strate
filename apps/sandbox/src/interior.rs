@@ -19,6 +19,9 @@ const SPACING: f32 = 1.0;
 const BESIDE: f32 = 1.0;
 /// Shortest stretch of a stair that makes a wall one of its own, in meters.
 const ALONG: f32 = 1.2;
+/// How far the walls of a stair go on beyond its ends, in meters. The camera looks at them from an
+/// angle, so what stands right after the end of a landing also hides it.
+const BEYOND: f32 = 1.6;
 /// A wall stands on the floor whose elevation is this close to its foot, in meters.
 const BEARING: f32 = 0.3;
 /// Height above the floor from which a wall separates two rooms, in meters. A person looks over
@@ -50,6 +53,13 @@ pub enum Divider {
 pub struct Partition {
     pub divider: Divider,
     pub floor: f32,
+}
+
+/// A piece of a wall that borders something else than the next one.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Stretch {
+    pub shape: OrientedBox,
+    pub stair: bool,
 }
 
 /// The inside of one building.
@@ -88,6 +98,59 @@ impl Interior<'_> {
         Some(Partition { divider, floor })
     }
 
+    /// The pieces of a wall that runs along a stair for a part of its length only. Empty when it
+    /// borders the same thing all along, or when both would follow the same rules.
+    pub fn stretches(&self, part: &Part) -> Vec<Stretch> {
+        let shape = &part.shape;
+        let foot = shape.bounds().min.y;
+        let high = |[floor, top]: &[f32; 2]| (floor - foot).abs() < BEARING && top - floor > TALL;
+        let divider = self.partition(part).map(|wall| wall.divider);
+        if divider != Some(Divider::Stair) || self.storeys.iter().any(high) {
+            return Vec::new();
+        }
+        let level = (0..3).filter(|&k| shape.axes()[k].y.abs() < 0.5);
+        let Some(k) = level.max_by(|&a, &b| shape.half[a].total_cmp(&shape.half[b])) else {
+            return Vec::new();
+        };
+        let (axis, half) = (shape.axes()[k], shape.half[k]);
+        let along = |p: Vec2| (p - shape.center.xz()).dot(axis.xz());
+        let mut beside: Vec<[f32; 2]> = self
+            .beside_stairs(shape)
+            .map(|ends| ends.map(along))
+            .map(|[a, b]| [a.min(b) - BEYOND, a.max(b) + BEYOND])
+            .collect();
+        beside.sort_by(|a, b| a[0].total_cmp(&b[0]));
+        // What is too short to read as a wall goes with the stair next to it.
+        let mut stairs: Vec<[f32; 2]> = Vec::new();
+        for [start, end] in beside {
+            let start = if start < ALONG - half { -half } else { start };
+            let end = if end > half - ALONG { half } else { end };
+            match stairs.last_mut() {
+                Some(last) if start < last[1] + ALONG => last[1] = last[1].max(end),
+                _ => stairs.push([start, end]),
+            }
+        }
+        let piece = |start: f32, end: f32, stair| {
+            let mut shape = *shape;
+            shape.center += axis * start.midpoint(end);
+            shape.half[k] = (end - start) * 0.5;
+            Stretch { shape, stair }
+        };
+        let mut out = Vec::new();
+        let mut from = -half;
+        for [start, end] in stairs {
+            if start > from {
+                out.push(piece(from, start, false));
+            }
+            out.push(piece(start, end, true));
+            from = end;
+        }
+        if from < half {
+            out.push(piece(from, half, false));
+        }
+        if out.len() > 1 { out } else { Vec::new() }
+    }
+
     /// Whether one of both faces of a wall looks out of the building.
     pub fn faces_outside(&self, shape: &OrientedBox) -> bool {
         let Some((along, across)) = level_axes(shape) else { return false };
@@ -103,16 +166,23 @@ impl Interior<'_> {
 
     /// Whether a part runs along a side of a stair for more than its own end.
     fn bounds_stair(&self, shape: &OrientedBox) -> bool {
+        self.beside_stairs(shape).next().is_some()
+    }
+
+    /// Both ends of every side of a stair, as far as a part runs along it.
+    fn beside_stairs(&self, shape: &OrientedBox) -> impl Iterator<Item = [Vec2; 2]> {
         let bounds = shape.bounds();
-        self.spaces.iter().any(|space| {
+        let climbs = self.spaces.iter().filter(move |space| {
             let floors = || space.floors.iter().filter_map(|id| self.map.surface(*id));
             let ranges = floors().map(Surface::elevation_range);
             let (low, high) =
                 ranges.fold((f32::MAX, f32::MIN), |(a, b), (low, high)| (a.min(low), b.max(high)));
             // The walls around its last landing stand on the next storey.
             let beside = bounds.max.y > low + DIVIDES && bounds.min.y < high + BEARING;
-            high - low > CLIMB && beside && floors().any(|floor| runs_along(shape, floor))
-        })
+            high - low > CLIMB && beside
+        });
+        let floors = climbs.flat_map(|space| &space.floors);
+        floors.filter_map(|id| self.map.surface(*id)).flat_map(move |floor| shared(shape, floor))
     }
 
     /// Whether a space next to a part goes on above the ceiling of the storey.
@@ -136,10 +206,10 @@ fn level_axes(shape: &OrientedBox) -> Option<(Vec2, Vec2)> {
     Some((*level.first()?, *level.get(1)?))
 }
 
-/// Whether a part follows an edge of a floor in plan, right beside it.
-fn runs_along(shape: &OrientedBox, floor: &Surface) -> bool {
+/// The stretches of the edges of a floor that a part follows in plan, right beside them.
+fn shared(shape: &OrientedBox, floor: &Surface) -> impl Iterator<Item = [Vec2; 2]> {
     let corners = shape.corners();
-    floor.boundary.edges().any(|(a, b)| {
+    floor.boundary.edges().filter_map(move |(a, b)| {
         let along = (b - a).normalize_or_zero();
         let mut outward = along.perp();
         if outward.dot(floor.boundary.center() - a) > 0.0 {
@@ -150,8 +220,9 @@ fn runs_along(shape: &OrientedBox, floor: &Surface) -> bool {
             reach.fold((f32::MAX, f32::MIN), |(low, high), at| (low.min(at), high.max(at)))
         };
         let ((near, _), (start, end)) = (span(outward), span(along));
-        let shared = end.min(a.distance(b)) - start.max(0.0);
-        (-0.1..BESIDE).contains(&near) && shared >= ALONG
+        let (start, end) = (start.max(0.0), end.min(a.distance(b)));
+        let follows = (-0.1..BESIDE).contains(&near) && end - start >= ALONG;
+        follows.then(|| [a + along * start, a + along * end])
     })
 }
 
@@ -168,7 +239,7 @@ mod tests {
     fn walls_are_told_apart_by_what_lies_on_both_sides() {
         let district = District::of(Layout::Scale);
         let masses = Masses::of(&district.structure, &district.program.envelopes);
-        let masses = masses.with_partitions(&district.structure, &district.map, &district.spaces);
+        let masses = masses.with_partitions(&district.map, &district.spaces);
         let divider = |name: &str| masses.partition(PartId::from_name(name)).map(|w| w.divider);
         for (name, expected) in [
             // Around the corridor, the flat and the closed rooms.
@@ -196,12 +267,65 @@ mod tests {
         }
     }
 
+    /// A corridor wall that meets a stair borders it over a few meters, and rooms further on. The
+    /// pieces fill the wall exactly, and the part of the world stays one.
+    #[test]
+    fn a_long_wall_belongs_to_a_stair_only_beside_it() {
+        let district = District::of(Layout::Scale);
+        let masses = Masses::of(&district.structure, &district.program.envelopes);
+        let masses = masses.with_partitions(&district.map, &district.spaces);
+        assert!(masses.describes(&district.structure));
+        let rooms = Divider::Rooms;
+        for (wall, stairs, expected) in [
+            ("residence/2/wall/north", vec!["first/2"], vec![rooms, Divider::Stair, rooms]),
+            (
+                "residence/3/wall/north",
+                vec!["first/3", "second/3"],
+                vec![Divider::Stair, rooms, Divider::Stair, rooms],
+            ),
+            ("residence/4/wall/north", vec!["second/4"], vec![Divider::Stair, rooms]),
+            ("residence/5/wall/north", vec!["second/5"], vec![Divider::Stair, rooms]),
+        ] {
+            let whole = district.structure.part_named(wall).unwrap();
+            let pieces = masses.structure.parts().filter(|p| masses.whole(p.id) == whole.id);
+            let mut pieces: Vec<&Part> = pieces.collect();
+            pieces.sort_by(|a, b| a.shape.center.x.total_cmp(&b.shape.center.x));
+            let dividers = pieces.iter().map(|p| masses.partition(p.id).unwrap().divider);
+            assert_eq!(dividers.collect::<Vec<_>>(), expected, "{wall}");
+            let (all, mut reached) = (whole.shape.bounds(), whole.shape.bounds().min.x);
+            for piece in &pieces {
+                let own = piece.shape.bounds();
+                assert!((own.min.x - reached).abs() < 1e-3, "{wall}: {own:?} after {reached}");
+                assert!((own.min.yz() - all.min.yz()).length() < 1e-3);
+                assert!((own.max.yz() - all.max.yz()).length() < 1e-3);
+                reached = own.max.x;
+            }
+            assert!((reached - all.max.x).abs() < 1e-3, "{wall}");
+            // Every landing keeps the wall in front of it, and a little more.
+            for stair in stairs {
+                let floor = district.map.surface_named(&format!("residence/{stair}")).unwrap();
+                let (min, max) = floor.boundary.bounds();
+                let holds = |p: &&&Part| {
+                    let own = p.shape.bounds();
+                    own.min.x <= (min.x - 1.0).max(all.min.x) && own.max.x >= max.x + 1.0
+                };
+                let own = pieces.iter().find(holds).map(|p| masses.partition(p.id).unwrap());
+                assert_eq!(own.map(|w| w.divider), Some(Divider::Stair), "{wall}, {stair}");
+            }
+        }
+        // Every other wall is judged as it was built.
+        assert_eq!(masses.structure.parts().len(), district.structure.parts().len() + 7);
+        let plain = Masses::of(&district.structure, &[]);
+        let plain = plain.with_partitions(&district.map, &district.spaces);
+        assert_eq!(plain.structure.parts().len(), district.structure.parts().len());
+    }
+
     /// The piece above a doorway goes with the wall on both sides of it.
     #[test]
     fn a_wall_includes_what_stands_on_it() {
         let district = District::of(Layout::Scale);
         let masses = Masses::of(&district.structure, &district.program.envelopes);
-        let masses = masses.with_partitions(&district.structure, &district.map, &district.spaces);
+        let masses = masses.with_partitions(&district.map, &district.spaces);
         let wall =
             |k: u8| masses.partition(PartId::from_name(&format!("residence/1/flat/wall/{k}")));
         assert!(wall(0).is_some());

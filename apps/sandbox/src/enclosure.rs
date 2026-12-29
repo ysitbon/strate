@@ -11,7 +11,6 @@ use bevy::prelude::*;
 use district_demo::Layout;
 use strate_core::id::PartId;
 
-use crate::LogicalWorld;
 use crate::climb::drawn;
 use crate::coherence::{Look, Place};
 use crate::comparison::DYNAMIC;
@@ -259,13 +258,12 @@ fn walks_between_these_places_are_steady() {
                 assert_eq!(rest.most(), None, "{rate} Hz, {surface}: it moves at rest");
                 ends.push(view(&mut walk.app));
             }
-            let world = walk.app.world().resource::<LogicalWorld>();
             let same = |part: &PartId| {
                 let top = |k: usize| ends[k].get(part).copied().unwrap_or(f32::MIN);
                 (top(0) - top(2)).abs() < SEEN
             };
             let other = ends[0].keys().chain(ends[2].keys()).find(|part| !same(part));
-            let other = other.map(|part| world.0.structure.part(*part).unwrap().name.clone());
+            let other = other.map(|part| name(&walk.app, *part));
             let at = footing(&mut walk.app).position;
             assert_eq!(other, None, "{rate} Hz, {surface}: another view at {at:?}");
         }

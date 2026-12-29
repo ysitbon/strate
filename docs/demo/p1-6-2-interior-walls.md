@@ -62,7 +62,7 @@ Every cell reads `dynamic` / `fixed` / `fixed-low`.
 | Onto a stair and off | 2 / 2 / 2 % | 11 / 11 / 11 % | 0 / 0 / 0 of 2.8 | 6 / 6 / 6 % | 5 / 0 / 0 |
 | Through the works | 0 / 0 / 0 % | 0 / 0 / 0 % | 0 / 0 / 0 of 5.8 | 0 / 0 / 0 % | 0 / 0 / 0 |
 | Captures 10 and 11 | 4 / 4 / 4 % | 18 / 18 / 18 % | 0 / 0 / 0 of 1.5 | 7 / 7 / 7 % | 0 / 0 / 0 |
-| Capture 12 | 0 / 0 / 0 % | 0 / 0 / 0 % | 0 / 0 / 0 of 3.9 | 0 / 0 / 0 % | 9 / 8 / 8 |
+| Capture 12 | 0 / 16 / 8 % | 0 / 33 / 33 % | 0 / 0.8 / 0 of 3.9 | 1 / 39 / 39 % | 15 / 12 / 12 |
 | Captures 13 and 14 | 0 / 0 / 0 % | 0 / 0 / 0 % | 0 / 0 / 0 of 3.2 | 0 / 0 / 0 % | 6 / 0 / 0 |
 | Capture 15 | 0 / 0 / 0 % | 0 / 0 / 0 % | 0 / 0 / 0 of 3.7 | 0 / 0 / 0 % | 10 / 10 / 10 |
 
@@ -73,12 +73,12 @@ From every place in the residence, one meter apart, 601 in all:
 | Policy | Figure in full view | More than half hidden | Fully hidden |
 |---|---|---|---|
 | `dynamic` | 61 % | 4 % | 0.8 % |
-| `fixed` | 53 % | 15 % | 5.5 % |
-| `fixed-low`, 1.8 m | 54 % | 9 % | 0.8 % |
+| `fixed` | 52 % | 16 % | 5.5 % |
+| `fixed-low`, 1.8 m | 54 % | 10 % | 0.8 % |
 | `fixed-low`, 1.5 m | 56 % | 8 % | 0.8 % |
 | `fixed-low`, 1.2 m | 58 % | 6 % | 0.8 % |
 
-**Doorways.** Within 5 m of the figure, no threshold was hidden more under a fixed policy than under `dynamic` on any of the walks. Seen from above, a wall mostly hides the strip of floor behind it, 2.7 m deep in the direction of the view for `fixed`, 2.1 m for `fixed-low` and 0.9 m for a lowered wall.
+**Doorways.** Within 5 m of the figure, no threshold was hidden more under a fixed policy than under `dynamic`, but for capture 12: 30 / 40 / 33 % of them, around the wash house. Seen from above, a wall mostly hides the strip of floor behind it, 2.7 m deep in the direction of the view for `fixed`, 2.1 m for `fixed-low` and 0.9 m for a lowered wall.
 
 **Continuity.** Pairs of touching walls that end more than 0.3 m apart, on average over a walk: 2.7 to 6.9 under `dynamic`, 1.0 to 2.0 under `fixed`, 2.0 under `fixed-low`, for the seven walks inside ordinary rooms. Under both fixed policies, every step left in the corridor, the hall and the gallery is where an ordinary wall meets the wall of a stair, which keeps its own height.
 
@@ -97,9 +97,9 @@ From every place in the residence, one meter apart, 601 in all:
 
 **`fixed`** gives the calmest and most complete rooms. No ordinary wall moves on a storey. Its price is the strip behind each wall: the figure disappears there entirely and only its silhouette tells where it is. The wall also covers half of the next steps when the walk follows it.
 
-**`fixed-low`** is as calm, and the head stays visible behind most walls. Walls no longer end level with the stairs beside them. Lowering them further helps the figure little: from 1.8 to 1.2 m, places where it is more than half hidden go from 9 to 6 %.
+**`fixed-low`** is as calm, and the head stays visible behind most walls. Walls no longer end level with the stairs beside them. Lowering them further helps the figure little: from 1.8 to 1.2 m, places where it is more than half hidden go from 10 to 6 %.
 
-The six reported places look nearly alike under all three, because stairs, terraces and high halls keep their own rules. The difference shows in the rooms and corridors around them.
+The reported places look nearly alike under all three, but for the wash house of capture 12, because stairs, terraces and high halls keep their own rules. The difference shows in the rooms and corridors around them.
 
 ## What counts as an ordinary wall
 
@@ -109,19 +109,31 @@ The six reported places look nearly alike under all three, because stairs, terra
 |---|---|
 | Two ordinary rooms or corridors | Yes, with the lintels above its doorways |
 | A room and a space higher than the storey, such as the entrance hall with its gallery | Yes |
-| Anything and a stair, or two flights | No, it still gives way flight by flight |
+| Anything and a stair, or two flights | No, it still gives way flight by flight. Of a long wall, only [the piece beside the stair](#a-long-wall-beside-a-stair) does. |
 | Anything, on a storey higher than 3.9 m, such as the nave of the works | No |
 | The inside and the outside | No |
 
 Roofs, storeys above, buildings in front, facades, posts, slabs, bridges and railings are not concerned. A test compares all policies from places 4 m apart, for every part that is neither an ordinary wall nor held by one.
 
-[`partitions`](../../apps/sandbox/src/partitions.rs) holds the policies. The solver asks it one question: at which elevation does this wall end, if it is settled? A space of another kind can get its own answer there. Under `dynamic`, every decision on walks from 203 places in both districts is identical to the version reviewed before.
+[`partitions`](../../apps/sandbox/src/partitions.rs) holds the policies. The solver asks it one question: at which elevation does this wall end, if it is settled? A space of another kind can get its own answer there. Before long walls were cut in pieces, every decision under `dynamic` on walks from 203 places in both districts was identical to the version reviewed before.
+
+### A long wall beside a stair
+
+On the second to fifth floors of the residence, the north wall of the corridor is one part, up to 29 m long. It meets one stair or two, and counted as a stair wall all along. It rose and dropped with the figure even in front of the wash house.
+
+![The wash house before and after](captures/p1-6-2/walls-corridor.jpg)
+
+The view now judges such a wall in pieces. What stands beside a stair, and 1.6 m further on both sides, follows the stair. The rest follows the policy. With that margin, the figure is as visible as before from every flight and landing; with 1 m, the wall hid a little more of one landing.
+
+- Only the view knows of the pieces. The part of the world, its identity, the collisions and the routes did not change.
+- The rule reads the geometry. In both districts, these four walls are the only ones that it cuts.
+- **Price.** The wash house is now like any other room: the figure is more than half hidden in 29 of 270 places, half a meter apart, where it was in one.
+- The pieces beside a stair still move, so steps show in the wall where they meet the others.
 
 ## Limits
 
 - Hidden shares come from rays to 15 points of the body, not from the drawn picture. A thin rail counts like a wall.
 - The walks last from 1.5 to 7 s. They show where the policies differ, not how often a player meets the case.
-- One long wall that touches a stair counts as a wall of that stair over its whole length. On the second to fifth floors of the residence, the north wall of the corridor still follows the figure.
 - Only the residence has several ordinary rooms that can be entered. The works and the P1 district barely change.
 - No furniture or colors yet. Both would change how a wall in front reads.
 

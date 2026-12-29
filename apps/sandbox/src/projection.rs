@@ -21,6 +21,7 @@ use crate::meshes::{floor_sections, solid_sections};
 use crate::reveal::Slot;
 use crate::schedule::Phase;
 use crate::veil::Veil;
+use crate::verdict::Masses;
 
 /// Longest side of a hideable section, in meters.
 const SECTION: f32 = 5.0;
@@ -31,6 +32,9 @@ const NEVER_HIDDEN_BELOW: f32 = -4.0;
 #[derive(Component)]
 pub struct Section {
     pub part: PartId,
+    /// What is judged as one: the part, or a piece of a long wall.
+    #[cfg(test)]
+    pub mass: PartId,
     pub surface: Option<SurfaceId>,
     /// Exact shape, for every question about space.
     pub bounds: OrientedBox,
@@ -38,7 +42,7 @@ pub struct Section {
     pub drawn: OrientedBox,
 }
 
-/// What is drawn for a part.
+/// What is drawn for a part, or for a piece of it.
 struct Shown {
     part: Part,
     steps: Steps,
@@ -54,9 +58,9 @@ pub struct Projection {
 }
 
 impl Projection {
-    /// Entities that show a part. Empty when it is not drawn.
-    pub fn entities(&self, part: PartId) -> &[Entity] {
-        self.shown.get(&part).map_or(&[], |shown| &shown.entities)
+    /// Entities that show what is judged as one. Empty when it is not drawn.
+    pub fn entities(&self, mass: PartId) -> &[Entity] {
+        self.shown.get(&mass).map_or(&[], |shown| &shown.entities)
     }
 
     pub fn joints(&self) -> &Joints {
@@ -75,25 +79,27 @@ pub fn plugin(app: &mut App) {
 pub fn reconcile(
     mut commands: Commands,
     world: Res<LogicalWorld>,
+    masses: Res<Masses>,
     mut projection: ResMut<Projection>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut costs: ResMut<Costs>,
 ) {
     let start = Instant::now();
-    let structure = &world.0.structure;
+    // A piece of a wall has its own entities. Flush faces are settled for the wall as a whole.
+    let judged = &masses.structure;
     if projection.cube == Handle::default() {
         projection.cube = meshes.add(Cuboid::default());
     }
     let Projection { shown, joints, cube } = &mut *projection;
     // Closing a gate changes the world, not what stands in it.
     let same = |part: &Part| shown.get(&part.id).is_some_and(|s| looks_like(part, &s.part));
-    if shown.len() != structure.parts().count() || !structure.parts().all(same) {
-        *joints = Joints::of(structure);
+    if shown.len() != judged.parts().count() || !judged.parts().all(same) {
+        *joints = Joints::of(&world.0.structure);
     }
     shown.retain(|id, shown| {
-        let current = structure
-            .part(*id)
-            .is_some_and(|p| looks_like(p, &shown.part) && shown.steps == joints.steps(*id));
+        let steps = joints.steps(masses.whole(*id));
+        let current =
+            judged.part(*id).is_some_and(|p| looks_like(p, &shown.part) && shown.steps == steps);
         if !current {
             for entity in shown.entities.drain(..) {
                 commands.entity(entity).despawn();
@@ -101,15 +107,24 @@ pub fn reconcile(
         }
         current
     });
-    for part in structure.parts() {
+    for part in judged.parts() {
         if shown.contains_key(&part.id) {
             continue;
         }
-        let steps = joints.steps(part.id);
+        let whole = masses.whole(part.id);
+        let steps = joints.steps(whole);
+        let shape = world.0.structure.part(whole).map_or(part.shape, |p| p.shape);
         let mut spawn = |mesh: Handle<Mesh>, transform: Transform, bounds, drawn| {
             commands
                 .spawn((
-                    Section { part: part.id, surface: part.surface, bounds, drawn },
+                    Section {
+                        part: whole,
+                        #[cfg(test)]
+                        mass: part.id,
+                        surface: part.surface,
+                        bounds,
+                        drawn,
+                    },
                     Mesh3d(mesh),
                     Opacity::FULL,
                     Visibility::Inherited,
@@ -130,7 +145,7 @@ pub fn reconcile(
             pieces(part)
                 .into_iter()
                 .map(|piece| {
-                    let drawn = dress(&part.shape, &piece, steps);
+                    let drawn = dress(&shape, &piece, steps);
                     spawn(cube.clone(), unit_box(&drawn), piece, drawn)
                 })
                 .collect()

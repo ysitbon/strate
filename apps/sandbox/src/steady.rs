@@ -94,7 +94,7 @@ impl Walk {
 }
 
 pub fn name(app: &App, part: PartId) -> String {
-    app.world().resource::<LogicalWorld>().0.structure.part(part).unwrap().name.clone()
+    app.world().resource::<Masses>().structure.part(part).unwrap().name.clone()
 }
 
 /// Counts the moves of every part: how many times what is drawn of it starts to change.
@@ -448,7 +448,7 @@ impl Bands {
             let one = same(low, below) && same(high, above);
             let begins = same(below, above) && (same(below, low) || same(below, high));
             let ends = same(low, high) && (same(low, below) || same(low, above));
-            let part = section.part;
+            let part = section.mass;
             assert!(one || begins || ends, "{}: {last:?} then {next:?}", name(app, part));
             // The share kept of the band, whichever end it started from.
             if one && !same(low, high) {

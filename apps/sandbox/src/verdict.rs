@@ -13,12 +13,12 @@ use strate_core::contract::Envelope;
 use strate_core::geometry::{Bounds, ConvexPolygon, OrientedBox};
 use strate_core::id::{GroupId, PartId, SurfaceId};
 use strate_core::space::Spaces;
-use strate_core::structure::{Role, Structure};
+use strate_core::structure::{Part, Role, Structure};
 use strate_core::surface::{Footing, Surface, WalkMap};
 use strate_core::vicinity::Spot;
 
 use crate::focus::{Claim, Focus, Patch, WAIST, climbs};
-use crate::interior::{Interior, Partition};
+use crate::interior::{Interior, Partition, Stretch};
 use crate::partitions::InteriorWalls;
 
 /// Why a mass gives way, by decreasing priority.
@@ -214,6 +214,13 @@ pub type Storeys = BTreeMap<usize, Storey>;
 /// Derived from the structure and rebuilt with it.
 #[derive(Resource)]
 pub struct Masses {
+    /// What the decision takes one by one: the parts of the world, with some long walls in
+    /// several pieces. Nothing but the view knows of these pieces.
+    pub structure: Structure,
+    /// The parts of the world it was made from.
+    source: Vec<(PartId, OrientedBox)>,
+    /// The part of the world that a piece comes from.
+    pieces: BTreeMap<PartId, PartId>,
     pub assembly: Assembly,
     masses: Vec<Mass>,
     trusses: Vec<Vec<usize>>,
@@ -228,7 +235,7 @@ pub struct Masses {
 impl Masses {
     pub fn of(structure: &Structure, buildings: &[Envelope]) -> Self {
         // A walkway has no owner. It belongs to the building it runs through or tops.
-        let building = |part: &strate_core::structure::Part| {
+        let building = |part: &Part| {
             let center = part.shape.center;
             let holds = |b: &Envelope| match part.surface {
                 Some(_) => b.holds(center.xz(), center.y, 0.0),
@@ -236,7 +243,7 @@ impl Masses {
             };
             buildings.iter().position(holds)
         };
-        let mass = |part: &strate_core::structure::Part| {
+        let mass = |part: &Part| {
             let mut half = part.shape.half.to_array();
             half.sort_by(f32::total_cmp);
             Mass {
@@ -271,17 +278,59 @@ impl Masses {
         }
         let plates = (0..buildings.len()).map(|b| plates(&assembly, &masses, b)).collect();
         let wings = wings(buildings, &mut masses);
-        let buildings = buildings.to_vec();
-        Self { assembly, masses, trusses, buildings, plates, wings, rails }
+        Self {
+            structure: structure.clone(),
+            source: structure.parts().map(|p| (p.id, p.shape)).collect(),
+            pieces: BTreeMap::new(),
+            assembly,
+            masses,
+            trusses,
+            buildings: buildings.to_vec(),
+            plates,
+            wings,
+            rails,
+        }
     }
 
-    /// Adds what every wall stands between. The rooms are those of the walkable world.
-    pub fn with_partitions(
-        mut self,
-        structure: &Structure,
-        map: &WalkMap,
-        spaces: &Spaces,
-    ) -> Self {
+    /// Adds what every wall stands between. The rooms are those of the walkable world. A wall that
+    /// borders a stair for a part of its length is judged in several pieces.
+    pub fn with_partitions(self, map: &WalkMap, spaces: &Spaces) -> Self {
+        self.in_pieces(map, spaces).told_apart(map, spaces)
+    }
+
+    fn in_pieces(self, map: &WalkMap, spaces: &Spaces) -> Self {
+        let mut pieces = BTreeMap::new();
+        let mut parts: Vec<Part> = Vec::new();
+        for (mass, part) in self.masses.iter().zip(self.structure.parts()) {
+            let stretches = mass.building.map_or(Vec::new(), |building| {
+                let storeys = levels(&self.plates[building]);
+                let envelope = &self.buildings[building];
+                Interior { map, spaces, envelope, storeys }.stretches(part)
+            });
+            // The longest piece along a stair keeps the identity of the wall.
+            let length = |s: &Stretch| s.shape.half.max_element();
+            let stairs = stretches.iter().enumerate().filter(|(_, s)| s.stair);
+            let main = stairs.max_by(|a, b| length(a.1).total_cmp(&length(b.1))).map(|(n, _)| n);
+            for (n, stretch) in stretches.iter().enumerate() {
+                let name = format!("{}/stretch/{n}", part.name);
+                let own = if main == Some(n) { part.id } else { PartId::from_name(&name) };
+                let name = if main == Some(n) { part.name.clone() } else { name };
+                pieces.insert(own, part.id);
+                parts.push(Part { id: own, name, shape: stretch.shape, ..part.clone() });
+            }
+            if stretches.is_empty() {
+                parts.push(part.clone());
+            }
+        }
+        if pieces.is_empty() {
+            return self;
+        }
+        let structure = Structure::new(parts).expect("the name of a piece is its own");
+        Self { source: self.source, pieces, ..Self::of(&structure, &self.buildings) }
+    }
+
+    fn told_apart(mut self, map: &WalkMap, spaces: &Spaces) -> Self {
+        let structure = &self.structure;
         for (building, envelope) in self.buildings.iter().enumerate() {
             let storeys = levels(&self.plates[building]);
             let interior = Interior { map, spaces, envelope, storeys };
@@ -396,8 +445,12 @@ impl Masses {
     /// Whether this still matches the structure. Closing a gate changes the world, not what
     /// stands in it.
     pub fn describes(&self, structure: &Structure) -> bool {
-        let known = self.assembly.parts().iter().zip(self.masses.iter().map(|m| &m.solid));
-        structure.parts().map(|p| (&p.id, &p.shape)).eq(known)
+        structure.parts().map(|p| (p.id, p.shape)).eq(self.source.iter().copied())
+    }
+
+    /// The part of the world that something judged on its own comes from.
+    pub fn whole(&self, piece: PartId) -> PartId {
+        self.pieces.get(&piece).copied().unwrap_or(piece)
     }
 }
 
@@ -548,7 +601,6 @@ fn trusses(assembly: &Assembly, masses: &[Mass]) -> Vec<Vec<usize>> {
 /// Everything a decision reads.
 pub struct Scene<'a> {
     pub map: &'a WalkMap,
-    pub structure: &'a Structure,
     pub spaces: &'a Spaces,
     pub masses: &'a Masses,
     pub focus: &'a Focus,
@@ -1167,7 +1219,7 @@ impl Scene<'_> {
     /// Masses near a volume. Details are left out, they follow their host.
     fn hosts_near(&self, bounds: &Bounds) -> impl Iterator<Item = usize> + '_ {
         let assembly = &self.masses.assembly;
-        let near = self.structure.solids().parts_near(bounds, 0.0);
+        let near = self.masses.structure.solids().parts_near(bounds, 0.0);
         near.into_iter()
             .filter_map(|id| assembly.index(id))
             .filter(|&i| assembly.host(i) == i && self.mass(i).role != Role::Foundation)
@@ -1627,7 +1679,7 @@ mod tests {
     use district_demo::{District, Layout, Stage};
     use strate_core::contract::Tier;
     use strate_core::space::SpacePlan;
-    use strate_core::structure::{Era, Part};
+    use strate_core::structure::Era;
     use strate_core::surface::{Footing, WalkPlan};
 
     const REACH: Reach = Reach { ground: 8.0, doorway: 3.5 };
@@ -1709,17 +1761,7 @@ mod tests {
         let focus = Focus::around(site, footing, REACH, &previous.focus);
         let eye = player_view(footing.position, lens).translation;
         let settings = VerdictSettings::default();
-        let scene = Scene {
-            map,
-            structure,
-            spaces,
-            masses,
-            focus: &focus,
-            footing,
-            eye,
-            settings,
-            storeys,
-        };
+        let scene = Scene { map, spaces, masses, focus: &focus, footing, eye, settings, storeys };
         let verdicts = scene.decide(&previous.verdicts);
         Seen { focus, verdicts }
     }
@@ -1827,7 +1869,6 @@ mod tests {
         focus.patches.extend(around(floor("attic", Vec2::splat(5.0))).patches);
         let scene = Scene {
             map: &map,
-            structure: &structure,
             spaces: &spaces,
             masses: &Masses::of(&structure, &[]),
             focus: &focus,
@@ -1861,7 +1902,6 @@ mod tests {
         let gives_way = |obstruction: f32, previous: &Verdicts| {
             let scene = Scene {
                 map: &map,
-                structure: &structure,
                 spaces: &spaces,
                 masses: &masses,
                 focus: &focus,
@@ -1922,12 +1962,11 @@ mod tests {
 
     /// Parts held by the ground when only what stays in view can carry them.
     fn held(district: &District, seen: &Seen, masses: &Masses) -> Vec<bool> {
-        let District { map, spaces, structure, .. } = district;
+        let District { map, spaces, .. } = district;
         let (eye, focus, settings) = (Vec3::ZERO, &seen.focus, VerdictSettings::default());
         let footing = district.spawn();
         let storeys = &Storeys::new();
-        let scene =
-            Scene { map, structure, spaces, masses, focus, footing, eye, settings, storeys };
+        let scene = Scene { map, spaces, masses, focus, footing, eye, settings, storeys };
         let assembly = &masses.assembly;
         let verdict = |i: usize| seen.verdicts.get(&assembly.parts()[i]).copied();
         let mut held: Vec<bool> =
