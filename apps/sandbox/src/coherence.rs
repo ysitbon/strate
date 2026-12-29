@@ -20,6 +20,7 @@ use crate::camera::{Lens, player_view};
 use crate::climb::drawn;
 use crate::focus::{Focus, Reach, Site};
 use crate::headless::footing;
+use crate::partitions::InteriorWalls;
 use crate::reasons;
 use crate::reveal::Reveal;
 use crate::steady::{Moves, RATES, Walk, name};
@@ -35,6 +36,7 @@ const WORKERS: usize = 4;
 pub struct Place {
     pub district: District,
     pub masses: Masses,
+    pub walls: InteriorWalls,
     lens: Lens,
 }
 
@@ -43,7 +45,7 @@ pub struct Place {
 pub struct Look {
     pub focus: Focus,
     pub verdicts: Verdicts,
-    storeys: Storeys,
+    pub storeys: Storeys,
     log: Vec<Proposal>,
 }
 
@@ -51,8 +53,14 @@ impl Place {
     pub fn of(layout: Layout) -> Self {
         let district = District::of(layout);
         let masses = Masses::of(&district.structure, &district.program.envelopes);
+        let masses = masses.with_partitions(&district.structure, &district.map, &district.spaces);
         let lens = if layout == Layout::Scale { Lens::DISTANT } else { Lens::P1 };
-        Self { district, masses, lens }
+        Self { district, masses, walls: InteriorWalls::default(), lens }
+    }
+
+    /// The same place under another policy for the walls between rooms.
+    pub fn with_walls(self, walls: InteriorWalls) -> Self {
+        Self { walls, ..self }
     }
 
     pub fn at(&self, surface: &str, [x, z]: [f32; 2]) -> Footing {
@@ -60,7 +68,7 @@ impl Place {
         Footing { surface: floor.id, position: floor.at(Vec2::new(x, z)) }
     }
 
-    fn spots(&self, spacing: f32) -> Vec<Footing> {
+    pub fn spots(&self, spacing: f32) -> Vec<Footing> {
         let floors = self.district.map.surfaces().iter();
         let on = |floor: &strate_core::surface::Surface| {
             let grid = floor.boundary.grid(spacing);
@@ -95,7 +103,7 @@ impl Place {
             focus: &focus,
             footing,
             eye: player_view(footing.position, self.lens).translation,
-            settings: VerdictSettings::default(),
+            settings: VerdictSettings { walls: self.walls, ..default() },
             storeys: &storeys,
         };
         let (verdicts, log) = scene.explain(&previous.verdicts);
@@ -108,7 +116,7 @@ impl Place {
     }
 
     /// A step on foot, through the portals between floors that meet.
-    fn step(&self, from: Footing, by: Vec2) -> Option<Footing> {
+    pub fn step(&self, from: Footing, by: Vec2) -> Option<Footing> {
         let map = &self.district.map;
         let floor = map.surface(from.surface)?;
         let p = from.position.xz() + by;
@@ -164,7 +172,7 @@ impl Place {
 
     /// Parts in view that nothing in view links to the ground, details that lost everything of
     /// their owner, and details above all that holds them although they were fixed higher.
-    fn incoherent(&self, scene: &Scene, look: &Look) -> Vec<String> {
+    pub fn incoherent(&self, scene: &Scene, look: &Look) -> Vec<String> {
         let assembly = &self.masses.assembly;
         let structure = &self.district.structure;
         let count = assembly.parts().len();
@@ -214,7 +222,7 @@ impl Place {
 }
 
 /// Visits places on a few threads and gathers what is wrong there.
-fn gather<T: Sync, U: Send>(places: &[T], visit: impl Fn(&T) -> Vec<U> + Sync) -> Vec<U> {
+pub fn gather<T: Sync, U: Send>(places: &[T], visit: impl Fn(&T) -> Vec<U> + Sync) -> Vec<U> {
     let next = AtomicUsize::new(0);
     let found = Mutex::new(Vec::new());
     std::thread::scope(|scope| {

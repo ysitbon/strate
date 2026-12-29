@@ -5,14 +5,19 @@ use std::path::PathBuf;
 use district_demo::Layout;
 
 use crate::occlusion::Masking;
+use crate::partitions::{InteriorWalls, Policy};
 use crate::spots::Tour;
 use crate::transition::Pattern;
 
 const USAGE: &str = "usage: strate-sandbox [--layout LAYOUT] [--occlusion off|legacy|dissolve|hybrid] \
                      [--transition grain|patches|frayed] \
+                     [--interior-walls dynamic|fixed|fixed-low] [--interior-wall-height METERS] \
                      [--size WIDTHxHEIGHT] \
                      [--replay REPORT] [--everywhere] [--share N/M] [--any-order] [--clip NAME] \
                      [--capture DIR | --record DIR | --still DIR | --sweep DIR | --bench | --bench-walk]";
+
+/// Heights that make sense between a parapet and a storey, in meters.
+const INTERIOR_HEIGHTS: std::ops::RangeInclusive<f32> = 0.5..=3.0;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum Run {
@@ -42,6 +47,8 @@ pub struct Options {
     pub masking: Masking,
     /// How masses disappear.
     pub pattern: Pattern,
+    /// How high the walls between rooms stay. It replaces the choice of a replayed report.
+    pub walls: Option<InteriorWalls>,
     /// Exact size in pixels, whatever the scale of the display.
     pub size: Option<[u32; 2]>,
     /// Defect report to start from: a file, or the folder that holds it. It sets the layout.
@@ -62,6 +69,7 @@ impl Options {
             layout: Layout::default(),
             masking: Masking::Hybrid,
             pattern: Pattern::default(),
+            walls: None,
             size: None,
             replay: None,
             tour: Tour::default(),
@@ -94,6 +102,19 @@ impl Options {
                     let pattern = args.next().and_then(|name| Pattern::named(&name));
                     options.pattern =
                         pattern.ok_or(format!("--transition needs a pattern\n{USAGE}"))?;
+                    continue;
+                }
+                "--interior-walls" => {
+                    let policy = args.next().and_then(|name| Policy::named(&name));
+                    options.walls.get_or_insert_default().policy =
+                        policy.ok_or(format!("--interior-walls needs a policy\n{USAGE}"))?;
+                    continue;
+                }
+                "--interior-wall-height" => {
+                    let height = args.next().and_then(|height| height.parse().ok());
+                    let height = height.filter(|height| INTERIOR_HEIGHTS.contains(height));
+                    options.walls.get_or_insert_default().low =
+                        height.ok_or(format!("--interior-wall-height needs 0.5 to 3\n{USAGE}"))?;
                     continue;
                 }
                 "--size" => {
@@ -189,6 +210,7 @@ mod tests {
                 layout,
                 masking,
                 pattern,
+                walls: None,
                 size,
                 replay,
                 tour,
@@ -215,6 +237,21 @@ mod tests {
         assert!(parse("--seed 42").is_err());
         assert_eq!(parse("--transition grain").map(|o| o.pattern), Ok(Pattern::Grain));
         assert!(parse("--transition slide").is_err());
+        let walls = |line: &str| parse(line).unwrap().walls.unwrap();
+        assert_eq!(parse("").unwrap().walls, None);
+        assert_eq!(walls("--interior-walls dynamic"), InteriorWalls::default());
+        assert_eq!(walls("--interior-walls fixed --bench").policy, Policy::Fixed);
+        let low = InteriorWalls { policy: Policy::FixedLow, low: 1.5 };
+        assert_eq!(walls("--interior-walls fixed-low --interior-wall-height 1.5"), low);
+        assert_eq!(walls("--interior-wall-height 1.5 --interior-walls fixed-low"), low);
+        assert_eq!(walls("--interior-wall-height 1.5").policy, Policy::Dynamic);
+        for wrong in ["--interior-walls", "--interior-walls low", "--interior-wall-height"] {
+            assert!(parse(wrong).is_err(), "{wrong}");
+        }
+        for wrong in ["0.2", "NaN", "9", "tall"] {
+            assert!(parse(&format!("--interior-wall-height {wrong}")).is_err(), "{wrong}");
+        }
+        assert!(parse("--replay a --interior-walls fixed").is_ok());
         let replayed = parse("--replay a --still b").unwrap();
         assert_eq!((replayed.replay, replayed.run), (Some("a".into()), Run::Still("b".into())));
         assert!(parse("--replay a").is_ok_and(|o| o.run == Run::Play));

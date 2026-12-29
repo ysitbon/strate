@@ -352,6 +352,42 @@ const CLIPS: &[Clip] = &[
             Wait(1.0),
         ],
     },
+    // Along the walls between rooms, to compare the policies of `partitions`.
+    Clip {
+        name: "on-both-sides-of-the-corridor",
+        actions: &[
+            Place("residence/corridor", 7.4, -15.7),
+            Wait(0.6),
+            Along(&[[-1.0, -15.7]]),
+            Wait(0.5),
+            Along(&[[-1.0, -14.1], [7.4, -14.1]]),
+            Wait(0.8),
+        ],
+    },
+    Clip {
+        name: "in-and-out-of-the-flat",
+        actions: &[
+            Place("residence/gallery", 1.0, -14.9),
+            Wait(0.5),
+            Along(&[[-2.6, -14.9], [-2.6, -10.5]]),
+            Wait(0.7),
+            Along(&[[-5.2, -9.0], [-2.6, -9.0], [-2.6, -4.0]]),
+            Wait(0.7),
+            Along(&[[-2.6, -14.9], [1.0, -14.9]]),
+            Wait(0.5),
+        ],
+    },
+    Clip {
+        name: "from-the-hall-around-the-corner",
+        actions: &[
+            Place("residence/hall", 6.8, -4.0),
+            Wait(0.5),
+            Along(&[[4.6, -12.8], [4.0, -14.9], [-0.6, -14.9], [-0.6, -21.0]]),
+            Wait(0.7),
+            Along(&[[-0.6, -14.9], [4.0, -14.9], [2.1, -17.4]]),
+            Wait(0.8),
+        ],
+    },
 ];
 
 /// From the lower street to the upper one, through the building.

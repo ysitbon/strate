@@ -41,7 +41,7 @@ use crate::transition::Stand;
 use crate::veil::{SLOT_SHIFT, Veil};
 use crate::{
     LogicalWorld, camera, cutaway, display, dissolve, edits, explorer, gates, measure, occlusion,
-    projection, region, reveal, schedule, trail, veil,
+    partitions, projection, region, reveal, schedule, trail, veil,
 };
 
 fn app() -> App {
@@ -86,6 +86,7 @@ pub fn app_in(layout: Layout, masking: Masking) -> App {
             dissolve::plugin,
             veil::plugin,
             reveal::plugin,
+            partitions::plugin,
         ))
         .insert_resource(OcclusionSettings::starting_with(masking));
     app.update();
@@ -93,7 +94,7 @@ pub fn app_in(layout: Layout, masking: Masking) -> App {
     app
 }
 
-fn hold(app: &mut App, key: KeyCode, frames: u32) {
+pub fn hold(app: &mut App, key: KeyCode, frames: u32) {
     app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(key);
     for _ in 0..frames {
         app.update();

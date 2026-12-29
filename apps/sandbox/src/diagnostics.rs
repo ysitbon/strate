@@ -13,6 +13,7 @@ use crate::occlusion::{Hidden, Masking, OcclusionSettings, Sight};
 use crate::reveal::Reveal;
 use crate::schedule::Phase;
 use crate::veil::Candidates;
+use crate::verdict::VerdictSettings;
 
 #[derive(Component)]
 pub struct Readout;
@@ -48,7 +49,7 @@ fn refresh(
     sight: Res<Sight>,
     notice: Res<Notice>,
     explorer: Single<&Explorer>,
-    (candidates, reveal): (Res<Candidates>, Res<Reveal>),
+    (candidates, reveal, rules): (Res<Candidates>, Res<Reveal>, Res<VerdictSettings>),
     hidden: Query<(), With<Hidden>>,
     mut readout: Single<&mut Text, With<Readout>>,
 ) {
@@ -78,6 +79,9 @@ fn refresh(
     match world.0.stage() {
         Some(stage) => next.push_str(&format!("foundry: {stage:?}")),
         None => next.push_str(&format!("framing: {}", framing.name())),
+    }
+    if occlusion.masking() == Masking::Hybrid {
+        next.push_str(&format!("   interior walls (I): {}", rules.walls));
     }
     if *paint != Paint::Nothing {
         next.push_str(&format!("   showing: {:?}", *paint));

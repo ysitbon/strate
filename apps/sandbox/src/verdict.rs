@@ -12,11 +12,14 @@ use strate_core::assembly::Assembly;
 use strate_core::contract::Envelope;
 use strate_core::geometry::{Bounds, ConvexPolygon, OrientedBox};
 use strate_core::id::{GroupId, PartId, SurfaceId};
+use strate_core::space::Spaces;
 use strate_core::structure::{Role, Structure};
 use strate_core::surface::{Footing, Surface, WalkMap};
 use strate_core::vicinity::Spot;
 
 use crate::focus::{Claim, Focus, Patch, WAIST, climbs};
+use crate::interior::{Interior, Partition};
+use crate::partitions::InteriorWalls;
 
 /// Why a mass gives way, by decreasing priority.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -71,11 +74,12 @@ pub struct VerdictSettings {
     pub cut_height: f32,
     /// Share of an area that one building must hide before it gives way.
     pub obstruction: f32,
+    pub walls: InteriorWalls,
 }
 
 impl Default for VerdictSettings {
     fn default() -> Self {
-        Self { cut_height: 0.8, obstruction: 0.06 }
+        Self { cut_height: 0.8, obstruction: 0.06, walls: InteriorWalls::default() }
     }
 }
 
@@ -141,6 +145,8 @@ const ARRIVAL: f32 = 0.5;
 /// Reach of a guardrail above its floor, and beside it, in meters.
 const RAIL: f32 = 1.2;
 const EDGE: f32 = 0.2;
+/// Overlap of a wall with what it stands on, in meters.
+const TOUCH: f32 = 0.05;
 /// Distance between the axis of a post and the end of a rail that it holds, in meters.
 const JOINT: f32 = 0.09;
 /// Vertical part of the direction of a guardrail from which it is a post. A flight is less steep.
@@ -164,6 +170,8 @@ struct Mass {
     wing: Option<usize>,
     /// Floors whose edge it follows, for a guardrail. Two of them may share the post at a corner.
     edges: Vec<usize>,
+    /// What it tells apart inside its building, for a wall.
+    partition: Option<Partition>,
 }
 
 /// A stretch of a declared building with everything on top of it. A long or an angled building
@@ -242,6 +250,7 @@ impl Masses {
                 truss: None,
                 wing: None,
                 edges: Vec::new(),
+                partition: None,
             }
         };
         let assembly = Assembly::of(structure);
@@ -264,6 +273,55 @@ impl Masses {
         let wings = wings(buildings, &mut masses);
         let buildings = buildings.to_vec();
         Self { assembly, masses, trusses, buildings, plates, wings, rails }
+    }
+
+    /// Adds what every wall stands between. The rooms are those of the walkable world.
+    pub fn with_partitions(
+        mut self,
+        structure: &Structure,
+        map: &WalkMap,
+        spaces: &Spaces,
+    ) -> Self {
+        for (building, envelope) in self.buildings.iter().enumerate() {
+            let storeys = levels(&self.plates[building]);
+            let interior = Interior { map, spaces, envelope, storeys };
+            for (mass, part) in self.masses.iter_mut().zip(structure.parts()) {
+                if mass.building == Some(building) {
+                    mass.partition = interior.partition(part);
+                }
+            }
+            let heads: Vec<(usize, Partition)> = (0..self.masses.len())
+                .zip(structure.parts())
+                .filter(|(i, part)| {
+                    let mass = &self.masses[*i];
+                    let beam = mass.building == Some(building) && mass.role == Role::Beam;
+                    beam && !interior.faces_outside(&part.shape)
+                })
+                .filter_map(|(i, _)| Some((i, self.wall_below(i)?)))
+                .collect();
+            for (i, partition) in heads {
+                self.masses[i].partition = Some(partition);
+            }
+        }
+        self
+    }
+
+    /// The wall that a beam completes above a doorway. A beam on posts is part of the frame.
+    fn wall_below(&self, beam: usize) -> Option<Partition> {
+        let foot = self.masses[beam].bounds.min.y;
+        let holders = || self.assembly.supports(beam).map(|i| &self.masses[i]);
+        let highest = |walls: &mut dyn Iterator<Item = &Mass>| {
+            walls.filter_map(|m| m.partition).max_by_key(|wall| wall.divider)
+        };
+        let under = highest(&mut holders().filter(|m| m.bounds.max.y < foot + TOUCH));
+        let framed = holders().any(|m| m.role == Role::Column);
+        under.or_else(|| highest(&mut holders().filter(|_| !framed)))
+    }
+
+    /// What a part tells apart inside its building.
+    #[cfg(test)]
+    pub fn partition(&self, part: PartId) -> Option<Partition> {
+        self.masses[self.assembly.index(part)?].partition
     }
 
     /// The storey in use of each building around the feet. The next one opens when the feet are
@@ -365,6 +423,12 @@ fn plates(assembly: &Assembly, masses: &[Mass], building: usize) -> Vec<Plate> {
         slab: group[0].0,
     })
     .collect()
+}
+
+/// Floor and ceiling of every storey. The last one has no ceiling of its own.
+fn levels(plates: &[Plate]) -> Vec<[f32; 2]> {
+    let ceiling = |k: usize| plates.get(k + 1).map_or(f32::INFINITY, |next| next.underside);
+    plates.iter().enumerate().map(|(k, plate)| [plate.top, ceiling(k)]).collect()
 }
 
 /// The floors that every piece of a guardrail belongs to. Where a flight meets a landing, the rail
@@ -485,7 +549,7 @@ fn trusses(assembly: &Assembly, masses: &[Mass]) -> Vec<Vec<usize>> {
 pub struct Scene<'a> {
     pub map: &'a WalkMap,
     pub structure: &'a Structure,
-    pub spaces: &'a strate_core::space::Spaces,
+    pub spaces: &'a Spaces,
     pub masses: &'a Masses,
     pub focus: &'a Focus,
     pub footing: Footing,
@@ -610,8 +674,10 @@ impl Scene<'_> {
         let climbs = self.climbs();
         let route = self.route(&climbs);
         let ahead = self.landings_ahead(&climbs, &route, previous);
+        let settled = self.settled_walls();
         let mut propose = |rule: &'static str, part: usize, verdict: Verdict| {
-            if ahead.contains(&part) {
+            let follows = matches!(verdict.reason, Reason::Boundary | Reason::Foreground);
+            if ahead.contains(&part) || (follows && settled.contains_key(&part)) {
                 return;
             }
             if let Some(log) = &mut log {
@@ -648,6 +714,7 @@ impl Scene<'_> {
                 backs(i, cut - STATURE)
                     || flights.iter().any(|flight| self.flanks(*i, flight))
                     || self.is_outer(*i, building, FAR)
+                    || settled.contains_key(i)
             };
             for i in self.sliced(building, cut).filter(|i| !whole(i)) {
                 let treatment = Treatment::CutAt(cut);
@@ -658,6 +725,11 @@ impl Scene<'_> {
                 if let Some(verdict) = self.lowered(i, level, Reason::Boundary) {
                     propose("near side", i, verdict);
                 }
+            }
+        }
+        for (&i, &level) in &settled {
+            if let Some(verdict) = level.and_then(|at| self.lowered(i, at, Reason::Storey)) {
+                propose("interior walls", i, verdict);
             }
         }
         let mut leaving: BTreeMap<usize, Vec<&Patch>> = BTreeMap::new();
@@ -724,6 +796,22 @@ impl Scene<'_> {
     /// and its walls hide some of them only, so each one is judged on its own.
     fn is_climb(&self, patch: &Patch) -> bool {
         patch.space.is_some() && climbs(self.map, &patch.floors)
+    }
+
+    /// Interior walls whose height does not follow the figure, with the elevation where each one
+    /// ends. Those of the storeys below stay whole, under their ceiling.
+    fn settled_walls(&self) -> BTreeMap<usize, Option<f32>> {
+        let walls = self.masses.masses.iter().enumerate();
+        let settle = |(i, mass): (usize, &Mass)| {
+            let (wall, storey) = (mass.partition?, self.storey(i)?);
+            let level = self.settings.walls.settle(wall, storey.cut())?;
+            match wall.floor - storey.floor {
+                above if above > BEARING => None,
+                below if below < -BEARING => Some((i, None)),
+                _ => Some((i, Some(level))),
+            }
+        };
+        walls.filter_map(settle).collect()
     }
 
     /// Whether a mass is a wall of the stair of an area. What starts above its last step, such as
@@ -1538,7 +1626,7 @@ mod tests {
     use crate::scenes::Scene as Views;
     use district_demo::{District, Layout, Stage};
     use strate_core::contract::Tier;
-    use strate_core::space::{SpacePlan, Spaces};
+    use strate_core::space::SpacePlan;
     use strate_core::structure::{Era, Part};
     use strate_core::surface::{Footing, WalkPlan};
 
@@ -2028,7 +2116,6 @@ mod tests {
         }
     }
 
-    /// Two halves of a house whose floors do not line up. Nothing says how high a storey is.
     /// Demos name a rail after its floor. The engine finds it from the geometry alone.
     #[test]
     fn every_guardrail_belongs_to_the_floor_it_edges() {
@@ -2061,6 +2148,7 @@ mod tests {
         }
     }
 
+    /// Two halves of a house whose floors do not line up. Nothing says how high a storey is.
     #[test]
     fn a_storey_is_read_from_the_slabs_and_changes_near_its_floor() {
         let slab = |name: &str, x: [f32; 2], top: f32| {
