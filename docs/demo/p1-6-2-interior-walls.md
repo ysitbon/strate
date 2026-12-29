@@ -1,26 +1,27 @@
-# P1.6.2 experiment: do walls between rooms need to move?
+# P1.6.2: walls between rooms do not need to move
 
-**Open experiment. Nothing is decided.** The dynamic view stays the default until the project owner has played all three. [ADR-0003](../adr/ADR-0003-player-visibility.md) is unchanged.
+**Decided: `fixed-low`, at 1.8 m.** The project owner played all three policies and kept this one. It is now the default, and [ADR-0003](../adr/ADR-0003-player-visibility.md#walls-between-rooms) records the rule. `dynamic` and `fixed` stay available for comparison.
 
-A building already cuts its walls at the height of the storey, 2.35 m above the floor in the residence. The walls that hide the room in use or the next steps then drop to 0.8 m, and rise again later. This page asks whether that second step is worth it for ordinary walls.
+A building already cuts its walls at the height of the storey, 2.35 m above the floor in the residence. The walls that hid the room in use or the next steps then dropped to 0.8 m, and rose again later. This page compares that second step with walls that never move.
 
 | Policy | Walls between rooms |
 |---|---|
-| `dynamic`, the default | Cut with the storey, and lowered to 0.8 m where they hide the place in use |
+| `dynamic`, the former default | Cut with the storey, and lowered to 0.8 m where they hide the place in use |
 | `fixed` | Cut with the storey, wherever the figure is |
-| `fixed-low` | Cut 1.8 m above their own floor. A lower wall is not raised, and the cut of the storey stays the upper limit. |
+| `fixed-low`, the default | Cut 1.8 m above their own floor. A lower wall is not raised, and the cut of the storey stays the upper limit. |
 
 ## Play it
 
 ```sh
 cargo run --release -- --layout scale
-cargo run --release -- --layout scale --interior-walls fixed-low --interior-wall-height 1.5
-cargo run --release -- --replay <report.txt> --interior-walls fixed   # a reported view under another policy
+cargo run --release -- --layout scale --interior-walls dynamic
+cargo run --release -- --layout scale --interior-wall-height 1.5
+cargo run --release -- --replay <report.txt> --interior-walls fixed-low   # a reported view under this policy
 ```
 
 **I** goes from one policy to the next. The line at the top of the screen names it. The height is `partition height` in the tuning panel (T), from 0.5 to 3 m. The figure, the camera and the framing stay where they are. The walls fade to their new height in 0.25 s, and the view is judged as if the figure had just been put there, so nothing of the former policy remains.
 
-F12 saves the policy in the report. Older reports still open, as `dynamic`.
+F12 saves the policy in the report. Older reports still open, as `dynamic`, which is how they looked.
 
 ## Side by side
 

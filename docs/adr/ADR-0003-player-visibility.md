@@ -184,8 +184,9 @@ Added in P1.6.2. The project owner wants the view of games such as Baldur's Gate
 | Crosses the top of the storey | Cut at one height, 0.55 m under the ceiling. Lintels and window heads go: they would hang across the rooms like bars. |
 | Outer wall on the camera side | Low from the moment the figure is inside, wherever it goes on that storey |
 | Outer wall on the far side | Whole, with its lintels and posts. It hides nothing of what is inside. |
-| Inner wall that hides a sixth of the room in use, or the ground within 1 m of the feet | Low |
-| Inner wall that hides a room next door | Cut with the storey, like the others |
+| Wall between two ordinary rooms or corridors | [1.8 m above its own floor](#walls-between-rooms), wherever the figure is |
+| Other inner wall that hides a sixth of the place in use, or the ground within 1 m of the feet | Low |
+| Other inner wall that hides a room next door | Cut with the storey, like the others |
 | Walls around a flight that climbs past the cut, when that stair is not in use | Whole |
 | Wall along the far side of the floor in use, with no way through that side | Whole |
 | Floors of other storeys | Out of the decision, except the landing that the flight in use leads to. It shows as soon as it covers neither the figure nor its next steps. |
@@ -198,6 +199,14 @@ Added in P1.6.2. The project owner wants the view of games such as Baldur's Gate
 3. **The surroundings**: rooms next door, connected streets, other flights. They show over the walls and through the doors. They may remove a ceiling or a building in front, and never lower a wall of the storey in use.
 
 A place becomes surroundings 0.25 m after the figure left it. Outdoors, the ground under the feet is the place in use.
+
+<a id="walls-between-rooms"></a>**Walls between rooms do not move.** They used to drop to 0.8 m when they hid the place in use, and rise again later. The project owner played that version against two others and chose one fixed height, 1.8 m above the floor of the wall. The cut of the storey stays the upper limit, and a lower wall is not raised.
+
+- **Why.** Rooms keep their shape while the figure walks around, and its head stays visible behind most walls. Walls cut with the storey were as calm, but hid the figure entirely in 5.5 % of the places of the residence, against 0.8 %.
+- **Price.** The figure is more than half hidden in 9 % of these places, against 4 % when walls follow it. Its silhouette shows there. These walls no longer end level with those of a stair.
+- **Scope.** The rule holds between ordinary rooms, corridors, and a hall that rises through a gallery. Walls of stairs, of storeys higher than 3.9 m and of facades keep the ranks above. What a wall separates comes from the geometry and the declared spaces, with no building named.
+
+The two other policies stay available for comparison. See [the experiment](../demo/p1-6-2-interior-walls.md).
 
 **No wall ends under its own floor.** The height of a cut comes from the floor it uncovers. A wall that stands on a higher floor also says where that floor ends, so it keeps 0.8 m above it. On the way up to that floor, the figure is still below, and such a wall gives way like any other.
 
@@ -269,6 +278,7 @@ The band opens along the line of sight. A point is gone or not according to the 
 - The pattern of the grain is fixed on the screen. It does not follow the wall while the camera moves.
 - On a flight, the landing ahead shows alone for a moment before its storey opens.
 - Each part has one height. A facade 30 m long is lowered as a whole, also where only one end of it is in the way.
+- A long wall that touches a stair counts as a wall of that stair over its whole length, and still follows the figure along the rooms beside it.
 - The view cannot show a boundary that the building does not have.
 
 ## Regression protocol

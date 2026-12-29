@@ -14,8 +14,10 @@ use strate_core::id::PartId;
 use crate::LogicalWorld;
 use crate::climb::drawn;
 use crate::coherence::{Look, Place};
+use crate::comparison::DYNAMIC;
 use crate::focus::Claim;
 use crate::headless::footing;
+use crate::partitions::{InteriorWalls, Policy};
 use crate::steady::{Moves, RATES, Tour, Walk, name};
 
 /// Differences smaller than this go unnoticed, in meters.
@@ -24,6 +26,10 @@ const SEEN: f32 = 0.05;
 const LOW: f32 = 0.8;
 /// Height left of the walls of a storey of the residence, in meters.
 const STOREY: f32 = 2.35;
+/// Both policies under which a wall between two rooms may not be opened from next door, with the
+/// height that it keeps.
+const KEPT: [(InteriorWalls, f32); 2] =
+    [(DYNAMIC, STOREY), (InteriorWalls { policy: Policy::FixedLow, low: 1.8 }, 1.8)];
 
 /// Top of what is left of a part, `None` when nothing is.
 fn top(place: &Place, look: &Look, surface: &str, at: [f32; 2], part: &str) -> Option<f32> {
@@ -46,18 +52,20 @@ fn is(top: Option<f32>, expected: f32) -> bool {
 /// The room next door is in view, and no wall between the two moves for it.
 #[test]
 fn a_neighbor_room_does_not_open_the_walls_of_this_one() {
-    let place = Place::of(Layout::Scale);
+    let policies = KEPT.map(|(walls, height)| (Place::of(Layout::Scale).with_walls(walls), height));
     let walls = ["residence/0/party/1", "residence/0/wall/south/1", "residence/0/wall/north/2"];
     for (surface, at, next_door) in [
         ("residence/hall", [5.5, -9.0], false),
         ("residence/hall", [4.2, -11.8], true),
         ("residence/first/0", [3.6, -16.8], true),
     ] {
-        let look = place.look(place.at(surface, at), &Look::default());
-        let around = look.focus.patches.iter().any(|p| p.claim == Claim::Surroundings);
-        assert_eq!(around, next_door, "from {surface} {at:?}");
-        for (wall, top) in walls.iter().zip(tops(&place, surface, at, &walls)) {
-            assert!(is(top, STOREY), "{wall} from {surface} {at:?}: {top:?}");
+        for (place, height) in &policies {
+            let look = place.look(place.at(surface, at), &Look::default());
+            let around = look.focus.patches.iter().any(|p| p.claim == Claim::Surroundings);
+            assert_eq!(around, next_door, "from {surface} {at:?}");
+            for (wall, top) in walls.iter().zip(tops(place, surface, at, &walls)) {
+                assert!(is(top, *height), "{wall} from {surface} {at:?}: {top:?}, not {height}");
+            }
         }
     }
 }
@@ -65,7 +73,7 @@ fn a_neighbor_room_does_not_open_the_walls_of_this_one() {
 /// Coming from the hall, the walls that were in the way there or at the door stand again.
 #[test]
 fn the_corridor_looks_the_same_from_the_hall_and_from_the_stairs() {
-    let place = Place::of(Layout::Scale);
+    let policies = KEPT.map(|(walls, height)| (Place::of(Layout::Scale).with_walls(walls), height));
     let end = [3.5, -16.3];
     let walls = ["residence/0/party/2", "residence/0/wall/south/1", "residence/0/wall/south/2"];
     let ways: [(&str, &[[f32; 2]]); 3] = [
@@ -74,18 +82,20 @@ fn the_corridor_looks_the_same_from_the_hall_and_from_the_stairs() {
         ("residence/first/0", &[[3.0, -17.6], end]),
     ];
     for (from, points) in ways {
-        let (_, look) = place.walk(from, points);
-        for wall in walls {
-            let top = top(&place, &look, "residence/first/foot", end, wall);
-            assert!(is(top, STOREY), "{wall} from {from} {:?}: {top:?}", points[0]);
+        for (place, height) in &policies {
+            let (_, look) = place.walk(from, points);
+            for wall in walls {
+                let top = top(place, &look, "residence/first/foot", end, wall);
+                assert!(is(top, *height), "{wall} from {from} {:?}: {top:?}", points[0]);
+            }
         }
     }
 }
 
-/// The same walls, seen from the side that they hide.
+/// The same walls, seen from the side that they hide, when they follow the figure.
 #[test]
 fn a_wall_right_in_front_of_the_figure_is_low() {
-    let place = Place::of(Layout::Scale);
+    let place = Place::of(Layout::Scale).with_walls(DYNAMIC);
     let hall = tops(&place, "residence/hall", [5.5, -9.0], &["residence/0/party/2"]);
     assert!(is(hall[0], LOW), "it hides a third of the hall: {hall:?}");
     let wall = ["residence/0/wall/south/1"];

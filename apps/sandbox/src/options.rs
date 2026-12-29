@@ -239,12 +239,12 @@ mod tests {
         assert!(parse("--transition slide").is_err());
         let walls = |line: &str| parse(line).unwrap().walls.unwrap();
         assert_eq!(parse("").unwrap().walls, None);
-        assert_eq!(walls("--interior-walls dynamic"), InteriorWalls::default());
+        assert_eq!(walls("--interior-walls dynamic").policy, Policy::Dynamic);
         assert_eq!(walls("--interior-walls fixed --bench").policy, Policy::Fixed);
         let low = InteriorWalls { policy: Policy::FixedLow, low: 1.5 };
         assert_eq!(walls("--interior-walls fixed-low --interior-wall-height 1.5"), low);
         assert_eq!(walls("--interior-wall-height 1.5 --interior-walls fixed-low"), low);
-        assert_eq!(walls("--interior-wall-height 1.5").policy, Policy::Dynamic);
+        assert_eq!(walls("--interior-wall-height 1.5"), low);
         for wrong in ["--interior-walls", "--interior-walls low", "--interior-wall-height"] {
             assert!(parse(wrong).is_err(), "{wrong}");
         }

@@ -1,7 +1,8 @@
-//! How high the ordinary walls between rooms stay. Three policies to compare while playing.
+//! How high the ordinary walls between rooms stay.
 //!
-//! This is an experiment. [`InteriorWalls::settle`] is all that `verdict` asks, so a policy can be
-//! replaced or removed here. What a wall is comes from [`crate::interior`].
+//! They end at one low height above their floor. The project owner chose it after playing three
+//! policies, and the two others stay for comparison. [`InteriorWalls::settle`] is all that
+//! `verdict` asks. What a wall is comes from [`crate::interior`].
 
 use bevy::prelude::*;
 
@@ -12,11 +13,11 @@ use crate::verdict::VerdictSettings;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Policy {
     /// Walls that hide the room in use or the next steps are lowered.
-    #[default]
     Dynamic,
     /// Walls end at the cut of their storey, wherever the figure is.
     Fixed,
     /// The same at a chosen height above their own floor.
+    #[default]
     FixedLow,
 }
 
