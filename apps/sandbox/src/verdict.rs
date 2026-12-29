@@ -18,7 +18,7 @@ use strate_core::surface::{Footing, Surface, WalkMap};
 use strate_core::vicinity::Spot;
 
 use crate::focus::{Claim, Focus, Patch, WAIST, climbs};
-use crate::interior::{Interior, Partition, Stretch};
+use crate::interior::{Divider, Interior, Partition, Stretch};
 use crate::partitions::InteriorWalls;
 
 /// Why a mass gives way, by decreasing priority.
@@ -448,6 +448,12 @@ impl Masses {
         structure.parts().map(|p| (p.id, p.shape)).eq(self.source.iter().copied())
     }
 
+    /// Whether this is one of the pieces of a wall judged in several.
+    #[cfg(test)]
+    pub fn is_piece(&self, part: PartId) -> bool {
+        self.pieces.contains_key(&part)
+    }
+
     /// The part of the world that something judged on its own comes from.
     pub fn whole(&self, piece: PartId) -> PartId {
         self.pieces.get(&piece).copied().unwrap_or(piece)
@@ -727,10 +733,15 @@ impl Scene<'_> {
         let route = self.route(&climbs);
         let ahead = self.landings_ahead(&climbs, &route, previous);
         let settled = self.settled_walls();
-        let mut propose = |rule: &'static str, part: usize, verdict: Verdict| {
+        let limited = self.limited_walls();
+        let mut propose = |rule: &'static str, part: usize, mut verdict: Verdict| {
             let follows = matches!(verdict.reason, Reason::Boundary | Reason::Foreground);
             if ahead.contains(&part) || (follows && settled.contains_key(&part)) {
                 return;
+            }
+            if let (Treatment::CutAt(level), Some(limit)) = (verdict.treatment, limited.get(&part))
+            {
+                verdict.treatment = Treatment::CutAt(level.min(*limit));
             }
             if let Some(log) = &mut log {
                 log.push(Proposal { rule, part, verdict: Some(verdict) });
@@ -781,6 +792,11 @@ impl Scene<'_> {
         }
         for (&i, &level) in &settled {
             if let Some(verdict) = level.and_then(|at| self.lowered(i, at, Reason::Storey)) {
+                propose("interior walls", i, verdict);
+            }
+        }
+        for (&i, &limit) in &limited {
+            if let Some(verdict) = self.lowered(i, limit, Reason::Storey) {
                 propose("interior walls", i, verdict);
             }
         }
@@ -864,6 +880,19 @@ impl Scene<'_> {
             }
         };
         walls.filter_map(settle).collect()
+    }
+
+    /// Pieces of long walls beside a stair, with the elevation of the pieces next to them. They
+    /// still give way for the stair, and never come higher.
+    fn limited_walls(&self) -> BTreeMap<usize, f32> {
+        let pieces = self.masses.pieces.keys().filter_map(|id| self.masses.assembly.index(*id));
+        let limit = |i: usize| {
+            let (wall, storey) = (self.mass(i).partition?, self.storey(i)?);
+            let here = (wall.floor - storey.floor).abs() < BEARING;
+            let beside = here && wall.divider == Divider::Stair;
+            beside.then(|| self.settings.walls.height(wall, storey.cut())).flatten()
+        };
+        pieces.filter_map(|i| Some((i, limit(i)?))).collect()
     }
 
     /// Whether a mass is a wall of the stair of an area. What starts above its last step, such as

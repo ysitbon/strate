@@ -205,7 +205,7 @@ A place becomes surroundings 0.25 m after the figure left it. Outdoors, the grou
 - **Why.** Rooms keep their shape while the figure walks around, and its head stays visible behind most walls. Walls cut with the storey were as calm, but hid the figure entirely in 5.5 % of the places of the residence, against 0.8 %.
 - **Price.** The figure is more than half hidden in 10 % of these places, against 4 % when walls follow it. Its silhouette shows there. These walls no longer end level with those of a stair.
 - **Scope.** The rule holds between ordinary rooms, corridors, and a hall that rises through a gallery. Walls of stairs, of storeys higher than 3.9 m and of facades keep the ranks above. What a wall separates comes from the geometry and the declared spaces, with no building named.
-- **Long walls.** A wall that runs along a stair for a part of its length is judged in pieces: the one beside the stair, with 1.6 m on both sides, and the rest. The pieces exist in the view only.
+- **Long walls.** A wall that runs along a stair for a part of its length is judged in pieces: the one beside the stair, with 1.6 m on both sides, and the rest. The first gives way for the stair and comes no higher than the rest, so the wall ends in one line. The pieces exist in the view only.
 
 The two other policies stay available for comparison. See [the experiment](../demo/p1-6-2-interior-walls.md).
 
@@ -279,7 +279,7 @@ The band opens along the line of sight. A point is gone or not according to the 
 - The pattern of the grain is fixed on the screen. It does not follow the wall while the camera moves.
 - On a flight, the landing ahead shows alone for a moment before its storey opens.
 - Each part has one height, but for a wall [cut in pieces](#walls-between-rooms) beside a stair. A facade 30 m long is lowered as a whole, also where only one end of it is in the way.
-- The piece of a long wall beside a stair moves alone, so steps show in the wall where it meets the others.
+- The piece of a long wall beside a stair is lowered alone. A step then shows where it meets the others.
 - The view cannot show a boundary that the building does not have.
 
 ## Regression protocol

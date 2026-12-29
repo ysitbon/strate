@@ -22,7 +22,7 @@ use crate::camera::Framing;
 use crate::climb::drawn;
 use crate::coherence::{Look, Place, gather};
 use crate::headless::{camera_view, footing, hold};
-use crate::interior::Divider;
+use crate::interior::{Divider, Partition};
 use crate::occlusion::Sight;
 use crate::partitions::{InteriorWalls, Policy};
 use crate::projection::Section;
@@ -166,6 +166,45 @@ fn a_fixed_wall_ends_at_one_height_wherever_the_figure_is() {
     }
 }
 
+/// A long wall ends in one line, but for the pieces that give way for a stair.
+#[test]
+fn the_pieces_of_a_wall_come_no_higher_than_one_another() {
+    for (walls, height) in [(FIXED, STOREY), (LOW, 1.8), (InteriorWalls { low: 1.2, ..LOW }, 1.2)] {
+        let place = Place::of(Layout::Scale).with_walls(walls);
+        let parts = place.masses.assembly.parts();
+        let (mut level, mut lowered) = (0, 0);
+        for spot in place.spots(1.0) {
+            place.judge(spot, &Look::default(), |scene, look| {
+                for (i, part) in parts.iter().enumerate() {
+                    let beside = |w: &Partition| w.divider == Divider::Stair;
+                    let wall = place.masses.partition(*part).filter(beside);
+                    let Some(wall) = wall.filter(|_| place.masses.is_piece(*part)) else {
+                        continue;
+                    };
+                    let storey = place.masses.building(*part).and_then(|b| look.storeys.get(&b));
+                    if storey.is_none_or(|s| (s.floor - wall.floor).abs() > 0.3) {
+                        continue;
+                    }
+                    let own = place.bounds(i);
+                    let top = place.top(scene, &look, i, own.min.midpoint(own.max).xz());
+                    // Nothing is left of it on the last steps up to its floor.
+                    let top = top.unwrap_or(f32::MIN);
+                    let over = top - wall.floor - height;
+                    let name = &place.masses.structure.part(*part).unwrap().name;
+                    assert!(over < SEEN, "{walls}, {name} from {spot:?}: {over} too high");
+                    if over > -SEEN {
+                        level += 1;
+                    } else {
+                        assert_eq!(look.verdicts[part].reason, Reason::Boundary, "{name}");
+                        lowered += 1;
+                    }
+                }
+            });
+        }
+        assert!(level > 50 && lowered > 50, "{walls}: {level} level, {lowered} lowered");
+    }
+}
+
 /// Whatever is not a wall between two rooms, or fixed to one, looks the same under all policies.
 #[test]
 fn a_policy_only_reaches_the_walls_between_rooms() {
@@ -174,7 +213,10 @@ fn a_policy_only_reaches_the_walls_between_rooms() {
         everywhere(walls, |place, spot, look| {
             let before = dynamic.look(*spot, &Look::default());
             let assembly = &place.masses.assembly;
-            let own: BTreeSet<usize> = ordinary(place, look).into_iter().map(|w| w.0).collect();
+            let mut own: BTreeSet<usize> = ordinary(place, look).into_iter().map(|w| w.0).collect();
+            // The pieces beside a stair end no higher than the others.
+            let parts = assembly.parts().iter().enumerate();
+            own.extend(parts.filter(|(_, p)| place.masses.is_piece(**p)).map(|(i, _)| i));
             let depends = |i: usize| {
                 let host = assembly.host(i);
                 own.contains(&host) || assembly.supports(i).any(|s| own.contains(&s))
