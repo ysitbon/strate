@@ -128,7 +128,6 @@ impl Scenery<'_, '_> {
         let world = &self.world.0;
         let scene = Scene {
             map: &world.map,
-            structure: &world.structure,
             spaces: &world.spaces,
             masses: &self.masses,
             focus: self.reveal.focus(),
@@ -138,7 +137,7 @@ impl Scenery<'_, '_> {
             storeys: self.reveal.storeys(),
         };
         let (verdicts, log) = scene.explain(self.reveal.verdicts());
-        reasons::table(&world.structure, &self.masses, &verdicts, &log)
+        reasons::table(&self.masses, &verdicts, &log)
     }
 
     pub fn report(&self, machine: Vec<(String, String)>, size: UVec2) -> Report {

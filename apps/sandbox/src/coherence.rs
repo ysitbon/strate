@@ -54,7 +54,7 @@ impl Place {
     pub fn of(layout: Layout) -> Self {
         let district = District::of(layout);
         let masses = Masses::of(&district.structure, &district.program.envelopes);
-        let masses = masses.with_partitions(&district.structure, &district.map, &district.spaces);
+        let masses = masses.with_partitions(&district.map, &district.spaces);
         let lens = if layout == Layout::Scale { Lens::DISTANT } else { Lens::P1 };
         Self { district, masses, walls: InteriorWalls::default(), lens }
     }
@@ -98,7 +98,6 @@ impl Place {
         let focus = Focus::around(site, footing, reach, &previous.focus);
         let scene = Scene {
             map,
-            structure,
             spaces,
             masses,
             focus: &focus,
@@ -152,7 +151,7 @@ impl Place {
         let ends = |look: &Look, part: &PartId| look.verdicts.get(part).map(|v| v.treatment);
         let parts = self.masses.assembly.parts().iter();
         let other = parts.filter(|part| ends(a, part) != ends(b, part));
-        other.map(|part| self.district.structure.part(*part).unwrap().name.clone()).collect()
+        other.map(|part| self.masses.structure.part(*part).unwrap().name.clone()).collect()
     }
 
     /// Top of what is left of a part around a place, `None` when nothing is. A long wall beside
@@ -168,14 +167,14 @@ impl Place {
 
     pub fn bounds(&self, i: usize) -> Bounds {
         let part = self.masses.assembly.parts()[i];
-        self.district.structure.part(part).unwrap().shape.bounds()
+        self.masses.structure.part(part).unwrap().shape.bounds()
     }
 
     /// Parts in view that nothing in view links to the ground, details that lost everything of
     /// their owner, and details above all that holds them although they were fixed higher.
     pub fn incoherent(&self, scene: &Scene, look: &Look) -> Vec<String> {
         let assembly = &self.masses.assembly;
-        let structure = &self.district.structure;
+        let structure = &self.masses.structure;
         let count = assembly.parts().len();
         let part = |i: usize| structure.part(assembly.parts()[i]).unwrap();
         let middle = |i: usize| self.bounds(i).min.midpoint(self.bounds(i).max).xz();
@@ -483,8 +482,8 @@ fn a_report_explains_every_part_that_gives_way() {
     let at = place.at("low/street", [-11.0, 3.0]);
     let look = place.look(at, &Look::default());
     assert!(look.storeys.is_empty(), "the figure is outside");
-    let (structure, masses) = (&place.district.structure, &place.masses);
-    let table = reasons::table(structure, masses, &look.verdicts, &look.log);
+    let structure = &place.masses.structure;
+    let table = reasons::table(&place.masses, &look.verdicts, &look.log);
     let row = |name: &str| table.lines().find(|l| l.split(',').next() == Some(name));
     for part in look.verdicts.keys() {
         let name = &structure.part(*part).unwrap().name;

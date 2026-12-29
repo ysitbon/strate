@@ -164,7 +164,7 @@ pub fn drawn(app: &mut App) -> Vec<Piece> {
         let left = rows
             .get(&slot.0)
             .map_or(whole, |row| row.top(section.bounds.center.xz(), [min.y, max.y]) - min.y);
-        Piece { entity, part: section.part, foot: min.y, height: left, whole }
+        Piece { entity, part: section.mass, foot: min.y, height: left, whole }
     };
     sections.iter(app.world()).map(height).collect()
 }
@@ -245,8 +245,7 @@ fn run(rate: f32) {
                 } else {
                     continue;
                 };
-                let world = app.world().resource::<LogicalWorld>();
-                let name = &world.0.structure.part(part).unwrap().name;
+                let name = &app.world().resource::<Masses>().structure.part(part).unwrap().name;
                 problems.push(at(format!("{name} {what}")));
                 *state = Drawn::at_rest(height);
             }

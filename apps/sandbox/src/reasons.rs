@@ -3,8 +3,6 @@
 use std::collections::BTreeMap;
 use std::fmt::Write;
 
-use strate_core::structure::Structure;
-
 use crate::verdict::{Masses, Proposal, Treatment, Verdict, Verdicts};
 
 const COLUMNS: &str = "part,role,building,host,touches,base,top,asked,decision,reason";
@@ -19,14 +17,9 @@ fn manner(verdict: Verdict) -> String {
 
 /// One line for each part that a rule named, with everything that was asked for it in order.
 /// The last word may come from a part it touches, so those are listed too.
-pub fn table(
-    structure: &Structure,
-    masses: &Masses,
-    verdicts: &Verdicts,
-    log: &[Proposal],
-) -> String {
+pub fn table(masses: &Masses, verdicts: &Verdicts, log: &[Proposal]) -> String {
     let assembly = &masses.assembly;
-    let part = |i: usize| structure.part(assembly.parts()[i]);
+    let part = |i: usize| masses.structure.part(assembly.parts()[i]);
     let name = |i: usize| part(i).map_or("?", |p| p.name.as_str());
     let mut asked: BTreeMap<usize, Vec<String>> = BTreeMap::new();
     for proposal in log {

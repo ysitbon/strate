@@ -21,7 +21,7 @@ use crate::joints::UNDER_FLOOR;
 use crate::measure::Costs;
 use crate::occlusion::{Masking, OcclusionSettings};
 use crate::partitions::InteriorWalls;
-use crate::projection::{Projection, Section};
+use crate::projection::{self, Projection, Section};
 use crate::region::{self, Region, Timing};
 use crate::schedule::Phase;
 #[cfg(test)]
@@ -313,8 +313,14 @@ pub fn plugin(app: &mut App) {
         .init_resource::<VerdictSettings>()
         .add_systems(
             Update,
-            (index.run_if(resource_changed::<LogicalWorld>), update)
-                .chain()
+            index
+                .run_if(resource_changed::<LogicalWorld>)
+                .in_set(Phase::Project)
+                .before(projection::reconcile),
+        )
+        .add_systems(
+            Update,
+            update
                 .after(Phase::Camera)
                 .after(Phase::Project)
                 // A jump seen by one and not yet by the other would fade masses that should
@@ -339,7 +345,7 @@ fn index(
     let structure = &world.0.structure;
     if !masses.is_some_and(|m| m.describes(structure)) {
         let masses = Masses::of(structure, &world.0.program.envelopes);
-        commands.insert_resource(masses.with_partitions(structure, &world.0.map, &world.0.spaces));
+        commands.insert_resource(masses.with_partitions(&world.0.map, &world.0.spaces));
     }
     costs.index = start.elapsed();
 }
@@ -396,7 +402,6 @@ fn update(
         let footing = explorer.footing;
         let scene = Scene {
             map,
-            structure,
             spaces,
             masses: &masses,
             focus: &focus,
@@ -469,7 +474,7 @@ fn assign(
         if mass != host {
             reveal.inherit(mass, host);
         }
-        let Some(solid) = world.0.structure.part(mass).map(|p| p.shape) else {
+        let Some(solid) = masses.structure.part(mass).map(|p| p.shape) else {
             continue;
         };
         let pivot = solid.center.xz();
@@ -500,7 +505,8 @@ fn assign(
                     let details =
                         assembly.index(mass).into_iter().flat_map(|i| assembly.details(i));
                     let details = details.map(|i| assembly.parts()[i]);
-                    let parts: Vec<PartId> = std::iter::once(mass).chain(details).collect();
+                    let parts = std::iter::once(mass).chain(details).map(|part| masses.whole(part));
+                    let parts: Vec<PartId> = parts.collect();
                     projection.joints().clear_cut(&world.0.structure, &parts, plane)
                 })
             };
