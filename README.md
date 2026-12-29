@@ -44,6 +44,7 @@ Both layouts share the engine, the controls, and the view.
 | F9 | Cycle through the hybrid view, the local dissolve alone, and the P1 section hiding |
 | F5 | Toggle routes and surface IDs |
 | V | Cycle through diagnostic views: region to keep in view, mask, protected floor, candidate sections, targets, reasons, masses, spaces |
+| I | Cycle through three policies for the walls between rooms: dynamic, fixed, fixed and low. It is an [open experiment](docs/demo/p1-6-2-interior-walls.md) |
 | C | Change the player framing: P1, raised, then the last custom one. In the scale layout: 40, 50, then 30.7 m |
 | T | Open or close the tuning panel. `[` and `]` select, `-` and `=` adjust, R resets one value, Delete resets all |
 | F6 | Close or reopen the upper street stairs. In the scale layout: the door to the upper street |
@@ -55,7 +56,7 @@ Both layouts share the engine, the controls, and the view.
 
 Three routes lead from the Lower Plaza to the East Dock. [Results for P0 and P1](docs/demo/p1-results.md) include captures, a five-minute walkthrough, measurements, and known limitations.
 
-Scripted modes ignore live input, then exit. `--layout reference|scale`, `--occlusion off|legacy|dissolve|hybrid`, `--transition grain|patches|frayed`, and `--size 1600x900` apply to any mode.
+Scripted modes ignore live input, then exit. `--layout reference|scale`, `--occlusion off|legacy|dissolve|hybrid`, `--transition grain|patches|frayed`, `--interior-walls dynamic|fixed|fixed-low`, `--interior-wall-height 1.8`, and `--size 1600x900` apply to any mode.
 
 ```sh
 cargo run --release -- --capture <directory>  # saves the reference views as PNG files
@@ -117,6 +118,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 - [V4 prototype plan — Docks of the Absent](docs/demo/plan-v4.md) records the original P0–P1 specification and regression fixtures.
 - [P1.6.1 results](docs/demo/p1-6-1-results.md) explain what flickered, how each cause was isolated, and what remains open.
 - [P1.6.2 results](docs/demo/p1-6-2-results.md) show the view of a storey, the stairs climbed along their walls, and the proposal that was rejected.
+- [Walls between rooms](docs/demo/p1-6-2-interior-walls.md) compares three policies for them, side by side. The choice is open.
 - [P1.6 results](docs/demo/p1-6-results.md) give the plans, areas, clearances, camera distances, and measurements of the scale layout.
 - [P1.5 results](docs/demo/p1-5-results.md) compare the P1 view, the local dissolve, and the hybrid view, in images, clips, and measurements.
 - [P0 and P1 results](docs/demo/p1-results.md) record captures, measurements, and differences from the plan.
