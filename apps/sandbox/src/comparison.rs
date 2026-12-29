@@ -31,6 +31,7 @@ use crate::reveal::Reveal;
 use crate::steady::{Moves, RATES, Tour, Walk, name};
 use crate::verdict::{Masses, Reason, Treatment, VerdictSettings};
 
+pub const DYNAMIC: InteriorWalls = InteriorWalls { policy: Policy::Dynamic, low: 1.8 };
 const FIXED: InteriorWalls = InteriorWalls { policy: Policy::Fixed, low: 1.8 };
 const LOW: InteriorWalls = InteriorWalls { policy: Policy::FixedLow, low: 1.8 };
 /// Height of the cut of a storey of the residence above its floor, in meters.
@@ -116,6 +117,14 @@ fn everywhere(walls: InteriorWalls, read: impl Fn(&Place, &Footing, &Look) -> Ve
     );
 }
 
+/// The choice of the project owner.
+#[test]
+fn walls_between_rooms_are_low_and_fixed_unless_asked_otherwise() {
+    assert_eq!(VerdictSettings::default().walls, LOW);
+    let walk = Walk::starting(60.0, "residence/hall", [5.5, -9.0]);
+    assert_eq!(walk.app.world().resource::<VerdictSettings>().walls, LOW);
+}
+
 /// Tops of the walls between rooms, from every place inside a building.
 #[test]
 fn a_fixed_wall_ends_at_one_height_wherever_the_figure_is() {
@@ -160,7 +169,7 @@ fn a_fixed_wall_ends_at_one_height_wherever_the_figure_is() {
 /// Whatever is not a wall between two rooms, or fixed to one, looks the same under all policies.
 #[test]
 fn a_policy_only_reaches_the_walls_between_rooms() {
-    let dynamic = Place::of(Layout::Scale);
+    let dynamic = Place::of(Layout::Scale).with_walls(DYNAMIC);
     for walls in [FIXED, LOW] {
         everywhere(walls, |place, spot, look| {
             let before = dynamic.look(*spot, &Look::default());
@@ -199,7 +208,7 @@ fn a_fixed_wall_leaves_nothing_in_the_air() {
 /// Stairs keep their contextual walls: the one in front of the flight still gives way.
 #[test]
 fn a_stair_opens_under_every_policy() {
-    for walls in [InteriorWalls::default(), FIXED, LOW] {
+    for walls in [DYNAMIC, FIXED, LOW] {
         let place = Place::of(Layout::Scale).with_walls(walls);
         let look = place.look(place.at("residence/first/0/up", [2.1, -20.6]), &Look::default());
         let spine = &look.verdicts[&PartId::from_name("residence/first/spine/0")];
@@ -263,7 +272,7 @@ fn the_key_changes_the_walls_and_nothing_else() {
         let before = state(&mut walk.app);
         let place = Place::of(Layout::Scale);
         let mut views = Vec::new();
-        for policy in [Policy::Fixed, Policy::FixedLow, Policy::Dynamic, Policy::Fixed] {
+        for policy in [Policy::Dynamic, Policy::Fixed, Policy::FixedLow, Policy::Dynamic] {
             hold(&mut walk.app, KeyCode::KeyI, 1);
             let walls = walk.app.world().resource::<VerdictSettings>().walls;
             assert_eq!(walls, InteriorWalls { policy, low: 1.8 });
@@ -296,7 +305,7 @@ fn the_key_changes_the_walls_and_nothing_else() {
             let parts = place.masses.assembly.parts();
             ordinary.iter().map(|(i, _)| view.get(&parts[*i]).copied()).collect::<Vec<_>>()
         };
-        assert_ne!(wall(&views[0]), wall(&views[1]));
+        assert_ne!(wall(&views[1]), wall(&views[2]));
     }
 }
 
@@ -498,7 +507,7 @@ fn measure(place: &Place, walls: InteriorWalls, (surface, start, points): Tour) 
 #[ignore = "a measurement, run on demand"]
 fn study_of_the_interior_walls() {
     let place = Place::of(Layout::Scale);
-    let policies = [InteriorWalls::default(), FIXED, LOW];
+    let policies = [DYNAMIC, FIXED, LOW];
     let runs: Vec<(usize, InteriorWalls)> =
         (0..WALKS.len()).flat_map(|k| policies.map(|walls| (k, walls))).collect();
     let mut found = gather(&runs, |(k, walls)| {

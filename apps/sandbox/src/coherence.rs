@@ -18,6 +18,7 @@ use strate_core::surface::Footing;
 
 use crate::camera::{Lens, player_view};
 use crate::climb::drawn;
+use crate::comparison::DYNAMIC;
 use crate::focus::{Focus, Reach, Site};
 use crate::headless::footing;
 use crate::partitions::InteriorWalls;
@@ -401,8 +402,10 @@ fn a_walk_under_the_viaduct_keeps_feet_and_corners() {
     let corner = ["viaduct/booth/wall/3", "viaduct/booth/wall/4"];
     let all = [&feet[..], &corner[..], &["south-row/west/cornice", "south-row/west/mass"]].concat();
     let parts = named(&all);
-    for rate in RATES {
-        let mut walk = Walk::starting(rate, "works/floor", [-25.6, 3.0]);
+    // The booth stands between two rooms: its walls end with the storey, or at their own height.
+    let runs = RATES.map(|rate| [(rate, DYNAMIC, 2.3), (rate, InteriorWalls::default(), 1.75)]);
+    for (rate, walls, height) in runs.into_iter().flatten() {
+        let mut walk = Walk::under(walls, rate, "works/floor", [-25.6, 3.0]);
         let check = |app: &mut App| {
             let tops = tops_of(app, &parts);
             let at = footing(app).position;
@@ -413,7 +416,8 @@ fn a_walk_under_the_viaduct_keeps_feet_and_corners() {
             for wall in corner {
                 // It is lower from inside the works, and rises on the way out.
                 let top = tops.get(wall).copied().unwrap_or(f32::MIN);
-                assert!(at.x < -20.0 || top > 2.3, "{rate} Hz at {at}: {wall} ends at {top}");
+                let stands = at.x < -20.0 || top > height;
+                assert!(stands, "{walls}, {rate} Hz at {at}: {wall} ends at {top}");
             }
             if let Some(cornice) = tops.get("south-row/west/cornice") {
                 let wall = tops.get("south-row/west/mass").copied().unwrap_or(f32::MIN);

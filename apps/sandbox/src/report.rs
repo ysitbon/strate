@@ -282,11 +282,13 @@ impl Report {
             let _ = district.map.set_access(*passage, Access::Closed, &[], 0.0);
         }
         let mut dials = Dials::default();
-        // Reports made before the comparison lack both lines. Their view was the default one.
+        // Reports made before the comparison lack both lines. Their walls followed the figure.
         let has = |name: &str| entries.iter().any(|(_, key, _)| *key == name);
         if has("interior walls") {
             let known = Policy::ALL.map(|policy| (policy.name().to_string(), policy));
             dials.set_policy(field(&entries, "interior walls", |v| one_of(v, known))?);
+        } else {
+            dials.set_policy(Policy::Dynamic);
         }
         for (label, _) in Dials::default().labelled() {
             if label == PARTITION_HEIGHT && !has("interior walls") {
@@ -409,7 +411,7 @@ mod tests {
 
     /// Reports of earlier versions stay readable, and come back as they looked.
     #[test]
-    fn a_report_without_a_policy_reads_as_the_default_one() {
+    fn a_report_without_a_policy_reads_as_the_dynamic_one() {
         let (mut report, _) = report(Layout::Scale);
         let text = report.to_string();
         let added =

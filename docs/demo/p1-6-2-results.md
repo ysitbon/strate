@@ -15,7 +15,7 @@ cargo run --release                     # the P1 district
 | ![Half landing before](captures/p1-6-2/half-landing-before.jpg) | ![Half landing after](captures/p1-6-2/half-landing.jpg) |
 | ![Street entrance before](captures/p1-6-2/entrance-before.jpg) | ![Street entrance after](captures/p1-6-2/entrance.jpg) |
 
-**An experiment is open.** The key **I** compares [three policies for the walls between rooms](p1-6-2-interior-walls.md). The default did not change.
+**Since the fifth review, the walls between rooms stay at 1.8 m** and no longer follow the figure. The project owner chose this among [three policies](p1-6-2-interior-walls.md), and the key **I** still compares them. The pictures, clips and figures below were made before, with walls that follow the figure: add `--interior-walls dynamic` to get that view.
 
 ## Fourth review: places that keep their boundaries
 
