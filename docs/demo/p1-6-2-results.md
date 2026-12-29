@@ -15,6 +15,8 @@ cargo run --release                     # the P1 district
 | ![Half landing before](captures/p1-6-2/half-landing-before.jpg) | ![Half landing after](captures/p1-6-2/half-landing.jpg) |
 | ![Street entrance before](captures/p1-6-2/entrance-before.jpg) | ![Street entrance after](captures/p1-6-2/entrance.jpg) |
 
+**An experiment is open.** The key **I** compares [three policies for the walls between rooms](p1-6-2-interior-walls.md). The default did not change.
+
 ## Fourth review: places that keep their boundaries
 
 Six screenshots came back with the missing walls drawn in red. Each line was matched to a physical part, then to the rule that had removed it. In every picture and clip below, the reviewed version, commit `b498448`, is on the left and the new one on the right.
