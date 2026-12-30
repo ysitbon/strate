@@ -225,6 +225,21 @@ const CLIPS: &[Clip] = &[
             Wait(0.4),
         ],
     },
+    // The same in the residence, 2.3 m up, then one storey higher and back down.
+    Clip {
+        name: "past-the-wall-of-the-residence",
+        actions: &[
+            Place("residence/first/0", 2.2, -17.6),
+            Wait(0.4),
+            Along(&[[2.2, -22.5], [4.7, -22.5], [4.7, -20.4]]),
+            Wait(0.8),
+            Along(&[[4.7, -17.6], [2.2, -17.6], [2.2, -22.5], [4.7, -22.5], [4.7, -20.4]]),
+            Wait(0.8),
+            Along(&[[4.7, -22.5], [2.2, -22.5], [2.2, -17.6], [4.7, -17.6]]),
+            Along(&[[4.7, -22.5], [2.2, -22.5], [2.2, -17.6]]),
+            Wait(0.4),
+        ],
+    },
     Clip {
         name: "up-the-second-stair",
         actions: &[

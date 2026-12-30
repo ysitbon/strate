@@ -250,10 +250,14 @@ fn a_wall_that_follows_is_low_in_front_of_a_flight_and_whole_behind_it() {
     each_flight(DYNAMIC, |above, _, behind| (above < WALL) == behind);
 }
 
-/// By default the same wall ends with those of the rooms, from every step of both flights.
+/// By default it ends with the walls of the rooms while it hides the flight in use, and goes up to
+/// the next storey behind it. The first steps of that flight keep what was there.
 #[test]
-fn the_wall_between_two_flights_ends_with_the_walls_of_the_rooms() {
-    each_flight(InteriorWalls::default(), |above, climbed, _| (above + climbed - 1.8).abs() < 0.05);
+fn the_wall_between_two_flights_is_low_in_front_and_whole_behind() {
+    each_flight(InteriorWalls::default(), |above, climbed, behind| {
+        let ends = |top: f32| (above + climbed - top).abs() < 0.05;
+        if behind { ends(1.8) } else { ends(3.4) || climbed < 2.05 && ends(1.8) }
+    });
 }
 
 /// Reads the wall between two flights from both of them, on every storey: how high it ends above

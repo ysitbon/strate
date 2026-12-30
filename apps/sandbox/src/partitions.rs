@@ -5,7 +5,7 @@
 //! such a wall ends for good. [`InteriorWalls::common_height`] gives facades, corners and
 //! buildings in front the same height. Neither the place of the figure nor how much of it they hide
 //! changes that, on a stair as anywhere else.
-//! One wall has two states: between two flights in a hall, it is whole behind the flight in use.
+//! Only a wall between two flights has two states: it is whole behind the flight in use.
 //! What a wall is comes from [`crate::interior`].
 
 use bevy::prelude::*;
