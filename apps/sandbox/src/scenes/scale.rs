@@ -186,6 +186,30 @@ const CLIPS: &[Clip] = &[
         actions: &[Place("low/street", 4.0, 3.4), Wait(0.4), Along(&[[-10.0, 3.4]]), Wait(1.2)],
     },
     // The interiors, the stairs and the terrace of the fourth review.
+    // A stair does not follow whoever uses it.
+    Clip {
+        name: "along-the-first-stair-and-back",
+        actions: &[
+            Place("residence/first/2", 3.4, -17.4),
+            Wait(0.5),
+            Along(&[[2.2, -17.6], [2.2, -22.5], [4.7, -22.5], [4.7, -20.6]]),
+            Wait(0.4),
+            Along(&[[4.7, -22.5], [2.2, -22.5], [2.2, -17.6], [4.7, -17.6]]),
+            Along(&[[4.7, -22.5], [2.2, -22.5], [2.2, -17.6], [3.4, -15.4]]),
+            Wait(0.6),
+        ],
+    },
+    Clip {
+        name: "along-the-stairs-of-the-works-and-back",
+        actions: &[
+            Place("works/aisle", -38.0, 4.6),
+            Wait(0.4),
+            Along(&[[-40.2, 1.2], [-40.2, -7.8], [-37.7, -7.8], [-37.7, 1.3], [-40.2, 1.3]]),
+            Along(&[[-40.2, -3.0], [-40.2, 1.3], [-37.7, 1.3], [-37.7, -7.8], [-40.2, -7.8]]),
+            Along(&[[-40.2, 1.2]]),
+            Wait(0.4),
+        ],
+    },
     Clip {
         name: "up-the-second-stair",
         actions: &[

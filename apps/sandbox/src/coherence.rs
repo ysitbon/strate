@@ -110,6 +110,7 @@ impl Place {
             focus: &focus,
             footing,
             eye: self.eye(footing.position),
+            offset: self.eye(Vec3::ZERO),
             settings: VerdictSettings { walls: self.walls, ..default() },
             storeys: &storeys,
         };

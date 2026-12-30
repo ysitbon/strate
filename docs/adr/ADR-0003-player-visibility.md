@@ -187,11 +187,11 @@ Added in P1.6.2. The project owner wants the view of games such as Baldur's Gate
 | Wall that ends beside a stair at the cut of the storey | 1.8 m, like the walls that meet it |
 | Posts and beams of a hall, up to 0.35 m thick | Whole. They hide a piece of the figure at most. |
 | Wall between two ordinary rooms or corridors | [1.8 m above its own floor](#walls-between-rooms), wherever the figure is |
-| Other inner wall that hides a sixth of the place in use, or the ground within 1 m of the feet | 1.8 m, or [0.8 m for the stair in use](#stable-cuts) |
+| Wall of a stair, on the storey in use | 1.8 m above its own floor, [wherever the figure is](#stable-stairs) |
+| Other inner wall that hides a sixth of the place in use | 1.8 m |
 | Other inner wall that hides a room next door | Cut with the storey, like the others |
-| Walls around a flight that climbs past the cut, when that stair is not in use | Whole |
 | Wall along the far side of the floor in use, with no way through that side | Whole |
-| Floors of other storeys | Out of the decision, except the landing that the flight in use leads to. It shows as soon as it is clear of the next steps. |
+| Floors of other storeys | Out of the decision, except the landing that the flight in use leads to. It shows from that flight and from the landing at its foot. |
 | Rooms of a building that the figure has not entered | Closed. A street does not open the houses along it. |
 
 **Who may lower a wall.** Every area in view has a rank. When two of them want different things from one wall, the higher rank decides.
@@ -202,12 +202,12 @@ Added in P1.6.2. The project owner wants the view of games such as Baldur's Gate
 
 A place becomes surroundings 0.25 m after the figure left it. Outdoors, the ground under the feet is the place in use.
 
-<a id="walls-between-rooms"></a>**Walls between rooms do not move.** They used to drop to 0.8 m when they hid the place in use, and rise again later. The project owner played that version against two others and chose one fixed height, 1.8 m above the floor of the wall. The cut of the storey stays the upper limit, and a lower wall is not raised.
+<a id="walls-between-rooms"></a>**Walls between rooms do not move.** They used to drop to 0.8 m when they hid the place in use, and rise again later. The project owner played that version against two others and chose one fixed height, 1.8 m above the floor of the wall. The cut of the storey stays the upper limit, and a lower wall is not raised. The walls of stairs [have joined them](#stable-stairs) since.
 
 - **Why.** Rooms keep their shape while the figure walks around, and its head stays visible behind most walls. Walls cut with the storey were as calm, but hid the figure entirely in 5.5 % of the places of the residence, against 0.8 %.
 - **Price.** With the walls between rooms alone, the figure is more than half hidden in 10 % of these places, against 4 % when walls follow it. Its silhouette shows there. 
-- **Scope.** The rule holds between ordinary rooms, corridors, and a hall that rises through a gallery. Walls of stairs, of storeys higher than 3.9 m and of facades keep the ranks above. What a wall separates comes from the geometry and the declared spaces, with no building named.
-- **Long walls.** A wall that runs along a stair for a part of its length is judged in pieces: the one beside the stair, with 1.6 m on both sides, and the rest. The first gives way for the stair and comes no higher than the rest, so the wall ends in one line. The pieces exist in the view only.
+- **Scope.** The rule holds between ordinary rooms, corridors, and a hall that rises through a gallery. Walls of storeys higher than 3.9 m, but for those between two flights, and facades keep the ranks above. What a wall separates comes from the geometry and the declared spaces, with no building named.
+- **Long walls.** A wall that runs along a stair for a part of its length is judged in pieces: the one beside the stair, with 1.6 m on both sides, and the rest. At a common height, both end in one line. Under `fixed`, the first gives way for the stair and comes no higher than the rest. The pieces exist in the view only.
 
 The two other policies stay available for comparison. See [the experiment](../demo/p1-6-2-interior-walls.md).
 
@@ -215,28 +215,37 @@ The two other policies stay available for comparison. See [the experiment](../de
 
 1. **Whole**, when it is not in the way.
 2. **1.8 m.** Parts on one line, the two sides of a door, and all of a facade take the same decision. A part that is physically lower is not raised.
-3. **0.8 m**, for a wall that would still hide the stair in use at 1.8 m. Nothing else goes that low.
-4. **Gone**, when it starts above that cut. The silhouette shows what a post or a wall between rooms still covers.
+3. **Gone**, when it starts above that cut. The silhouette shows what a post or a wall between rooms still covers.
 
 <a id="stable-cuts"></a>**A cut keeps its height.** Whether a part is in the way depends on the place of the figure. How high it is cut does not. It follows from the floor in use, the storey, the stair and the direction of the camera.
 
 - **What was wrong.** A cut used to go down to 0.8 m while it hid half of the figure, and back up below 30 %. The project owner filmed a whole row of shops that sank and rose with each step toward it. The city seemed to react to the player. A wider slack or a longer fade would only have moved that change, so the rule is gone.
 - **Now the figure alone never lowers a wall.** It may stand behind one up to its shoulders. Its silhouette shows there.
-- **A flight or a landing may.** The steps are where one goes next, and no silhouette shows them. A wall goes down to 0.8 m when it hides a floor of the stair and would still hide 14 % of it at 1.8 m. This second test looks at the middle of that floor from the direction of the camera, so it gives one answer for all places. It holds for the walls between two flights, and for the wall in front of three landings of the residence, which would hide two thirds of them.
-- **From the next room, a landing asks for nothing.** It is plain ground until the figure steps on it. A flight does ask from the corridor that leads to it, so that nothing changes on its first steps.
+- **A stair does not either.** It could, down to 0.8 m, until [the next review](#stable-stairs).
 
 | Rule for the cuts, human scale | Figure more than half hidden | The same, residence | Parts whose cut changes height on one floor |
 |---|---|---|---|
 | 1.8 m, and 0.8 m where it hid the figure | 5.0 % | 11.0 % | 564 |
-| **1.8 m, and 0.8 m for the stair in use only** | **8.0 %** | **21.0 %** | **7** |
+| 1.8 m, and 0.8 m for the stair in use only | 8.0 % | 21.0 % | 7 |
+| **1.8 m everywhere** | **8.9 %** | see [stairs](#stable-stairs) | **4** |
 
-The shares come from 1330 places of the walkways, 1.5 m apart. A slender post counts like a wall in them, although its silhouette or a local opening shows the figure. The last column counts each part once for each floor, from places 1 m apart. Of the 7 that are left, 4 belong to a building whose edge the figure stands on, where its own storey takes over from the view of the street. The 3 others are walls in front of a landing, seen from the last steps before it and from the rest of the flight.
+The shares come from 1330 places of the walkways, 1.5 m apart. A slender post counts like a wall in them, although its silhouette or a local opening shows the figure. The last column counts each part once for each floor, from places 1 m apart. The 4 that are left are posts of two buildings whose edge the figure stands on. Their own storey takes over there from the view of the street.
 
-- **What stays different, on purpose.** A far facade is whole while the near one is cut. A high hall keeps its volume: its cut stays below its roof, and its frames stand. Walls of a flight in use follow that flight. Benches and sills keep the height they were built with.
+- **What stays different, on purpose.** A far facade is whole while the near one is cut. A high hall keeps its volume: its cut stays below its roof, and its frames stand. Benches and sills keep the height they were built with.
 - **Halls.** A post or a beam up to 0.35 m thick only gives way with the wall that it is set in. The floor above the start of a stair stays when it is clear of the steps.
 - **The two other policies** keep a height for each kind of part.
 
-**No side of the world is special.** The camera will turn around the figure one day. Every rule above compares parts with the direction from the feet to the eye, never with an axis of the world. `cuts.rs` turns the camera by eight angles around every place, and checks that nothing hangs in the air, that nothing ends at 0.8 m without a stair in view, and that door sides agree. These parts still assume one direction, and will have to change with the controls:
+<a id="stable-stairs"></a>**A stair does not follow whoever uses it.** The rule above still let a flight or a landing lower its walls, and a wall changed when the figure reached a landing, climbed 0.6 m, or came within 3.5 m of the door. The stair seemed to react to each step. In `fixed-low`, its walls now end 1.8 m above the floor they stand on, like the walls of the rooms. Approaching, climbing, stopping and turning back move none of them.
+
+- **What sets the height** is the geometry: the floor of the wall, and the storey in use. The place of the figure on that storey is not read. `beside_climbs` and `continue_walls`, which lower walls flight by flight, only run for the two other policies.
+- **A storey still opens and closes.** It opens 0.5 m below its floor on the way up, and closes 0.3 m lower still on the way down. The walls of the storey above are gone until then, and those below are whole, so lower flights stay enclosed.
+- **In a hall that no floor divides, landings stand for storeys.** The stair of the works climbs 17 m inside one storey. The wall between its flights follows the landings, with the same two distances. Only a wall with a flight on both sides counts. The wall behind the stair closes the hall and follows the hall.
+- **The landing ahead** shows from the whole flight that leads to it and from the landing at its foot. It used to wait until it was clear of the figure.
+- **The building in use is looked at along one direction.** The camera follows the figure, so the ray from the eye to a fixed post changes with each step. What stands in front of a room is now judged as if the figure stood at each point of that room. The answer belongs to the room.
+- **Flights and landings of the stair in use never give way**, and a beam leaves with the last floor that rests on it.
+- **No stair needs a lower cut.** A cut that is lower for good, taken from the geometry, was the fallback. Flights of the residence hide the figure less than ordinary rooms do, and its landings as much as those that were already at 1.8 m. [Figures](../demo/p1-6-2-results.md#what-a-stair-shows-at-18-m)
+
+**No side of the world is special.** The camera will turn around the figure one day. Every rule above compares parts with the direction from the feet to the eye, never with an axis of the world. `cuts.rs` turns the camera by eight angles around every place, and checks that nothing hangs in the air, that all that is cut on a storey ends at one height, and that door sides agree. `stairwell.rs` does the same for the walls of stairs. These parts still assume one direction, and will have to change with the controls:
 
 | Where | What is fixed |
 |---|---|
@@ -249,10 +258,10 @@ Turned by 90°, 180° and 270°, the figure is more than half hidden in 9.5, 11.
 
 **No wall ends under its own floor.** The height of a cut comes from the floor it uncovers. A wall that stands on a higher floor also says where that floor ends, so it is cut above that one. On the way up to that floor, the figure is still below, and such a wall gives way like any other.
 
-**Walls beside a stair.** A stair, its landings and the corridor that leads to it are one place. The decision measures the walk from the feet, across surfaces and through open doors, so the edge of a step changes nothing. For each flight and landing in view, it samples the floor and counts what each wall hides from the camera.
+**Walls beside a stair, when walls follow the figure.** This holds for `dynamic`, and for `fixed` beside stairs. By default these walls [do not move](#stable-stairs), and only the rule on guardrails applies. A stair, its landings and the corridor that leads to it are one place. The decision measures the walk from the feet, across surfaces and through open doors, so the edge of a step changes nothing. For each flight and landing in view, it samples the floor and counts what each wall hides from the camera.
 
 - A wall drops when it hides a sixth of a floor that is at the level of the feet or above, or any ground within 1 m of them. It rises again when it hides less than 14 % and nothing within 1.5 m.
-- It is cut 1.8 m above the lowest floor it hides at that level, or [0.8 m](#stable-cuts) when it would still hide the stair. Flights left behind and below stay enclosed.
+- It is cut 0.8 m above the lowest floor it hides at that level. Flights left behind and below stay enclosed.
 - The wall between two flights gives way for the flight behind it only. The flight in front of it, and what lies below, never lower it.
 - A wall that hides none of them stays whole. This holds for the back wall of a stair, from 0.6 m up the first flight, and for the wall between two flights once the figure climbs in front of it.
 - Where the wall of a storey ends at the top of a flight, the wall of the next storey continues it. It is drawn at the height it will have once its own storey opens, so it moves once.
@@ -316,9 +325,8 @@ The band opens along the line of sight. A point is gone or not according to the 
 - Buildings made of one solid block show a large dark face where they are cut. Those in front of the figure now keep their foot, so this face shows more often.
 - A storey change fades a large part of the picture for a quarter of a second. The grain can be seen then on bright roofs, at one pixel a cell.
 - The pattern of the grain is fixed on the screen. It does not follow the wall while the camera moves.
-- On a flight, the landing ahead shows alone for a moment before its storey opens.
+- On a flight and on the landing at its foot, the landing ahead shows alone before its storey opens.
 - Each part has one height, but for a wall [cut in pieces](#walls-between-rooms) beside a stair. A facade 30 m long is lowered as a whole, also where only one end of it is in the way.
-- The piece of a long wall beside a stair is lowered alone. A step then shows where it meets the others. So does a wall right in front of the figure, as long as it is there.
 - The view cannot show a boundary that the building does not have.
 
 ## Regression protocol

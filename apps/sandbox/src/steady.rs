@@ -15,6 +15,7 @@ use strate_core::structure::{Part, Role};
 
 use crate::LogicalWorld;
 use crate::climb::{drawn, top_of_wall};
+use crate::comparison::DYNAMIC;
 use crate::explorer::{Autopilot, Intent};
 use crate::headless::{app_in, face, footing};
 use crate::occlusion::Masking;
@@ -141,12 +142,12 @@ fn a_stair_entrance_can_be_crossed_again_and_again() {
     }
 }
 
-/// The wall between two flights shows as soon as the way on is clear of it, wherever the figure
+/// Under the policy whose walls follow the figure, the wall between two flights shows as soon as the way on is clear of it, wherever the figure
 /// stops on the landing.
 #[test]
 fn the_wall_beside_a_landing_follows_the_place_and_not_the_step() {
     for rate in RATES {
-        let mut walk = Walk::starting(rate, "residence/first/0/up", [2.1, -20.6]);
+        let mut walk = Walk::under(DYNAMIC, rate, "residence/first/0/up", [2.1, -20.6]);
         assert!(walk.spine(0) < STANDS, "it hides the flight");
         walk.along(&[[2.1, -22.5]], |_| ());
         walk.wait(1.0, |_| ());
@@ -170,7 +171,7 @@ fn crossing_a_landing_moves_the_wall_once() {
     let wall = PartId::from_name("residence/first/spine/0");
     for rate in RATES {
         for z in [-23.1, -22.5, -21.9] {
-            let mut walk = Walk::starting(rate, "residence/first/0/half", [1.6, z]);
+            let mut walk = Walk::under(DYNAMIC, rate, "residence/first/0/half", [1.6, z]);
             let mut moves = Moves::default();
             let count = |moves: &Moves| {
                 moves.count.get(&wall).map_or(0, |m| m.values().copied().max().unwrap())
@@ -201,7 +202,7 @@ fn reversing_on_a_landing_reverses_the_wall() {
     let wall = PartId::from_name("residence/first/spine/0");
     for rate in RATES {
         for after in [0.05, 0.12, 0.2] {
-            let mut walk = Walk::starting(rate, "residence/first/0/half", [2.4, -22.5]);
+            let mut walk = Walk::under(DYNAMIC, rate, "residence/first/0/half", [2.4, -22.5]);
             let start = walk.height(wall);
             let mut frames = 0;
             while (walk.height(wall) - start).abs() < SEEN {
@@ -272,8 +273,8 @@ fn railings_stay_with_their_floor() {
     }
 }
 
-/// What stands behind the stair stays behind it, from the corridor to the last step. The rooms
-/// next to it are not worth a wall.
+/// What stands behind the stair ends with the walls of the rooms, from the corridor to the last
+/// step.
 #[test]
 fn the_back_wall_of_a_stair_stays_while_it_is_climbed() {
     for rate in RATES {
@@ -294,9 +295,8 @@ fn the_back_wall_of_a_stair_stays_while_it_is_climbed() {
                 let part = PartId::from_name(&format!("residence/{k}/core/west"));
                 for piece in drawn(app).iter().filter(|p| p.part == part) {
                     let top = piece.foot + piece.height;
-                    // On the first steps it still ends with the walls of the rooms.
-                    let least = if feet > floor + 1.5 { 2.3 } else { 1.8 - SEEN };
-                    assert!(top > floor + least, "{rate} Hz: {k} ends at {top} from {feet}");
+                    let level = floor + 1.8;
+                    assert!((top - level).abs() < SEEN, "{rate} Hz: {k} ends at {top} from {feet}");
                 }
             }
         };

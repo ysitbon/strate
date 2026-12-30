@@ -23,6 +23,8 @@ use crate::steady::{Moves, RATES, Tour, Walk, name};
 const SEEN: f32 = 0.05;
 /// Height left of a wall in front of the figure, in meters.
 const LOW: f32 = 0.8;
+/// The same for everything that is cut by default.
+const COMMON: f32 = 1.8;
 /// Height left of the walls of a storey of the residence, in meters.
 const STOREY: f32 = 2.35;
 /// Both policies under which a wall between two rooms may not be opened from next door, with the
@@ -125,10 +127,11 @@ fn a_landing_keeps_its_walls_above_a_stair_that_goes_down() {
     }
 }
 
-/// On the last steps up to that floor, the same wall is between the figure and the camera.
+/// On the last steps up to that floor, the same wall is between the figure and the camera. One
+/// that follows the figure waits.
 #[test]
 fn a_wall_of_the_next_floor_waits_until_one_gets_there() {
-    let place = Place::of(Layout::Scale);
+    let place = Place::of(Layout::Scale).with_walls(DYNAMIC);
     let (_, look) = place.walk("residence/first/1/on", &[[5.2, -21.2], [5.2, -19.2]]);
     let wall = "residence/2/core/east";
     let on = top(&place, &look, "residence/first/1/on", [5.2, -19.2], wall);
@@ -137,11 +140,30 @@ fn a_wall_of_the_next_floor_waits_until_one_gets_there() {
     assert!(arrived[0].is_some_and(|top| top > 6.8 + LOW - SEEN), "{arrived:?}");
 }
 
-/// A stair at the other end of the floor keeps the walls around its flight. The one on this side
-/// gives way once the figure is on that flight.
+/// By default, a stair looks the same from the other end of the floor and from its own steps.
+#[test]
+fn a_stair_does_not_open_on_the_way_to_it() {
+    let place = Place::of(Layout::Scale);
+    let walls = ["residence/3/second/east/1", "residence/second/spine/3"];
+    for (surface, at) in [
+        ("residence/first/3", [3.4, -17.9]),
+        ("residence/wash-house", [-7.6, -17.6]),
+        ("residence/second/3", [-12.4, -17.6]),
+        ("residence/second/3/up", [-12.4, -20.0]),
+        ("residence/second/3/half", [-11.0, -22.4]),
+        ("residence/second/3/on", [-9.8, -20.6]),
+    ] {
+        for (wall, top) in walls.iter().zip(tops(&place, surface, at, &walls)) {
+            assert!(is(top, 10.2 + COMMON), "{wall} from {surface}: {top:?}");
+        }
+    }
+}
+
+/// When walls follow the figure, a stair at the other end of the floor keeps those around its
+/// flight. The one on this side gives way once the figure is on that flight.
 #[test]
 fn a_stair_further_away_stays_enclosed() {
-    let place = Place::of(Layout::Scale);
+    let place = Place::of(Layout::Scale).with_walls(DYNAMIC);
     let walls = ["residence/3/second/east/1", "residence/second/spine/3"];
     let far = tops(&place, "residence/first/3", [3.4, -17.9], &walls);
     let flight = place.district.map.surface_named("residence/second/3/on").unwrap();
@@ -175,10 +197,10 @@ fn a_climb_keeps_the_wall_behind_it_and_shows_where_it_leads() {
         let here = at.position.xz().to_array();
         let rear = top(place, &look, surface, here, REAR);
         assert!(is(rear, far_top(place, REAR)), "from {surface}: {rear:?}");
-        // In front of the first landing, the wall of the corridor is low. Further up it hides
-        // nothing of the way.
+        // In front of the first landing, the wall of the corridor is low when walls follow the
+        // figure. Further up it hides nothing of the way.
         let wall = top(place, &look, surface, here, "residence/4/wall/north");
-        let expected = 13.6 + if n == 1 { LOW } else { *height };
+        let expected = 13.6 + if n == 1 && *height != COMMON { LOW } else { *height };
         assert!(is(wall, expected), "from {surface}: {wall:?}");
         // On the flight, the landing above is between the figure and the camera.
         let landing = top(place, &look, surface, here, LANDING);

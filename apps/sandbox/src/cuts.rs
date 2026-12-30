@@ -19,8 +19,6 @@ use crate::verdict::{Reason, Scene, Treatment};
 
 /// Height shared by everything that is cut, in meters above the floor in use.
 const COMMON: f32 = 1.8;
-/// Height left of a wall that would still hide the stair in use.
-const LOWER: f32 = 0.8;
 /// Height of the cut below the roof of the works, in meters.
 const HALL: f32 = 17.35;
 /// Differences smaller than this go unnoticed, in meters.
@@ -141,14 +139,10 @@ fn nothing_hangs_in_the_air_whatever_the_side_the_camera_looks_from() {
     all_around(|place, _, scene, look| place.incoherent(scene, look));
 }
 
-/// A storey shows its floor plan at one height, with one lower step for what still hides a flight
-/// in use.
+/// A storey shows its floor plan at one height, its stairs included.
 #[test]
 fn a_storey_is_cut_at_one_height_whatever_the_side_the_camera_looks_from() {
     all_around(|place, _, _, look| {
-        let map = &place.district.map;
-        let stairs = look.focus.floors().any(|floor| !map.surface(floor).unwrap().is_flat());
-        let heights = if stairs { &[COMMON, LOWER][..] } else { &[COMMON][..] };
         let parts = place.masses.assembly.parts().iter().enumerate();
         let other = parts.filter_map(|(i, part)| {
             let verdict = look.verdicts.get(part)?;
@@ -156,7 +150,7 @@ fn a_storey_is_cut_at_one_height_whatever_the_side_the_camera_looks_from() {
             let ordinary = storey.floor.is_finite() && storey.ceiling - storey.floor < 3.9;
             let Treatment::CutAt(level) = verdict.treatment else { return None };
             let height = level - storey.floor;
-            let known = heights.iter().any(|h| (height - h).abs() < SEEN);
+            let known = (height - COMMON).abs() < SEEN;
             let own = verdict.reason == Reason::Boundary && ordinary;
             (own && !known && level < place.bounds(i).max.y - SEEN).then(|| {
                 let name = &place.masses.structure.part(*part).unwrap().name;
@@ -191,14 +185,16 @@ fn both_sides_of_a_doorway_end_together() {
     });
 }
 
-/// The frame of the stair of the works, and the wall behind its flights, stay around a figure
-/// that climbs in front of them.
+/// The frame of the stair of the works and its landings stay around a figure that climbs in front
+/// of them. The wall between its flights is cut, see `stairwell.rs`.
 #[test]
 fn the_frame_of_an_open_stair_stays_whole() {
-    const FRAME: [&str; 5] = [
+    const FRAME: [&str; 7] = [
         "works/stairs/post/3",
         "works/stairs/post/4",
-        "works/stairs/spine/1",
+        "plate/works/gantry",
+        "plate/works/stairs/1/half",
+        "plate/works/stairs/1/on",
         "works/stairs/edge/1",
         "plate/works/head",
     ];

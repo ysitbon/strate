@@ -13,13 +13,15 @@ use strate_core::geometry::Bounds;
 use strate_core::id::PartId;
 
 use crate::LogicalWorld;
+use crate::comparison::DYNAMIC;
 use crate::explorer::{Autopilot, Intent};
 use crate::headless::{app_in, face, flaw_of_active_floor, footing};
 use crate::occlusion::{Masking, Sight};
+use crate::partitions::InteriorWalls;
 use crate::projection::Section;
 use crate::reveal::{Reveal, Shown, Slot};
 use crate::route::Route;
-use crate::verdict::Masses;
+use crate::verdict::{Masses, VerdictSettings};
 
 /// A mass that changes its mind twice within this time flickers, in seconds.
 const SOON: f32 = 0.8;
@@ -27,8 +29,6 @@ const SOON: f32 = 0.8;
 const SEEN: f32 = 0.3;
 /// A handrail comes with the floor it stands on, which is whole at once. In meters.
 const SLIVER: f32 = 0.12;
-/// Time for the wall behind the figure to stand whole again, in seconds.
-const PROMPT: f32 = 0.45;
 /// Longest time the figure may be out of sight, in seconds.
 const BLINK: f32 = 0.1;
 /// Share of its height that a section may gain or lose in a second. A transition takes a
@@ -37,15 +37,8 @@ const FASTEST: f32 = 9.0;
 /// Height of the masses that a cut slides along, in meters. Their details are shorter, and lose
 /// theirs as fast.
 const TALL: f32 = 3.0;
-/// Climb above the lower end of a flight from which the way behind the wall is one step away.
-const LEAVING: f32 = 0.25;
 /// Height of a wall above a floor that reads as a wall, in meters.
 const WALL: f32 = 1.0;
-/// Height left of every wall cut along a floor, in meters. The figure stands in front of one at
-/// the very end of a flight.
-const CUT: f32 = 0.8;
-/// Climb left at that point, in meters.
-const ARRIVING: f32 = 0.5;
 
 /// Corners of a turn in the stairwell, then the start of the next one.
 type Turn = [[f32; 2]; 4];
@@ -184,31 +177,13 @@ fn run(rate: f32) {
         let (mut clock, mut lost, mut longest) = (0.0, 0.0f32, 0.0f32);
         let (mut storeys, mut problems): (Vec<f32>, Vec<String>) = Default::default();
         let mut states: HashMap<Entity, Drawn> = HashMap::new();
-        let mut since = (String::new(), 0.0f32);
         while !route.is_done() {
             let feet = footing(&mut app);
             let direction = route.direction(feet.position);
             *app.world_mut().resource_mut::<Intent>() = Intent { direction, slow: false };
             app.update();
             clock += seconds;
-            // The wall between the flights, once the figure has been in front of it for a while.
             let feet = footing(&mut app);
-            let (back, stair, left, leaves) = {
-                let map = &app.world().resource::<LogicalWorld>().0.map;
-                let floor = map.surface(feet.surface).unwrap();
-                let (low, high) = floor.elevation_range();
-                let left = high - feet.position.y;
-                let leaves = feet.position.y < low + LEAVING;
-                let name = &floor.name;
-                if since.0 != *name {
-                    since = (name.clone(), 0.0);
-                }
-                let flight = name.strip_suffix("/on").and_then(|n| n.rsplit_once('/'));
-                let part = |(s, k): (&str, &str)| PartId::from_name(&format!("{s}/spine/{k}"));
-                let stair = flight.map(|(s, k)| (s.to_owned(), k.parse::<usize>().unwrap()));
-                (flight.map(part), stair, left, leaves)
-            };
-            since.1 += seconds;
             assert!(clock < 40.0, "climb {number} is stuck at {:?}", feet.position);
             let at = |what: String| format!("climb {number}, {rate} Hz, {clock:.2} s: {what}");
 
@@ -224,20 +199,10 @@ fn run(rate: f32) {
             if storeys.last() != Some(&floor) {
                 storeys.push(floor);
             }
-            if let Some((stair, k)) = stair.filter(|_| since.1 > PROMPT && !leaves) {
-                let top = top_of_wall(&mut app, &stair, k) - feet.position.y;
-                let enough = if left < ARRIVING { CUT - 0.01 } else { WALL };
-                if top < enough {
-                    problems.push(at(format!("the wall ends {top:.2} m above the feet")));
-                }
-            }
             for Piece { entity, part, height, whole, .. } in drawn(&mut app) {
                 let state = states.entry(entity).or_insert(Drawn::at_rest(height));
                 let step = (height - state.height).abs();
                 state.follow(height, clock);
-                if Some(part) == back && since.1 > PROMPT && !leaves && height < whole - SLIVER {
-                    problems.push(at(format!("{height:.2} m of the wall behind the figure")));
-                }
                 let what = if step > (whole.max(TALL) * FASTEST * seconds).max(SLIVER) {
                     format!("jumps by {step:.2} m")
                 } else if state.flickers() {
@@ -278,11 +243,24 @@ fn a_climb_along_the_walls_is_steady_at_120_hz() {
     run(120.0);
 }
 
-/// Between two flights stands one wall. It hides the flight behind it, and it is the back of the
-/// flight in front of it.
+/// Between two flights stands one wall. When walls follow the figure, it gives way in front of the
+/// flight that it hides, and stands whole behind the other one.
 #[test]
-fn the_wall_between_two_flights_is_low_in_front_and_whole_behind() {
+fn a_wall_that_follows_is_low_in_front_of_a_flight_and_whole_behind_it() {
+    each_flight(DYNAMIC, |above, _, behind| (above < WALL) == behind);
+}
+
+/// By default the same wall ends with those of the rooms, from every step of both flights.
+#[test]
+fn the_wall_between_two_flights_ends_with_the_walls_of_the_rooms() {
+    each_flight(InteriorWalls::default(), |above, climbed, _| (above + climbed - 1.8).abs() < 0.05);
+}
+
+/// Reads the wall between two flights from both of them, on every storey: how high it ends above
+/// the feet, how far they climbed from the floor of the storey, and whether it hides that flight.
+fn each_flight(walls: InteriorWalls, holds: impl Fn(f32, f32, bool) -> bool) {
     let mut app = app_in(Layout::Scale, Masking::Hybrid);
+    app.world_mut().resource_mut::<VerdictSettings>().walls = walls;
     for (stair, storeys) in [("first", 0..3), ("second", 3..5)] {
         for k in storeys {
             for (flight, behind) in [("up", true), ("on", false)] {
@@ -300,7 +278,13 @@ fn the_wall_between_two_flights_is_low_in_front_and_whole_behind() {
                         let feet = footing(&mut app).position;
                         let top = top_of_wall(&mut app, &format!("residence/{stair}"), k);
                         let above = top - feet.y;
-                        assert_eq!(above < WALL, behind, "{name}, {x}, {z}: {above} m");
+                        let climbed = feet.y - 3.4 * k as f32;
+                        // The next storey opens on the last steps, and this wall is below it.
+                        let last = climbed > 2.8 && walls != DYNAMIC;
+                        assert!(
+                            last || holds(above, climbed, behind),
+                            "{name}, {x}, {z}: {above} m"
+                        );
                     }
                 }
             }

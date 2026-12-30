@@ -63,6 +63,10 @@ impl Settings<'_> {
         *self.rules
     }
 
+    pub fn lens(&self) -> Lens {
+        self.framing.lens()
+    }
+
     pub fn dials(&self) -> Dials {
         Dials {
             shape: *self.shape,
