@@ -2,7 +2,7 @@
 
 A building now shows the storey in use like a plan with walls, and hides everything above it. The view stays steady on stairs, along the walls as well as in the middle of the flights.
 
-**Delivered for a new review.** The project owner played every version before this one. The last one [cut connected walls at different heights](#sixth-review-cuts-at-one-height), and industrial places lost too much. This one corrects both. The owner decides after [playing it](#play-it). Every figure below comes from scripts and tests. The physical world did not change: no part, collision, support, route or identifier moved.
+**Delivered for a new review.** The project owner played every version before this one. In the last one, a cut building [sank and rose with each step toward it](#seventh-review-cuts-that-stay-still). This one keeps its height. The owner decides after [playing it](#play-it). Every figure below comes from scripts and tests. The physical world did not change: no part, collision, support, route or identifier moved.
 
 ```sh
 cargo run --release -- --layout scale   # the section at human scale
@@ -17,7 +17,91 @@ cargo run --release                     # the P1 district
 
 **Since the fifth review, the walls between rooms stay at 1.8 m** and no longer follow the figure. The project owner chose this among [three policies](p1-6-2-interior-walls.md), and the key **I** still compares them. The pictures, clips and figures from the fourth review down were made before, with walls that follow the figure: add `--interior-walls dynamic` to get that view.
 
+## Seventh review: cuts that stay still
+
+The project owner filmed a walk in the lower street, always on the same ground and with the same camera. The row of shops in front dropped from 1.8 m to 0.8 m as the figure came close, and rose again as it left. The architecture must stay still while the place stays the same, even if the figure is partly hidden. [ADR-0003](../adr/ADR-0003-player-visibility.md#stable-cuts) holds the new rule.
+
+![Walk to the facade: before on the left, now on the right](captures/p1-6-2/stable-street.jpg)
+
+Commit `1c24d1d` is on the left and the new version on the right, at the same instants of the same walk: from afar, at the facade, and on the way back. The walk goes there and back twice in [the video](clips/p1-6-2/stable-up-to-a-facade-and-back.mp4).
+
+### What the trace showed
+
+On the walk of the film, 17 parts of `south-row/west` change at once and nothing else does. All of them are asked by one rule, `wing in front`: cut at 0.80 once the figure is 0.6 m from the facade, and cut at 1.80 again from 1.0 m. The rule cut a wing at 1.8 m, counted how much of the figure was still hidden, and took 0.8 m from one half on. It went back below 30 %. Those two shares are 0.4 m of walk apart, so any step back and forth moved the row.
+
+### Every height that followed the figure
+
+The same count was made in more places than the street. Each one was read in the code, then measured from all floors.
+
+| Where | What it did | Now |
+|---|---|---|
+| Building in front (`leaves`) | The whole wing at 0.8 m | Removed |
+| Near side of the storey in use | All of it at 0.8 m | Removed |
+| Far facade that is in the way (`facades`) | All of it at 0.8 m | Removed |
+| Single wall or post in front (`in_front`) | 0.8 m | Removed |
+| Wall beside a stair (`beside_climbs`) | 0.8 m for the figure, or for a stair | For the stair only |
+| Landing ahead, and frame above a stair in a hall | Gone while they covered the figure | Gone only while they cover the steps |
+
+`dynamic` and `fixed` decide as before in every place, compared one by one.
+
+### What may still go down to 0.8 m
+
+- **The wall between two flights**, which hides the steps behind it at 1.8 m.
+- **The wall in front of three landings** of the residence. At 1.8 m it hides 67 % of the landing, and 17 % at 0.8 m. It goes down when the figure steps on the landing. It used to do so already from the wash house next door.
+
+Both depend on the stair and the direction of the camera, not on where the figure stands. In the works, the wall and the columns beside the stair used to go down as well. They hide a tenth of the steps at most at 1.8 m, so they keep that height.
+
+![The wash house, before and now](captures/p1-6-2/stable-wash-house.jpg)
+
+### What still moves, on purpose
+
+- **A building comes in the way, or no longer is.** It leaves from its whole height to 1.8 m, and returns.
+- **The figure enters a building, leaves it, or changes storey.**
+- **A stair opens** from 3.5 m before its door: the wall between its flights is whole, then cut.
+
+### What it costs
+
+| | Before | Now |
+|---|---|---|
+| Parts cut at several heights from one floor | 564 on 28 floors | **7** on 5 floors |
+| Moves on the filmed walk, there and back twice | 68 | **0** |
+| Moves on a zigzag along the east street | 131 | **87** |
+| Uneven joints between walls that meet, per view | 5.68 of 139 | 5.57 of 139 |
+| Figure more than half hidden | 5.0 % | 8.0 % |
+| The same, residence / works / outdoors | 11.0 / 5.5 / 3.6 % | 21.0 / 9.6 / 3.9 % |
+| Figure hidden entirely | 1.2 % | 1.2 % |
+| Figure in full view | 70 % | 70 % |
+| Ground around the feet hidden | 16.2 % | 17.5 % |
+| Doorways within 5 m hidden | 22.7 % | 23.9 % |
+| **Decision**, 95th / 99th percentile | 3.38 to 3.48 / 5.4 to 5.5 ms | 3.44 to 3.55 / 5.6 to 5.7 ms |
+| **Frame**, 95th / 99th percentile | 20.5 to 22.1 / 22.6 to 24.8 ms | 21.7 to 22.6 / 24.1 to 24.4 ms |
+| **GPU**, median | 1.03 to 1.13 ms | 1.10 to 1.11 ms |
+
+Of the 7 that are left, 4 belong to a building whose edge the figure stands on, where its own storey takes over from the view of the street. The 3 others are walls in front of a landing, seen from the last steps before it and from the rest of the flight.
+
+**The price is the figure.** It is half hidden more often, mostly in the residence and close to a near wall. It is never hidden entirely more often than before, and its silhouette shows the rest. Decisions were timed alone, in turn, from 378 places looked at for the first time; their average is the same. Frames and GPU were measured at 1600 × 900 while another game used the graphics card, so they compare the two versions and are far above the values of the sixth review. One of the two runs of the new version is left out: its window had been minimized. Draw calls (500), meshes (151) and materials (17) are the same.
+
+With the camera turned by 90°, 180° and 270°, the figure is more than half hidden in 9.5, 11.5 and 11.3 % against 6.1, 8.0 and 8.1 % of the places.
+
+### Compared on other walks
+
+Each clip was drawn by both versions and compared frame by frame.
+
+| Walk | Frames that differ |
+|---|---|
+| Street, up to the facade and back | From 0.8 m to 1.8 m, as above |
+| Entrance, corridor and rear room of the residence | None |
+| Hall to the stairs, and up the second stair | None |
+| Kiosk to the works, and floor of the works | None |
+| Upper passage | None |
+| Around the wash house | Its wall no longer drops near the stair |
+| Stairs of the works | The landing above shows sooner, and the wall at the foot ends at 1.8 m |
+
+![Stair of the works, before and now](captures/p1-6-2/stable-works-stairs.jpg)
+
 ## Sixth review: cuts at one height
+
+The fallback at 0.8 m described here, for what still hides the figure, [has been removed since](#seventh-review-cuts-that-stay-still).
 
 The project owner played `fixed-low` at 1.8 m and found its cuts out of step with the rest: facades far below the walls that meet them, walls beside a stair above theirs, posts and stairs that had lost their parts. Every cut now ends at 1.8 m above its floor. It only goes down to 0.8 m where a cut at 1.8 m would hide half of the figure, or the flight in use. [ADR-0003](../adr/ADR-0003-player-visibility.md#one-height) holds the rule.
 
@@ -440,10 +524,15 @@ Two of these checks changed in this review. The exception for the wall just left
 `cuts.rs` covers the sixth review:
 
 - the parts marked on the captures end at the expected height;
-- from every walkway and with the camera on eight sides, nothing hangs in the air, near walls and facades end at 1.8 or 0.8 m, and both sides of two doors agree;
+- from every walkway and with the camera on eight sides, nothing hangs in the air, near walls and facades end at 1.8 m, or at 0.8 m with a stair in view, and both sides of two doors agree;
 - the frame of the stair of the works stays whole;
-- a wall right in front of the figure goes down to 0.8 m, then back to 1.8 m;
 - on the four walks above, at three rates, no part moves more than twice.
+
+For the seventh review, it also checks that cuts stay still:
+
+- a wall right in front of the figure stays at 1.8 m. The test asked for 0.8 m before;
+- on three walks up to a facade, along it and back, in two streets and at three rates, no part moves at all. This test fails on the version before;
+- from all places of a flat floor, 1 m apart, what is cut is cut at one height. More than 3000 pairs of a floor and a part are compared.
 
 Two tests expect 1.8 m where they expected 0.8 m, and the back wall of a stair is now 1.8 m high on its first steps. One test held that the default policy changes nothing but the walls between rooms. It now holds for `fixed` only.
 
@@ -455,7 +544,7 @@ Two older tests changed. A mass in front of a room is now expected to keep its f
 
 Another test in `climb.rs` stands on each flight of both stairs of the residence, at nine places on each, and checks how much of the wall between them is drawn. A small house with two halves at different levels checks that a storey is read from its slabs. The passage from one state to another has its own tests. The older tests still run on both layouts and every foundry stage: no floor in use gives way, nothing floats, decisions settle, and the walk is the same with any view.
 
-360 tests pass, with formatting and Clippy.
+362 tests pass, with formatting and Clippy.
 
 ## Rest and cost
 
@@ -516,7 +605,7 @@ About five minutes, with `--layout scale`.
 1. Walk from the lower street to the residence door. The building should open when you step in, and not before.
 2. In the hall, look for the doorway to the stairs.
 3. At the foot of the stairs, go back and forth between the corridor and the first steps. Nothing should change.
-4. From the hall, walk to the corridor and the first steps. The walls of the hall and of the corridor should stand. One may drop when you walk right behind it, and should then come back.
+4. From the hall, walk to the corridor and the first steps. The walls of the hall and of the corridor should stand. None should drop when you walk right behind it.
 5. Climb along the outer walls, then along the wall between the flights. That wall should be low when you climb behind it, and whole when you climb in front of it. Stop on a landing, on each side of its middle.
 6. Turn back in the middle of a flight, then while a wall is fading. Nothing should jump or flicker.
 7. On the second floor up and above, walk around the landing and past the stair that goes down, then climb the second stair. The floor should keep its walls, and the back of the stair its beam. Then go out by the rear door to the terrace: the house should keep a low edge.
@@ -525,7 +614,8 @@ About five minutes, with `--layout scale`.
 10. Go out under the viaduct, into the passage, then to the street. The buildings in front should keep a low outline all the way. Come back to one spot of the street from both sides: it should look the same.
 11. Press F9 to compare with the older techniques, and F4 to see the city without any handling.
 12. Go back to the places of the [sixth review](#sixth-review-cuts-at-one-height): connected walls should end in one line, and the stair of the works should stand complete.
-13. Press F12 wherever the picture is wrong, and send the folder.
+13. Walk up to the shops of the lower street, along them, and away. Only the figure should move.
+14. Press F12 wherever the picture is wrong, and send the folder.
 
 Then run the P1 district without `--layout`. Visit the second crossing, the gallery, the nave and the Toll House.
 
@@ -534,7 +624,7 @@ Questions for the review: does a wall that fades distract you less than one that
 ## Limits
 
 - **Not accepted in play yet.**
-- **A cut at 1.8 m hides more ground** behind facades than one at 0.8 m. See [what it costs](#what-it-costs).
+- **The figure is half hidden close to a near wall**, and only its silhouette shows there. A cut at 1.8 m also hides more ground than one at 0.8 m. See [what it costs](#what-it-costs).
 - **Two edges are open in the building itself**, behind the half landings and above the court. See [above](#missing-from-the-building-not-from-the-view).
 - **Walls inside a storey now hide a little more of the next rooms.** This is the choice of this review: the boundary comes first.
 - **A wall in front of a landing drops while the figure is on it**, and rises after the first steps up.

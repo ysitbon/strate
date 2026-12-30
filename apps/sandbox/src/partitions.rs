@@ -3,7 +3,8 @@
 //! These walls end at one low height above their floor. The project owner chose it after playing
 //! three policies, and the two others stay for comparison. [`InteriorWalls::settle`] says where
 //! such a wall ends for good. [`InteriorWalls::common_height`] gives facades, corners and
-//! buildings in front the same height, which `verdict` still lowers where they hide the figure.
+//! buildings in front the same height. How much of the figure they hide never changes it: only a
+//! wall that would still hide the stair in use ends lower.
 //! What a wall is comes from [`crate::interior`].
 
 use bevy::prelude::*;

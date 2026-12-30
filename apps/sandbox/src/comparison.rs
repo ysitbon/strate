@@ -201,7 +201,7 @@ fn the_pieces_of_a_wall_come_no_higher_than_one_another() {
                 }
             });
         }
-        assert!(level > 50 && lowered > 50, "{walls}: {level} level, {lowered} lowered");
+        assert!(level > 50 && lowered > 30, "{walls}: {level} level, {lowered} lowered");
     }
 }
 
