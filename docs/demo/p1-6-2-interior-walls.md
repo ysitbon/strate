@@ -111,7 +111,7 @@ The reported places look nearly alike under all three, but for the wash house of
 |---|---|
 | Two ordinary rooms or corridors | Yes, with the lintels above its doorways |
 | A room and a space higher than the storey, such as the entrance hall with its gallery | Yes |
-| Anything and a stair, or two flights | No, it still gives way flight by flight. Of a long wall, only [the piece beside the stair](#a-long-wall-beside-a-stair) does. |
+| Anything and a stair, or two flights | Yes under `fixed-low`, [since the eighth review](p1-6-2-results.md#eighth-review-stairs-that-stay-still). Under `fixed` it gives way flight by flight. Of a long wall, only [the piece beside the stair](#a-long-wall-beside-a-stair) does. |
 | Anything, on a storey higher than 3.9 m, such as the nave of the works | No |
 | The inside and the outside | No |
 
@@ -120,6 +120,8 @@ Roofs, storeys above, buildings in front, facades, posts, slabs, bridges and rai
 [`partitions`](../../apps/sandbox/src/partitions.rs) holds the policies. The solver asks it one question: at which elevation does this wall end, if it is settled? A space of another kind can get its own answer there. Before long walls were cut in pieces, every decision under `dynamic` on walks from 203 places in both districts was identical to the version reviewed before.
 
 ### A long wall beside a stair
+
+Under `fixed-low`, the pieces have ended in one line [since the eighth review](p1-6-2-results.md#eighth-review-stairs-that-stay-still). This section describes the version before.
 
 On the second to fifth floors of the residence, the north wall of the corridor is one part, up to 29 m long. It meets one stair or two, and counted as a stair wall all along. It rose and dropped with the figure even in front of the wash house.
 

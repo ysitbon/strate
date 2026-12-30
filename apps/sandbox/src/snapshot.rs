@@ -14,7 +14,7 @@ use bevy::tasks::AsyncComputeTaskPool;
 use bevy::window::PrimaryWindow;
 
 use crate::LogicalWorld;
-use crate::camera::{Orbit, Tracking, ViewMode};
+use crate::camera::{Orbit, Tracking, ViewMode, player_view};
 use crate::cutaway::Cutaway;
 use crate::diagnostics::Readout;
 use crate::display::DisplayMode;
@@ -133,6 +133,7 @@ impl Scenery<'_, '_> {
             focus: self.reveal.focus(),
             footing: self.explorer.footing,
             eye: self.camera.translation,
+            offset: player_view(Vec3::ZERO, self.settings.lens()).translation,
             settings: self.settings.rules(),
             storeys: self.reveal.storeys(),
         };

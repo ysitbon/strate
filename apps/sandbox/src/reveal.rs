@@ -13,7 +13,7 @@ use bevy::prelude::*;
 use strate_core::id::{PartId, SpaceId, SurfaceId};
 
 use crate::LogicalWorld;
-use crate::camera::{Framing, Lens, ViewMode};
+use crate::camera::{Framing, Lens, ViewMode, player_view};
 use crate::dissolve::Paint;
 use crate::explorer::Explorer;
 use crate::focus::{Focus, Reach, Site};
@@ -407,6 +407,7 @@ fn update(
             focus: &focus,
             footing,
             eye,
+            offset: player_view(Vec3::ZERO, framing.lens()).translation,
             settings: *rules,
             storeys: &storeys,
         };

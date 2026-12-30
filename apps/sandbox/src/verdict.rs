@@ -17,7 +17,7 @@ use strate_core::structure::{Part, Role, Structure};
 use strate_core::surface::{Footing, Surface, WalkMap};
 use strate_core::vicinity::Spot;
 
-use crate::focus::{Claim, Focus, Patch, WAIST, climbs};
+use crate::focus::{Claim, Focus, Patch, Sample, WAIST, climbs};
 use crate::interior::{Divider, Interior, Partition, Stretch};
 use crate::partitions::InteriorWalls;
 
@@ -71,8 +71,7 @@ pub type Verdicts = BTreeMap<PartId, Verdict>;
 
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
 pub struct VerdictSettings {
-    /// Height left of a wall that would still hide the stair in use at the common height, in
-    /// meters.
+    /// Height left of whatever is cut, without a common height, in meters.
     pub cut_height: f32,
     /// Share of an area that one building must hide before it gives way.
     pub obstruction: f32,
@@ -148,9 +147,6 @@ const BELOW: [f32; 2] = [0.1, 0.15];
 /// Climb from which a floor is left behind, on the way down and on the way up. Until then, walls
 /// in front of it are cut low enough to show it.
 const LEFT: [f32; 2] = [0.9, 1.4];
-/// Climb from which the wall behind a flight stands whole again, and below which it no longer
-/// does, in meters.
-const FRAMED: [f32; 2] = [0.6, 0.3];
 /// Shortest wall that closes a side of a floor, in meters.
 const CLOSING: f32 = 1.2;
 /// Share of the widest plate of a building from which another one makes a storey.
@@ -635,6 +631,9 @@ pub struct Scene<'a> {
     pub focus: &'a Focus,
     pub footing: Footing,
     pub eye: Vec3,
+    /// Way from the feet to the camera once it is at rest. While walking, the eye trails a little
+    /// behind it, and what never follows the figure may not follow that either.
+    pub offset: Vec3,
     pub settings: VerdictSettings,
     /// Storeys of the buildings around the feet, see [`Masses::storeys`].
     pub storeys: &'a Storeys,
@@ -717,25 +716,36 @@ struct Route<'a> {
     close: Sight,
 }
 
-/// Cone from the eye to a group of points. Rejects cheaply what cannot stand in between.
+/// What lies between the eye and a group of points. Rejects cheaply what cannot stand in between.
 struct Sight {
     eye: Vec3,
     toward: Vec3,
-    /// Radius around the middle of the points.
-    spread: f32,
+    /// Radius around the middle of the points, at the eye and at the points.
+    spread: [f32; 2],
 }
 
 impl Sight {
     fn over(eye: Vec3, points: impl Iterator<Item = Vec3> + Clone) -> Self {
+        let (center, spread) = Self::around(points);
+        Self { eye, toward: center - eye, spread: [0.0, spread] }
+    }
+
+    /// The same for parallel lines, each one from its own eye.
+    fn along(offset: Vec3, points: impl Iterator<Item = Vec3> + Clone) -> Self {
+        let (center, spread) = Self::around(points);
+        Self { eye: center + offset, toward: -offset, spread: [spread; 2] }
+    }
+
+    fn around(points: impl Iterator<Item = Vec3> + Clone) -> (Vec3, f32) {
         let center = points.clone().sum::<Vec3>() / points.clone().count().max(1) as f32;
-        let spread = points.map(|p| p.distance(center)).fold(0.0, f32::max);
-        Self { eye, toward: center - eye, spread }
+        (center, points.map(|p| p.distance(center)).fold(0.0, f32::max))
     }
 
     fn misses(&self, mass: &Mass, margin: f32) -> bool {
         let offset = mass.solid.center - self.eye;
         let along = (offset.dot(self.toward) / self.toward.length_squared()).clamp(0.0, 1.0);
-        let limit = mass.solid.half.length() + self.spread * along + margin;
+        let [near, far] = self.spread;
+        let limit = mass.solid.half.length() + near.lerp(far, along) + margin;
         offset.distance_squared(self.toward * along) > limit * limit
     }
 }
@@ -757,7 +767,7 @@ impl Scene<'_> {
         let climbs = self.climbs();
         let route = self.route(&climbs);
         let ahead = self.landings_ahead(&climbs, &route, previous);
-        let settled = self.settled_walls();
+        let settled = self.settled_walls(previous);
         let limited = self.limited_walls();
         let mut propose = |rule: &'static str, part: usize, mut verdict: Verdict| {
             let follows = matches!(verdict.reason, Reason::Boundary | Reason::Foreground);
@@ -788,35 +798,21 @@ impl Scene<'_> {
             }
         }
         let common = self.settings.common_height();
-        let shared = self.settings.walls.common_height().is_some();
-        let climbing = climbs.iter().any(|floor| floor.id == self.footing.surface);
-        // From the first steps, a wall at the common height still stands well above the figure.
-        let framed = |i: usize, storey: &Storey| {
-            let part = &self.masses.assembly.parts()[i];
-            let whole = !previous.is_empty() && !previous.contains_key(part);
-            let climbed = self.footing.position.y - storey.floor;
-            climbing && climbed > FRAMED[usize::from(whole)]
-        };
+        let shared = self.is_shared();
         for (&building, storey) in self.storeys {
             let backs = |i: &usize, highest: f32| {
                 let mut floors = climbs.iter().filter(|f| f.elevation_range().1 > highest);
-                floors.any(|floor| self.closes(*i, floor))
+                !shared && floors.any(|floor| self.closes(*i, floor))
             };
             // A flight climbs up to the cut. The walls beside it would vanish there. Those of a
             // stair further away enclose it from every side. In the stair in use, the one on this
             // side is in the way.
             let cut = self.cut(storey);
-            let ordinary = self.common(storey).is_some();
-            let mut flights = self.flights(building, cut);
+            let mut flights = if shared { Vec::new() } else { self.flights(building, cut) };
             flights.retain(|flight| climbs.iter().all(|climb| climb.id != flight.id));
-            // At the common height, a wall still encloses a flight that ends below.
-            flights.retain(|flight| !ordinary || flight.elevation_range().1 > cut + TOUCH);
             let whole = |i: &usize| {
-                (if ordinary {
-                    framed(*i, storey) && backs(i, f32::MIN)
-                } else {
-                    backs(i, cut - STATURE)
-                }) || flights.iter().any(|flight| self.flanks(*i, flight))
+                backs(i, cut - STATURE)
+                    || flights.iter().any(|flight| self.flanks(*i, flight))
                     || self.is_outer(*i, building, FAR)
                     || settled.contains_key(i)
             };
@@ -848,7 +844,8 @@ impl Scene<'_> {
         let mut leaving: BTreeMap<usize, Vec<&Patch>> = BTreeMap::new();
         let mut singles = Vec::new();
         for patch in &self.focus.patches {
-            for i in self.overhead(patch).into_iter().filter(|i| !self.clears(patch, &route, *i)) {
+            let kept = |i: &usize| settled.contains_key(i) || self.clears(patch, *i);
+            for i in self.overhead(patch).into_iter().filter(|i| !kept(i)) {
                 propose("above the room", i, OVERHEAD);
             }
             let Front { wings, parts } = self.in_front(patch, previous);
@@ -871,14 +868,22 @@ impl Scene<'_> {
                 propose("in front", i, verdict);
             }
         }
-        for (i, verdict) in self.beside_climbs(&route, previous) {
-            propose("hides a flight", i, verdict);
+        // With a shared height, the walls of a stair are settled like the others.
+        if !shared {
+            for (i, verdict) in self.beside_climbs(&route, previous) {
+                propose("hides a flight", i, verdict);
+            }
         }
         // What is left has to hold together. Every step has the last word on the parts it changes.
-        let steps: [(&'static str, Step); 4] = [
-            ("above a flight", &|chosen| self.continue_walls(&climbs, chosen)),
+        let steps: [(&'static str, Step); 5] = [
+            ("above a flight", &|chosen| {
+                if !shared {
+                    self.continue_walls(&climbs, chosen);
+                }
+            }),
             ("carries a walkway", &|chosen| self.keep_walkways_carried(chosen)),
             ("without support", &|chosen| self.drop_what_would_float(chosen)),
+            ("carries nothing", &|chosen| self.drop_idle_beams(chosen)),
             ("detail", &|chosen| self.fix_details(chosen)),
         ];
         for (rule, step) in steps {
@@ -892,6 +897,12 @@ impl Scene<'_> {
             }
         }
         chosen.into_iter().map(|(i, v)| (self.masses.assembly.parts()[i], v)).collect()
+    }
+
+    /// Whether everything that is cut ends at one height. What the figure hides behind then never
+    /// follows it: its outline shows through.
+    fn is_shared(&self) -> bool {
+        self.settings.walls.common_height().is_some()
     }
 
     fn mass(&self, i: usize) -> &Mass {
@@ -935,14 +946,6 @@ impl Scene<'_> {
             && self.settings.walls.common_height().is_some()
             && self.storey(i).is_some_and(|storey| self.common(storey).is_none())
             && !self.hosts_near(&mass.bounds).any(set_in)
-    }
-
-    /// Whether what is left of a mass below an elevation hides a point from a place.
-    fn hides(&self, eye: Vec3, i: usize, at: Vec3, level: f32) -> bool {
-        let from = at + (eye - at).normalize_or_zero() * AT_FOOT;
-        let reach = eye - from;
-        let share = ((level - from.y) / reach.y).min(1.0);
-        share > 0.0 && self.mass(i).solid.meets_segment(from, from + reach * share, 0.0)
     }
 
     /// The rest of the facades that lose a part for what they hide. A window, its lintel and the
@@ -996,11 +999,14 @@ impl Scene<'_> {
 
     /// Interior walls whose height does not follow the figure, with the elevation where each one
     /// ends. Those of the storeys below stay whole, under their ceiling.
-    fn settled_walls(&self) -> BTreeMap<usize, Option<f32>> {
+    fn settled_walls(&self, previous: &Verdicts) -> BTreeMap<usize, Option<f32>> {
         let walls = self.masses.masses.iter().enumerate();
         let settle = |(i, mass): (usize, &Mass)| {
             let (wall, storey) = (mass.partition?, self.storey(i)?);
             let level = self.settings.walls.settle(wall, storey.cut())?;
+            if wall.divider == Divider::Stair && self.common(storey).is_none() {
+                return Some((i, self.turn(i, wall, level, previous)));
+            }
             match wall.floor - storey.floor {
                 above if above > BEARING => None,
                 below if below < -BEARING => Some((i, None)),
@@ -1010,6 +1016,25 @@ impl Scene<'_> {
         walls.filter_map(settle).collect()
     }
 
+    /// Where a wall of an open stair ends, in a hall that no floor divides. The landings of the
+    /// stair stand for storeys: nothing shows of a wall above the one in use, and the walls below
+    /// it are whole.
+    fn turn(&self, i: usize, wall: Partition, level: f32, previous: &Verdicts) -> Option<f32> {
+        let part = &self.masses.assembly.parts()[i];
+        let former = previous.get(part).map(|v| v.treatment);
+        let known = !previous.is_empty();
+        let arrived = |landing: f32, was: bool| {
+            self.footing.position.y >= landing - ARRIVAL - if was { DEPARTURE } else { 0.0 }
+        };
+        if arrived(wall.leads_to, known && former.is_none()) {
+            None
+        } else if arrived(wall.floor, known && former != Some(Treatment::Hidden)) {
+            Some(level)
+        } else {
+            Some(f32::MIN)
+        }
+    }
+
     /// Pieces of long walls beside a stair, with the elevation of the pieces next to them. They
     /// still give way for the stair, and never come higher.
     fn limited_walls(&self) -> BTreeMap<usize, f32> {
@@ -1017,7 +1042,8 @@ impl Scene<'_> {
         let limit = |i: usize| {
             let (wall, storey) = (self.mass(i).partition?, self.storey(i)?);
             let here = (wall.floor - storey.floor).abs() < BEARING;
-            let beside = here && wall.divider == Divider::Stair;
+            let settled = self.settings.walls.settle(wall, storey.cut()).is_some();
+            let beside = here && !settled && wall.divider == Divider::Stair;
             beside.then(|| self.settings.walls.height(wall, storey.cut())).flatten()
         };
         pieces.filter_map(|i| Some((i, limit(i)?))).collect()
@@ -1110,15 +1136,6 @@ impl Scene<'_> {
         flights.filter(hidden)
     }
 
-    /// Whether what is left of a mass below an elevation still hides a good part of a floor. The
-    /// camera looks at the middle of the floor here, so that the answer is the same wherever the
-    /// figure stands.
-    fn stands_before(&self, i: usize, (floor, points, _): &Flight, level: f32) -> bool {
-        let eye = floor.at(floor.boundary.center()) + self.eye - self.footing.position;
-        let hidden = points.iter().filter(|at| self.hides(eye, i, **at, level)).count();
-        hidden as f32 >= SHARE[1] * points.len() as f32
-    }
-
     /// Whether a mass hides a good part of a flight still to climb, and the floors around the feet
     /// that it hides.
     fn blocks(&self, route: &Route, i: usize, gone: bool) -> (bool, BTreeSet<SurfaceId>) {
@@ -1172,8 +1189,27 @@ impl Scene<'_> {
         let masses = self.masses.masses.iter().enumerate();
         let landings =
             masses.filter(|(_, mass)| mass.surface.is_some_and(|id| above.contains(&id)));
-        // With the shared height, only the way itself counts. The figure shows as an outline.
-        let shared = self.settings.walls.common_height().is_some();
+        if self.is_shared() {
+            // The flight in use shows where it ends, on all of its steps and from all of the
+            // landing at its foot.
+            let around = |id: SurfaceId| {
+                let next = self.map.exits(id).filter_map(move |p| self.map.surface(p.other(id)));
+                next.filter(|floor| !floor.is_flat())
+            };
+            let under = self.map.surface(self.footing.surface);
+            let flights: Vec<&Surface> = match under {
+                Some(floor) if floor.is_flat() => around(floor.id)
+                    .filter(|f| f.elevation_range().0 > floor.elevation_range().0 - BEARING)
+                    .collect(),
+                floor => floor.into_iter().collect(),
+            };
+            let leads = |id: SurfaceId| {
+                let ends = |f: &&Surface| self.map.exits(f.id).any(|p| p.other(f.id) == id);
+                flights.iter().any(ends)
+            };
+            let own = landings.filter(|(_, mass)| mass.surface.is_some_and(leads));
+            return own.map(|(i, _)| i).collect();
+        }
         let clear = |(i, mass): &(usize, &Mass)| {
             // A first look knows nothing of what was in view.
             let part = &self.masses.assembly.parts()[*i];
@@ -1181,7 +1217,7 @@ impl Scene<'_> {
             let (ahead, spots) = self.blocks(route, *i, gone);
             let covers =
                 |height: &f32| mass.solid.meets_segment(feet + Vec3::Y * *height, self.eye, 0.0);
-            !ahead && spots.is_empty() && (shared || !BODY.iter().any(covers))
+            !ahead && spots.is_empty() && !BODY.iter().any(covers)
         };
         landings.filter(clear).map(|(i, _)| i).collect()
     }
@@ -1205,7 +1241,6 @@ impl Scene<'_> {
             min: points().fold(self.eye, Vec3::min),
             max: points().fold(self.eye, Vec3::max),
         };
-        let climbing = self.is_climbing();
         let mut out = Vec::new();
         for i in self.hosts_near(&around) {
             let mass = self.mass(i);
@@ -1220,8 +1255,7 @@ impl Scene<'_> {
             let former = former.filter(|v| v.reason == Reason::Boundary);
             let hides = |at| mass.solid.meets_segment(self.clear_of(at, AT_FOOT), self.eye, 0.0);
             let (ahead, mut spots) = self.blocks(route, i, former.is_some());
-            let held = former.and_then(|_| self.holds_landing(route, i));
-            spots.extend(held);
+            spots.extend(former.and_then(|_| self.holds_landing(route, i)));
             if !(ahead || !spots.is_empty()) || self.is_guard(i) || self.is_free(i) {
                 continue;
             }
@@ -1252,19 +1286,7 @@ impl Scene<'_> {
                 let stands_here = arrived && mass.bounds.min.y >= storey.floor - BEARING;
                 if stands_here { low.max(storey.floor) } else { low }
             });
-            let [common, low] = [self.settings.common_height(), self.settings.cut_height];
-            // Only the floors of a stair ask for less than the shared height, and only where the
-            // wall would still hide them. The figure shows through it as an outline. A landing is
-            // plain ground until the figure is on the stair.
-            let shared = strict + common;
-            let asks = |flight: &Flight| {
-                (climbing || !flight.0.is_flat()) && self.stands_before(i, flight, shared)
-            };
-            let landing = grids.iter().find(|(floor, ..)| held == Some(floor.id));
-            let hidden = low < common
-                && (ahead && self.flights_behind(route, mass, former.is_some()).any(asks)
-                    || landing.is_some_and(asks));
-            let height = if hidden { low } else { common };
+            let height = self.settings.cut_height;
             // It stays where it was cut as long as that still makes sense.
             let level = match former.map(|v| v.treatment) {
                 Some(Treatment::CutAt(level)) => (level - height).clamp(loose.min(strict), strict),
@@ -1396,15 +1418,33 @@ impl Scene<'_> {
     /// Outer walls of the building in use that face the camera. They stay low from the moment the
     /// figure is inside, wherever it goes on that storey.
     fn near_side(&self, building: usize) -> impl Iterator<Item = usize> + '_ {
-        let outer = move |i: &usize| self.is_outer(*i, building, NEAR_EYE) && !self.is_guard(*i);
+        let outer = move |i: &usize| {
+            (self.is_outer(*i, building, NEAR_EYE) || self.closes_hall(*i, building))
+                && !self.is_guard(*i)
+        };
         (0..self.masses.masses.len()).filter(outer)
+    }
+
+    /// Whether a wall closes a hall toward the camera, while the building goes on behind it.
+    fn closes_hall(&self, i: usize, building: usize) -> bool {
+        let mass = self.mass(i);
+        let hall = mass.partition.is_some_and(|wall| wall.divider == Divider::Hall);
+        if !self.is_shared() || !hall || mass.building != Some(building) {
+            return false;
+        }
+        let toward = self.offset.xz().normalize_or_zero();
+        let ground = |side: f32| {
+            let at = mass.solid.center.xz() + toward * (side * OUTSIDE);
+            self.map.surfaces().iter().any(|floor| floor.boundary.contains(at, 0.0))
+        };
+        ground(FAR) && !ground(NEAR_EYE)
     }
 
     /// Whether a part belongs to the outer walls of a building, on the side of the camera or on
     /// the far one. Those of the far side hide nothing of what is inside.
     fn is_outer(&self, i: usize, building: usize, side: f32) -> bool {
         let mass = self.mass(i);
-        let toward = (self.eye - self.footing.position).xz().normalize_or_zero();
+        let toward = self.offset.xz().normalize_or_zero();
         let center = mass.solid.center;
         let beyond = center.xz() + toward * (side * OUTSIDE);
         mass.building == Some(building)
@@ -1438,22 +1478,47 @@ impl Scene<'_> {
             .filter(|&i| assembly.host(i) == i && self.mass(i).role != Role::Foundation)
     }
 
+    /// Where the camera is once the figure stands on a point. An area inside a building is looked
+    /// at this way, point by point, so that the answer is the same from all of it.
+    fn eye_from(&self, at: Vec3) -> Vec3 {
+        at + self.offset
+    }
+
+    /// Whether an area is a room of a building in use.
+    fn is_inside(&self, patch: &Patch) -> bool {
+        let Some(space) = patch.space.and_then(|id| self.spaces.get(id)) else { return false };
+        let (center, level) = (space.outline.center(), patch.lowest() + 0.5);
+        self.storeys.keys().any(|&b| self.masses.buildings[b].holds(center, level, 0.0))
+    }
+
+    /// Whether a part is a floor of a stair.
+    fn is_flight(&self, i: usize) -> bool {
+        let space = self.mass(i).surface.and_then(|id| self.spaces.of_floor(id));
+        space.is_some_and(|space| climbs(self.map, &space.floors))
+    }
+
+    /// Whether a part is a floor that the stair of an area leads to.
+    fn is_landing(&self, patch: &Patch, i: usize) -> bool {
+        let Some(floor) = self.mass(i).surface.filter(|_| self.is_climb(patch)) else {
+            return false;
+        };
+        self.map.exits(floor).any(|portal| patch.floors.contains(&portal.other(floor)))
+    }
+
     /// Whether a part tops an area inside the open volume of a hall and hides nothing that
     /// matters: the frame of a stair, a landing further up. What spans the hall is no part of it.
-    fn clears(&self, patch: &Patch, route: &Route, i: usize) -> bool {
+    fn clears(&self, patch: &Patch, i: usize) -> bool {
         let hall = |storey: &Storey| {
             self.common(storey).is_none() && self.mass(i).bounds.max.y < storey.cut()
         };
         let space = patch.space.and_then(|id| self.spaces.get(id));
         let within = |p: &Vec3| space.is_some_and(|s| s.outline.contains(p.xz(), PROUD));
-        let high = self.mass(i).solid.corners().iter().all(within)
-            && self.settings.walls.common_height().is_some()
-            && self.storey(i).is_some_and(hall);
-        let hides = |at| self.hides(self.eye, i, at, f32::INFINITY);
-        high && {
-            let (ahead, spots) = self.blocks(route, i, true);
-            !ahead && spots.is_empty() && !patch.samples.iter().any(|s| hides(s.at))
-        }
+        let hides = |s: &Sample| self.mass(i).solid.meets_segment(s.at, self.eye_from(s.at), 0.0);
+        self.is_shared()
+            && self.storey(i).is_some_and(hall)
+            && (self.is_flight(i)
+                || self.mass(i).solid.corners().iter().all(within)
+                    && !patch.samples.iter().any(hides))
     }
 
     /// Roofs and upper floors of a space, down to its clear height.
@@ -1494,11 +1559,14 @@ impl Scene<'_> {
     fn in_front(&self, patch: &Patch, previous: &Verdicts) -> Front {
         let total = patch.total();
         let indoors = patch.space.is_some();
+        // Inside the building in use, an area is looked at from all of it at once, see `eye_from`.
+        let steady = self.is_shared() && self.is_inside(patch);
         let points = || patch.samples.iter().map(|s| s.at);
-        let low = points().fold(self.eye, Vec3::min);
-        let high = points().fold(self.eye, Vec3::max);
+        let ends = || points().chain(points().filter(|_| steady).map(|at| self.eye_from(at)));
+        let low = ends().fold(self.eye, Vec3::min);
+        let high = ends().fold(self.eye, Vec3::max);
         let ground = patch.lowest();
-        let sight = Sight::over(self.eye, points());
+        let sights = [Sight::over(self.eye, points()), Sight::along(self.offset, points())];
         let broad = if indoors { BROAD_INDOORS } else { BROAD };
 
         let wider = if self.is_climbing() { RELEASE_CLIMBING } else { RELEASE_MARGIN };
@@ -1515,6 +1583,10 @@ impl Scene<'_> {
             points().map(|at| self.clear_of(at, AT_FOOT + 2.0 * margin)).collect()
         };
         let (strict, loose) = (clear(0.0), clear(wider));
+        let own: Vec<[Vec3; 2]> = points()
+            .map(|at| (at, self.eye_from(at)))
+            .map(|(at, eye)| [at + (eye - at).normalize_or_zero() * AT_FOOT, eye])
+            .collect();
         let height = self.settings.common_height();
         let mut out = Vec::new();
         let mut hits: Vec<(usize, u64, bool)> = Vec::new();
@@ -1529,18 +1601,24 @@ impl Scene<'_> {
                 Role::Deck => mass.building.is_some() && !self.is_shown(mass),
                 Role::Foundation | Role::Bracket | Role::Trim => false,
             };
-            if !eligible || mass.girth < broad || mass.bounds.max.y < ground + 0.15 {
+            // A stair shows whole in the building in use.
+            let steady = steady && self.storey(i).is_some();
+            let kept = steady && self.is_flight(i);
+            if !eligible || kept || mass.girth < broad || mass.bounds.max.y < ground + 0.15 {
                 continue;
             }
-            if sight.misses(mass, wider) {
+            if sights[usize::from(steady)].misses(mass, wider) {
                 continue;
             }
             let former = previous.get(&self.masses.assembly.parts()[i]);
-            let gone = former.is_some_and(|v| v.reason != Reason::Storey);
+            let gone = !steady && former.is_some_and(|v| v.reason != Reason::Storey);
             // Whatever makes a mass give way also keeps it away. It would flicker otherwise. What
             // a partition hides of its room barely depends on the place of the figure.
             let wide = gone && !self.is_partition(i);
             let hidden = |k: usize| {
+                if steady {
+                    return mass.solid.meets_segment(own[k][0], own[k][1], 0.0);
+                }
                 mass.solid.meets_segment(strict[k], self.eye, 0.0)
                     || wide && mass.solid.meets_segment(loose[k], self.eye, wider)
             };
@@ -1587,7 +1665,12 @@ impl Scene<'_> {
                 // The next room shows over the walls of this one. Those beside a stair are judged
                 // flight by flight, see `beside_climbs`.
                 let moves = patch.claim == Claim::Place || !self.is_partition(i);
-                if !moves || self.encloses_climb(patch, i) || self.is_guard(i) {
+                let climb = if self.is_shared() {
+                    self.is_landing(patch, i)
+                } else {
+                    self.encloses_climb(patch, i)
+                };
+                if !moves || climb || self.is_guard(i) {
                     continue;
                 }
                 if self.is_free(i) {
@@ -1918,6 +2001,36 @@ impl Scene<'_> {
         found.map_or(host, |(s, _)| s)
     }
 
+    /// Beams of a hall that only carried a floor leave with it. What a beam meets at one of its
+    /// ends does not rest on it.
+    fn drop_idle_beams(&self, chosen: &mut BTreeMap<usize, Verdict>) {
+        if !self.is_shared() {
+            return;
+        }
+        let assembly = &self.masses.assembly;
+        let hidden = |i: usize| chosen.get(&i).filter(|v| v.treatment == Treatment::Hidden);
+        let floors = chosen.keys().filter(|i| self.mass(**i).surface.is_some());
+        let floors = floors.filter_map(|&i| Some((i, *hidden(i)?)));
+        let beams = floors.flat_map(|(i, verdict)| assembly.supports(i).map(move |b| (b, verdict)));
+        let idle = |(b, _): &(usize, Verdict)| {
+            let mass = self.mass(*b);
+            let along = |j: usize| {
+                let (own, other) = (mass.bounds, self.mass(j).bounds);
+                let shared = (own.max.min(other.max) - own.min.max(other.min)).xz();
+                let size = (own.max - own.min).xz();
+                if size.x > size.y { shared.x > 0.1 } else { shared.y > 0.1 }
+            };
+            let carried = assembly.carried(*b).filter(|&j| assembly.host(j) == j);
+            let mut carried = carried.filter(|&j| along(j));
+            mass.role == Role::Beam
+                && self.storey(*b).is_some_and(|storey| self.common(storey).is_none())
+                && !chosen.contains_key(b)
+                && carried.all(|j| hidden(j).is_some())
+        };
+        let beams: Vec<(usize, Verdict)> = beams.filter(idle).collect();
+        chosen.extend(beams);
+    }
+
     fn drop_what_would_float(&self, chosen: &mut BTreeMap<usize, Verdict>) {
         let assembly = &self.masses.assembly;
         let with_details: Vec<usize> =
@@ -2029,8 +2142,12 @@ mod tests {
         let site = Site { map, spaces, structure, away: &away, closed: &closed, level: &level };
         let focus = Focus::around(site, footing, REACH, &previous.focus);
         let eye = player_view(footing.position, lens).translation;
+        let offset = player_view(Vec3::ZERO, lens).translation;
         let settings = VerdictSettings::default();
-        let scene = Scene { map, spaces, masses, focus: &focus, footing, eye, settings, storeys };
+        let scene = {
+            let focus = &focus;
+            Scene { map, spaces, masses, focus, footing, eye, offset, settings, storeys }
+        };
         let verdicts = scene.decide(&previous.verdicts);
         Seen { focus, verdicts }
     }
@@ -2143,6 +2260,7 @@ mod tests {
             focus: &focus,
             footing: floor("hall", Vec2::splat(5.0)),
             eye: player_view(Vec3::new(5.0, 0.0, 5.0), Lens::P1).translation,
+            offset: player_view(Vec3::ZERO, Lens::P1).translation,
             settings: VerdictSettings::default(),
             storeys: &Storeys::new(),
         };
@@ -2176,6 +2294,7 @@ mod tests {
                 focus: &focus,
                 footing,
                 eye: player_view(footing.position, Lens::P1).translation,
+                offset: player_view(Vec3::ZERO, Lens::P1).translation,
                 settings: VerdictSettings { obstruction, ..default() },
                 storeys: &Storeys::new(),
             };
@@ -2232,10 +2351,11 @@ mod tests {
     /// Parts held by the ground when only what stays in view can carry them.
     fn held(district: &District, seen: &Seen, masses: &Masses) -> Vec<bool> {
         let District { map, spaces, .. } = district;
-        let (eye, focus, settings) = (Vec3::ZERO, &seen.focus, VerdictSettings::default());
+        let (eye, offset) = (Vec3::ZERO, Vec3::ZERO);
+        let (focus, settings) = (&seen.focus, VerdictSettings::default());
         let footing = district.spawn();
         let storeys = &Storeys::new();
-        let scene = Scene { map, spaces, masses, focus, footing, eye, settings, storeys };
+        let scene = Scene { map, spaces, masses, focus, footing, eye, offset, settings, storeys };
         let assembly = &masses.assembly;
         let verdict = |i: usize| seen.verdicts.get(&assembly.parts()[i]).copied();
         let mut held: Vec<bool> =

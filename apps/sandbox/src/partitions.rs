@@ -1,10 +1,10 @@
-//! How high the ordinary walls between rooms stay, and the height that other cuts share with them.
+//! How high the walls between rooms and around stairs stay, and the height that other cuts share.
 //!
 //! These walls end at one low height above their floor. The project owner chose it after playing
 //! three policies, and the two others stay for comparison. [`InteriorWalls::settle`] says where
 //! such a wall ends for good. [`InteriorWalls::common_height`] gives facades, corners and
-//! buildings in front the same height. How much of the figure they hide never changes it: only a
-//! wall that would still hide the stair in use ends lower.
+//! buildings in front the same height. Neither the place of the figure nor how much of it they hide
+//! changes that, on a stair as anywhere else.
 //! What a wall is comes from [`crate::interior`].
 
 use bevy::prelude::*;
@@ -66,12 +66,15 @@ impl InteriorWalls {
     /// Elevation where a wall ends for good, below the cut of its storey. `None` leaves it to the
     /// rules that follow the figure.
     pub fn settle(&self, wall: Partition, cut: f32) -> Option<f32> {
-        // A stair needs its walls lowered flight by flight. The walls of a high hall hide too much
-        // at the height of its cut, and the outer ones open the building.
-        if !matches!(wall.divider, Divider::Rooms | Divider::Void) {
-            return None;
-        }
-        self.height(wall, cut)
+        // The walls of a high hall make its volume, and the outer ones open the building. The walls
+        // of a stair stay where the others do. At the cut of a storey they would hide its flights,
+        // so `Fixed` lowers them flight by flight.
+        let settled = match wall.divider {
+            Divider::Rooms | Divider::Void => true,
+            Divider::Stair => self.policy == Policy::FixedLow,
+            Divider::Hall | Divider::Outside => false,
+        };
+        settled.then(|| self.height(wall, cut)).flatten()
     }
 
     /// Height above its own floor that whatever is cut shares with the ordinary walls. The two

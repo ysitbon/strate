@@ -166,7 +166,8 @@ fn a_fixed_wall_ends_at_one_height_wherever_the_figure_is() {
     }
 }
 
-/// A long wall ends in one line, but for the pieces that give way for a stair.
+/// A long wall ends in one line. At the cut of its storey, the pieces beside a stair give way for
+/// it. At a common height, none does.
 #[test]
 fn the_pieces_of_a_wall_come_no_higher_than_one_another() {
     for (walls, height) in [(FIXED, STOREY), (LOW, 1.8), (InteriorWalls { low: 1.2, ..LOW }, 1.2)] {
@@ -201,7 +202,9 @@ fn the_pieces_of_a_wall_come_no_higher_than_one_another() {
                 }
             });
         }
-        assert!(level > 50 && lowered > 30, "{walls}: {level} level, {lowered} lowered");
+        assert!(level > 50, "{walls}: {level}");
+        assert_eq!(lowered > 30, walls == FIXED, "{walls}: {lowered} lowered");
+        assert!(walls == FIXED || lowered == 0, "{walls}: {lowered} lowered");
     }
 }
 
@@ -246,14 +249,16 @@ fn a_fixed_wall_leaves_nothing_in_the_air() {
     }
 }
 
-/// Stairs keep their contextual walls: the one in front of the flight still gives way.
+/// The wall in front of a flight is cut under every policy: for the figure on that flight, or with
+/// the walls of the rooms.
 #[test]
 fn a_stair_opens_under_every_policy() {
     for walls in [DYNAMIC, FIXED, LOW] {
         let place = Place::of(Layout::Scale).with_walls(walls);
         let look = place.look(place.at("residence/first/0/up", [2.1, -20.6]), &Look::default());
         let spine = &look.verdicts[&PartId::from_name("residence/first/spine/0")];
-        assert_eq!(spine.reason, Reason::Boundary, "{walls}");
+        let reason = if walls == LOW { Reason::Storey } else { Reason::Boundary };
+        assert_eq!(spine.reason, reason, "{walls}");
         // The posts and the walls of a high hall as well.
         let look = place.look(place.at("works/floor", [-27.0, 1.0]), &Look::default());
         let lowered = look.verdicts.values().filter(|v| v.reason == Reason::Boundary).count();

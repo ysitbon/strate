@@ -7,7 +7,7 @@ use bevy::math::Vec3Swizzles;
 use bevy::prelude::*;
 use strate_core::contract::Envelope;
 use strate_core::geometry::OrientedBox;
-use strate_core::space::Spaces;
+use strate_core::space::{Space, Spaces};
 use strate_core::structure::{Part, Role};
 use strate_core::surface::{Surface, WalkMap};
 
@@ -53,6 +53,9 @@ pub enum Divider {
 pub struct Partition {
     pub divider: Divider,
     pub floor: f32,
+    /// Elevation of the landing that the stair beside it leads up to, infinite without one. From
+    /// there on, the wall stands below the figure.
+    pub leads_to: f32,
 }
 
 /// A piece of a wall that borders something else than the next one.
@@ -80,13 +83,21 @@ impl Interior<'_> {
         let bounds = part.shape.bounds();
         let (foot, top) = (bounds.min.y, bounds.max.y);
         let stands = |[floor, _]: &&[f32; 2]| (floor - foot).abs() < BEARING;
-        let [floor, ceiling] = *self.storeys.iter().find(stands)?;
+        let Some([floor, ceiling]) = self.storeys.iter().find(stands).copied() else {
+            // In a hall, a stair climbs past landings that make no storey.
+            let turn =
+                self.in_hall(foot) && top > foot + DIVIDES && self.parts_flights(&part.shape);
+            let leads_to = self.leads_to(&part.shape, foot);
+            return turn.then_some(Partition { divider: Divider::Stair, floor: foot, leads_to });
+        };
         if top < floor + DIVIDES {
             return None;
         }
         let divider = if self.faces_outside(&part.shape) {
             Divider::Outside
-        } else if self.bounds_stair(&part.shape) {
+        } else if self.bounds_stair(&part.shape)
+            && (!self.in_hall(foot) || self.parts_flights(&part.shape))
+        {
             Divider::Stair
         } else if ceiling - floor > TALL {
             Divider::Hall
@@ -95,7 +106,35 @@ impl Interior<'_> {
         } else {
             Divider::Rooms
         };
-        Some(Partition { divider, floor })
+        let stair = divider == Divider::Stair;
+        let leads_to = if stair { self.leads_to(&part.shape, floor) } else { f32::INFINITY };
+        Some(Partition { divider, floor, leads_to })
+    }
+
+    /// Whether an elevation lies inside a storey as high as a hall, below its roof.
+    fn in_hall(&self, level: f32) -> bool {
+        self.storeys.iter().any(|[floor, top]| {
+            top.is_finite() && top - floor > TALL && level > floor - BEARING && level < *top
+        })
+    }
+
+    /// Whether a wall has a flight on both sides. In a hall, the one behind a stair closes the hall.
+    fn parts_flights(&self, shape: &OrientedBox) -> bool {
+        let Some((_, across)) = level_axes(shape) else { return false };
+        let flights = self.climbs_near(shape).flat_map(|space| &space.floors);
+        let flights = flights.filter_map(|id| self.map.surface(*id)).filter(|f| !f.is_flat());
+        let beside = flights.filter(|floor| shared(shape, floor).next().is_some());
+        let side = |floor: &Surface| across.dot(floor.boundary.center() - shape.center.xz());
+        let (low, high) =
+            beside.map(side).fold((0.0_f32, 0.0_f32), |(a, b), s| (a.min(s), b.max(s)));
+        low < 0.0 && high > 0.0
+    }
+
+    /// Where the stairs beside a wall end, when they go on above the floor it stands on.
+    fn leads_to(&self, shape: &OrientedBox, floor: f32) -> f32 {
+        let beside = |space: &&Space| self.sides(space, shape).next().is_some();
+        let ends = self.climbs_near(shape).filter(beside).map(|space| self.levels(space)[1]);
+        ends.filter(|end| *end > floor + BEARING).reduce(f32::max).unwrap_or(f32::INFINITY)
     }
 
     /// The pieces of a wall that runs along a stair for a part of its length only. Empty when it
@@ -103,9 +142,8 @@ impl Interior<'_> {
     pub fn stretches(&self, part: &Part) -> Vec<Stretch> {
         let shape = &part.shape;
         let foot = shape.bounds().min.y;
-        let high = |[floor, top]: &[f32; 2]| (floor - foot).abs() < BEARING && top - floor > TALL;
         let divider = self.partition(part).map(|wall| wall.divider);
-        if divider != Some(Divider::Stair) || self.storeys.iter().any(high) {
+        if divider != Some(Divider::Stair) || self.in_hall(foot) {
             return Vec::new();
         }
         let level = (0..3).filter(|&k| shape.axes()[k].y.abs() < 0.5);
@@ -171,24 +209,36 @@ impl Interior<'_> {
 
     /// Both ends of every side of a stair, as far as a part runs along it.
     fn beside_stairs(&self, shape: &OrientedBox) -> impl Iterator<Item = [Vec2; 2]> {
+        self.climbs_near(shape).flat_map(move |space| self.sides(space, shape))
+    }
+
+    fn sides(&self, space: &Space, shape: &OrientedBox) -> impl Iterator<Item = [Vec2; 2]> {
+        let floors = space.floors.iter().filter_map(|id| self.map.surface(*id));
+        floors.flat_map(move |floor| shared(shape, floor))
+    }
+
+    /// Elevations of the lowest and of the highest floor of a space.
+    fn levels(&self, space: &Space) -> [f32; 2] {
+        let floors = space.floors.iter().filter_map(|id| self.map.surface(*id));
+        let ranges = floors.map(Surface::elevation_range);
+        ranges.fold([f32::MAX, f32::MIN], |[a, b], (low, high)| [a.min(low), b.max(high)])
+    }
+
+    /// Stairs that a part may stand beside, by its elevation alone.
+    fn climbs_near(&self, shape: &OrientedBox) -> impl Iterator<Item = &Space> {
         let bounds = shape.bounds();
-        let climbs = self.spaces.iter().filter(move |space| {
-            let floors = || space.floors.iter().filter_map(|id| self.map.surface(*id));
-            let ranges = floors().map(Surface::elevation_range);
-            let (low, high) =
-                ranges.fold((f32::MAX, f32::MIN), |(a, b), (low, high)| (a.min(low), b.max(high)));
+        self.spaces.iter().filter(move |space| {
+            let [low, high] = self.levels(space);
             // The walls around its last landing stand on the next storey.
             let beside = bounds.max.y > low + DIVIDES && bounds.min.y < high + BEARING;
             high - low > CLIMB && beside
-        });
-        let floors = climbs.flat_map(|space| &space.floors);
-        floors.filter_map(|id| self.map.surface(*id)).flat_map(move |floor| shared(shape, floor))
+        })
     }
 
     /// Whether a space next to a part goes on above the ceiling of the storey.
     fn bounds_void(&self, shape: &OrientedBox, floor: f32) -> bool {
         let Some(print) = shape.footprint() else { return false };
-        let near = |space: &&strate_core::space::Space| {
+        let near = |space: &&Space| {
             let stands = space.floor_at(self.map, shape.center.xz()).map(|(_, level)| level);
             stands.is_some_and(|level| (level - floor).abs() < BEARING)
                 && space.outline.gap(&print) < BESIDE

@@ -54,6 +54,8 @@ mod silhouette;
 mod snapshot;
 mod spots;
 #[cfg(test)]
+mod stairwell;
+#[cfg(test)]
 mod steady;
 mod still;
 mod suspects;
