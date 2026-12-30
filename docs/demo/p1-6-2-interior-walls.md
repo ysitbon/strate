@@ -2,6 +2,8 @@
 
 **Decided: `fixed-low`, at 1.8 m.** The project owner played all three policies and kept this one. It is now the default, and [ADR-0003](../adr/ADR-0003-player-visibility.md#walls-between-rooms) records the rule. `dynamic` and `fixed` stay available for comparison.
 
+**Since then, everything that is cut shares that height**: facades, corners, buildings in front and walls beside a stair. See the [sixth review](p1-6-2-results.md#sixth-review-cuts-at-one-height). The pictures and figures of this page were made before, when only the walls between rooms had it.
+
 A building already cuts its walls at the height of the storey, 2.35 m above the floor in the residence. The walls that hid the room in use or the next steps then dropped to 0.8 m, and rose again later. This page compares that second step with walls that never move.
 
 | Policy | Walls between rooms |

@@ -2,7 +2,7 @@
 
 A building now shows the storey in use like a plan with walls, and hides everything above it. The view stays steady on stairs, along the walls as well as in the middle of the flights.
 
-**Delivered for a fifth review.** The project owner played the four versions before this one. The fourth was better, and [interiors, stairs and terraces still lost their boundaries](#fourth-review-places-that-keep-their-boundaries). This one corrects them and keeps the rest. The owner decides after [playing it](#play-it). Every figure below comes from scripts and tests. The physical world did not change: no part, collision, support, route or identifier moved.
+**Delivered for a new review.** The project owner played every version before this one. The last one [cut connected walls at different heights](#sixth-review-cuts-at-one-height), and industrial places lost too much. This one corrects both. The owner decides after [playing it](#play-it). Every figure below comes from scripts and tests. The physical world did not change: no part, collision, support, route or identifier moved.
 
 ```sh
 cargo run --release -- --layout scale   # the section at human scale
@@ -15,7 +15,116 @@ cargo run --release                     # the P1 district
 | ![Half landing before](captures/p1-6-2/half-landing-before.jpg) | ![Half landing after](captures/p1-6-2/half-landing.jpg) |
 | ![Street entrance before](captures/p1-6-2/entrance-before.jpg) | ![Street entrance after](captures/p1-6-2/entrance.jpg) |
 
-**Since the fifth review, the walls between rooms stay at 1.8 m** and no longer follow the figure. The project owner chose this among [three policies](p1-6-2-interior-walls.md), and the key **I** still compares them. The pictures, clips and figures below were made before, with walls that follow the figure: add `--interior-walls dynamic` to get that view.
+**Since the fifth review, the walls between rooms stay at 1.8 m** and no longer follow the figure. The project owner chose this among [three policies](p1-6-2-interior-walls.md), and the key **I** still compares them. The pictures, clips and figures from the fourth review down were made before, with walls that follow the figure: add `--interior-walls dynamic` to get that view.
+
+## Sixth review: cuts at one height
+
+The project owner played `fixed-low` at 1.8 m and found its cuts out of step with the rest: facades far below the walls that meet them, walls beside a stair above theirs, posts and stairs that had lost their parts. Every cut now ends at 1.8 m above its floor. It only goes down to 0.8 m where a cut at 1.8 m would hide half of the figure, or the flight in use. [ADR-0003](../adr/ADR-0003-player-visibility.md#one-height) holds the rule.
+
+In every picture, commit `22aae57` is on the left and the new version on the right, from the same place and the same walk.
+
+**Rear room of the residence** (capture 16-1)
+
+![Rear room, before and after](captures/p1-6-2/cuts-rear-room.jpg)
+
+**Corridor beside the stair** (16-2)
+
+![Corridor, before and after](captures/p1-6-2/cuts-corridor.jpg)
+
+**Entrance** (16-3)
+
+![Entrance, before and after](captures/p1-6-2/cuts-entrance.jpg)
+
+**Kiosk and shop in front of the street** (16-4)
+
+![Street, before and after](captures/p1-6-2/cuts-street.jpg)
+
+**Hall of the works** (17-1)
+
+![Hall of the works, before and after](captures/p1-6-2/cuts-hall.jpg)
+
+**Stair of the works**, +7.9 m (17-2)
+
+![Stair of the works, before and after](captures/p1-6-2/cuts-stairs.jpg)
+
+**Upper passage**, +17.0 m (17-3)
+
+![Upper passage, before and after](captures/p1-6-2/cuts-passage.jpg)
+
+| Walk between these places | Before and after, side by side |
+|---|---|
+| From the entrance to the corridor, the rear room and the stair | [from-the-door-to-the-rear-room](clips/p1-6-2/cuts-from-the-door-to-the-rear-room.mp4) |
+| From the kiosk, under the viaduct, into the works | [from-the-kiosk-to-the-works](clips/p1-6-2/cuts-from-the-kiosk-to-the-works.mp4) |
+| Up the first flights of the works | [up-the-stairs-of-the-works](clips/p1-6-2/cuts-up-the-stairs-of-the-works.mp4) |
+| Through the upper passage | [through-the-high-passage](clips/p1-6-2/cuts-through-the-high-passage.mp4) |
+
+### Part by part
+
+Heights are elevations. *Near* and *far* are taken from the camera.
+
+| Capture | Parts | Kind | Decided before | Before | Now |
+|---|---|---|---|---|---|
+| 16-1 | `0/north`: piers, panes, sills and `post/0/5` | Far facade of the storey | Lintels in front of the figure were removed, and panes with them. Piers and posts stayed. | Posts 3.0, piers 2.40, one at 1.80, panes gone | All of it at 1.80 |
+| 16-1 | `0/core/west` | Wall beside a stair | Low, for the flight behind it | 0.80 | 1.80 |
+| 16-2 | `0/core/west`, `0/core/east` | Walls beside a stair | Back wall of a stair: whole. The other with the storey. | 3.0 and 2.35 | 1.80 |
+| 16-2 | `0/north/pier/2/0` | Far facade | Cut as the end of a partition | 1.80 | Whole, 2.40, like its neighbors |
+| 16-3 | `0/south`: piers, sills, corners; the porch | Near facade | Near side: always 0.8 m | 0.80, porch 2.35 | 1.80 |
+| 16-4 | Kiosk, kiosk row and shop | Buildings in front | Foot of a wing: always 0.8 m | 0.80 | 1.80 |
+| 17-1 | `works/stairs/post/4` | Frame of a stair, in a hall | In front of the figure, like a wall | 0.80 | Whole up to the cut of the hall, 17.35 |
+| 17-1 | `works/east`: bases, both sides of the door, `column/0`; booth and piers of the viaduct | Near facade of the hall, building in front | Near side: always 0.8 m | 0.80 | 1.80 |
+| 17-2 | `works/stairs/post/3`, `post/4` | Frame of the stair | In front of the figure; hides a flight | 6.05 on this walk, and 0.80 | Whole up to the cut of the hall |
+| 17-2 | `works/stairs/spine/1` | Wall behind the flight in use | Hides the flight behind it, which is not in use | 9.30 | Whole, 18.0 |
+| 17-2 | Deck `works/head`, beam `edge/1` | Floor above, connection to the frame | Above the room, and in front of the figure: hidden, although they cover nothing needed | Gone | Whole |
+| 17-3 | Posts of the gatehouse | Frame of a passage | Near side: always 0.8 m | Four of six at 17.80 | Whole, 20.25 to 20.40 |
+| 17-3 | Residence, fifth storey: facade, panes, piers, stair wall | Building in front | Foot of a wing: always 0.8 m | 17.80, panes gone | 18.80 |
+
+**The stair of the works was complete all along.** Its posts, beams, rear wall and upper landing exist in the world. The view had removed them: four rules, each for its own reason. They are in the last rows of the table.
+
+### Why heights still differ
+
+- **Far and near facades.** The far one hides nothing, so it stays whole with its lintels, until a part of it comes in front.
+- **0.8 m beside a flight in use.** The first piece of the wall between two flights still hides the steps at 1.8 m, as on capture 16-2.
+- **Halls.** The works keep their height of 17 m. Only their near side is cut.
+- **`works/bench/east`** is 1.1 m high in the world. It is not raised.
+- **The footbridge of the works** is still hidden from the stair at +7.9 m. It passes in front of the figure and hides a flight.
+
+### Missing from the building, not from the view
+
+- The frame of the stair of the works has beams on its two short sides only. Nothing links the posts along the flights.
+- The kerb and the guard at the foot of that stair stop at 1.1 m. No wall stands on them.
+
+The two open edges [found in the fourth review](#missing-from-the-building-not-from-the-view) are still there.
+
+### What it costs
+
+All 1330 places of the walkways, 1.5 m apart, without the silhouette and the local opening.
+
+| | Before | Now |
+|---|---|---|
+| Uneven joints between walls that meet, within 25 m of the figure, per view | 8.3 of 138 | **5.7** of 139 |
+| The same, in the residence | 28.1 of 203 | **15.9** of 206 |
+| Figure more than half hidden | 3.9 % | 5.0 % |
+| The same, residence / works | 8.9 / 4.1 % | 11.0 / 5.5 % |
+| Figure in full view | 76 % | 70 % |
+| Ground around the feet hidden | 12 % | 16 % |
+| Doorways within 5 m hidden | 19 % | 23 % |
+| Moves of all parts on the way to these places, 60 Hz | 4346 | 4150 |
+| Most moves of one part on that way | 3 | 2 |
+| **Decision**, 95th / 99th percentile | 2.12 to 2.15 / 3.40 ms | 2.36 to 2.39 / 3.68 ms |
+| **Frame**, 95th / 99th percentile | 6.9 to 7.2 / 7.4 to 7.9 ms | 6.9 to 7.1 / 7.5 to 7.7 ms |
+| **GPU**, median | 0.57 to 0.58 ms | 0.57 to 0.58 ms |
+
+A decision costs about 0.25 ms more at these percentiles, and is taken every 0.2 m of walk. Frames, GPU time, draw calls (500), meshes (151) and materials (17) are the same. Two runs of each version in turn, three passes each, at 1600 × 900, next to a running copy of the game.
+
+**The price is ground.** Higher facades hide more of the floor near the feet: 16 % of it on average, from 12 %. Posts that stay whole cross the figure in the works. Its silhouette shows there.
+
+With 1.8 m everywhere, the figure is more than half hidden in 22 % of the residence. The fallback at 0.8 m brings this to 11.0 %, and what remains comes from the walls between rooms, which were chosen fixed.
+
+`dynamic` and `fixed` still show what they did, but for 0.1 % of their decisions: a pier at the end of a facade now follows that facade.
+
+### The camera will turn
+
+`cuts.rs` puts the camera on eight sides of every place. Nothing hangs in the air, cuts keep the two heights, and the sides of a door agree. Nothing in the view of a player changed: the camera does not turn yet. [ADR-0003](../adr/ADR-0003-player-visibility.md#one-height) lists what still assumes one side.
 
 ## Fourth review: places that keep their boundaries
 
@@ -328,6 +437,16 @@ Two of these checks changed in this review. The exception for the wall just left
 - The house beside the terrace ends at the edge of the terrace, and nothing stands in its doorway.
 - Four walks there, back, and there again, at three rates: no part moves more than twice on the way, nothing moves at rest, and both arrivals look the same.
 
+`cuts.rs` covers the sixth review:
+
+- the parts marked on the captures end at the expected height;
+- from every walkway and with the camera on eight sides, nothing hangs in the air, near walls and facades end at 1.8 or 0.8 m, and both sides of two doors agree;
+- the frame of the stair of the works stays whole;
+- a wall right in front of the figure goes down to 0.8 m, then back to 1.8 m;
+- on the four walks above, at three rates, no part moves more than twice.
+
+Two tests expect 1.8 m where they expected 0.8 m, and the back wall of a stair is now 1.8 m high on its first steps. One test held that the default policy changes nothing but the walls between rooms. It now holds for `fixed` only.
+
 A test also compares the 766 pieces of guardrail of both layouts with the floor each one was made for. `steady.rs` now also checks that a rail leaves with its floor. In `coherence.rs`, rails are therefore no longer compared with the posts they touch.
 
 A small angled building checks that the tall wing in front is cut, its cornice goes, and the low wing stays with its plinth.
@@ -336,7 +455,7 @@ Two older tests changed. A mass in front of a room is now expected to keep its f
 
 Another test in `climb.rs` stands on each flight of both stairs of the residence, at nine places on each, and checks how much of the wall between them is drawn. A small house with two halves at different levels checks that a storey is read from its slabs. The passage from one state to another has its own tests. The older tests still run on both layouts and every foundry stage: no floor in use gives way, nothing floats, decisions settle, and the walk is the same with any view.
 
-340 tests pass, with formatting and Clippy.
+360 tests pass, with formatting and Clippy.
 
 ## Rest and cost
 
@@ -405,7 +524,8 @@ About five minutes, with `--layout scale`.
 9. Leave by the upper door, then come back through the works: catwalk, stairs, hall. Nothing should float or stand above a cut wall.
 10. Go out under the viaduct, into the passage, then to the street. The buildings in front should keep a low outline all the way. Come back to one spot of the street from both sides: it should look the same.
 11. Press F9 to compare with the older techniques, and F4 to see the city without any handling.
-12. Press F12 wherever the picture is wrong, and send the folder.
+12. Go back to the places of the [sixth review](#sixth-review-cuts-at-one-height): connected walls should end in one line, and the stair of the works should stand complete.
+13. Press F12 wherever the picture is wrong, and send the folder.
 
 Then run the P1 district without `--layout`. Visit the second crossing, the gallery, the nave and the Toll House.
 
@@ -414,6 +534,7 @@ Questions for the review: does a wall that fades distract you less than one that
 ## Limits
 
 - **Not accepted in play yet.**
+- **A cut at 1.8 m hides more ground** behind facades than one at 0.8 m. See [what it costs](#what-it-costs).
 - **Two edges are open in the building itself**, behind the half landings and above the court. See [above](#missing-from-the-building-not-from-the-view).
 - **Walls inside a storey now hide a little more of the next rooms.** This is the choice of this review: the boundary comes first.
 - **A wall in front of a landing drops while the figure is on it**, and rises after the first steps up.

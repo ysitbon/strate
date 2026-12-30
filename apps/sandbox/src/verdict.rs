@@ -40,8 +40,8 @@ pub enum Reason {
 pub enum Treatment {
     /// Leaves the view entirely.
     Hidden,
-    /// Keeps what lies below the cut height, measured from the nearest floor being shown.
-    CutAlongFloors,
+    /// Keeps what lies below this height, measured from the nearest floor being shown.
+    CutAlongFloors(f32),
     /// Keeps what lies below one elevation.
     CutAt(f32),
 }
@@ -59,6 +59,7 @@ impl Verdict {
         let lower = match (self.treatment, other.treatment) {
             (Treatment::Hidden, kept) => kept != Treatment::Hidden,
             (Treatment::CutAt(own), Treatment::CutAt(kept)) => own < kept,
+            (Treatment::CutAlongFloors(own), Treatment::CutAlongFloors(kept)) => own < kept,
             _ => false,
         };
         self.reason < other.reason || (self.reason == other.reason && lower)
@@ -70,7 +71,8 @@ pub type Verdicts = BTreeMap<PartId, Verdict>;
 
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
 pub struct VerdictSettings {
-    /// Height of the walls left standing along the ground being shown, in meters.
+    /// Height left of what still hides the figure or its next steps at the common height, in
+    /// meters.
     pub cut_height: f32,
     /// Share of an area that one building must hide before it gives way.
     pub obstruction: f32,
@@ -80,6 +82,13 @@ pub struct VerdictSettings {
 impl Default for VerdictSettings {
     fn default() -> Self {
         Self { cut_height: 0.8, obstruction: 0.06, walls: InteriorWalls::default() }
+    }
+}
+
+impl VerdictSettings {
+    /// Height above its own ground at which whatever is cut ends.
+    pub fn common_height(&self) -> f32 {
+        self.walls.common_height().unwrap_or(self.cut_height)
     }
 }
 
@@ -114,6 +123,16 @@ const NEAR_EYE: f32 = 1.0;
 const FAR: f32 = -1.0;
 /// Heights at which a floor must not cover the figure, in meters.
 const BODY: [f32; 2] = [0.9, 1.6];
+/// Heights and half width at which the figure is looked at behind a cut, in meters.
+const FIGURE: [f32; 5] = [0.2, 0.6, 1.0, 1.4, 1.7];
+const SHOULDERS: f32 = 0.2;
+/// Share of the figure that may stay hidden behind a cut, before and after it was lowered.
+const COVERED: [f32; 2] = [0.5, 0.3];
+/// Half width up to which a post or a beam of an open frame stays: it never hides a route, and the
+/// local opening shows the figure behind it.
+const SLENDER: f32 = 0.35;
+/// Two parts whose axes are closer than this belong to the same facade, in meters.
+const ALIGNED: f32 = 0.4;
 /// Distance from the middle of a wall to the floor behind it, in meters.
 const BEHIND: f32 = 0.6;
 /// Distance between the points at which a wall beside a stair is judged, in meters.
@@ -134,10 +153,19 @@ const BELOW: [f32; 2] = [0.1, 0.15];
 /// Climb from which a floor is left behind, on the way down and on the way up. Until then, walls
 /// in front of it are cut low enough to show it.
 const LEFT: [f32; 2] = [0.9, 1.4];
+/// Climb from which the wall behind a flight stands whole again, and below which it no longer
+/// does, in meters.
+const FRAMED: [f32; 2] = [0.6, 0.3];
 /// Shortest wall that closes a side of a floor, in meters.
 const CLOSING: f32 = 1.2;
 /// Share of the widest plate of a building from which another one makes a storey.
 const PLATE: f32 = 0.2;
+/// Height of a storey from which it is a hall, in meters.
+const TALL: f32 = 3.9;
+/// How far the frame above an area may stand out from it, in meters.
+const PROUD: f32 = 0.4;
+/// How far a detail may stand above what is left to hold it, in meters.
+const LOOSE: f32 = 0.25;
 /// Share of the smaller of two outlines from which one stands on the other.
 const OVERLAP: f32 = 0.1;
 /// Height left to climb when the storey above opens, in meters.
@@ -762,6 +790,15 @@ impl Scene<'_> {
                 propose("above the storey", i, OVERHEAD);
             }
         }
+        let shared = self.settings.walls.common_height().is_some();
+        let climbing = climbs.iter().any(|floor| floor.id == self.footing.surface);
+        // From the first steps, a wall at the common height still stands well above the figure.
+        let framed = |i: usize, storey: &Storey| {
+            let part = &self.masses.assembly.parts()[i];
+            let whole = !previous.is_empty() && !previous.contains_key(part);
+            let climbed = self.footing.position.y - storey.floor;
+            climbing && climbed > FRAMED[usize::from(whole)]
+        };
         for (&building, storey) in self.storeys {
             let backs = |i: &usize, highest: f32| {
                 let mut floors = climbs.iter().filter(|f| f.elevation_range().1 > highest);
@@ -770,12 +807,18 @@ impl Scene<'_> {
             // A flight climbs up to the cut. The walls beside it would vanish there. Those of a
             // stair further away enclose it from every side. In the stair in use, the one on this
             // side is in the way.
-            let cut = storey.cut();
+            let cut = self.cut(storey);
+            let ordinary = self.common(storey).is_some();
             let mut flights = self.flights(building, cut);
             flights.retain(|flight| climbs.iter().all(|climb| climb.id != flight.id));
+            // At the common height, a wall still encloses a flight that ends below.
+            flights.retain(|flight| !ordinary || flight.elevation_range().1 > cut + TOUCH);
             let whole = |i: &usize| {
-                backs(i, cut - STATURE)
-                    || flights.iter().any(|flight| self.flanks(*i, flight))
+                (if ordinary {
+                    framed(*i, storey) && backs(i, f32::MIN)
+                } else {
+                    backs(i, cut - STATURE)
+                }) || flights.iter().any(|flight| self.flanks(*i, flight))
                     || self.is_outer(*i, building, FAR)
                     || settled.contains_key(i)
             };
@@ -783,27 +826,32 @@ impl Scene<'_> {
                 let treatment = Treatment::CutAt(cut);
                 propose("cut of the storey", i, Verdict { treatment, reason: Reason::Storey });
             }
-            for i in self.near_side(building).filter(|i| !backs(i, f32::MIN)) {
-                let level = storey.floor + self.settings.cut_height;
-                if let Some(verdict) = self.lowered(i, level, Reason::Boundary) {
-                    propose("near side", i, verdict);
-                }
+            let near = self.near_side(building).filter(|i| {
+                // At the corner with a far side, a detail goes with its wall and a post stays.
+                let corner = shared && self.is_outer(self.facade_of(*i), building, FAR);
+                !backs(i, f32::MIN) && !corner && !self.is_free(*i)
+            });
+            let near: Vec<usize> = near.collect();
+            for (i, verdict) in self.reduced(&near, previous, |i, height| {
+                self.lowered(i, storey.floor, height, Reason::Boundary)
+            }) {
+                propose("near side", i, verdict);
             }
         }
         for (&i, &level) in &settled {
-            if let Some(verdict) = level.and_then(|at| self.lowered(i, at, Reason::Storey)) {
+            if let Some(verdict) = level.and_then(|at| self.lowered(i, at, 0.0, Reason::Storey)) {
                 propose("interior walls", i, verdict);
             }
         }
         for (&i, &limit) in &limited {
-            if let Some(verdict) = self.lowered(i, limit, Reason::Storey) {
+            if let Some(verdict) = self.lowered(i, limit, 0.0, Reason::Storey) {
                 propose("interior walls", i, verdict);
             }
         }
         let mut leaving: BTreeMap<usize, Vec<&Patch>> = BTreeMap::new();
         let mut singles = Vec::new();
         for patch in &self.focus.patches {
-            for i in self.overhead(patch) {
+            for i in self.overhead(patch).into_iter().filter(|i| !self.clears(patch, &route, *i)) {
                 propose("above the room", i, OVERHEAD);
             }
             let Front { wings, parts } = self.in_front(patch, previous);
@@ -814,9 +862,12 @@ impl Scene<'_> {
         }
         // Only the places it hides settle how a wing leaves, whatever their order.
         for (&wing, hidden) in &leaving {
-            for (i, verdict) in self.leaves(&self.masses.wings[wing], hidden) {
+            for (i, verdict) in self.leaves(&self.masses.wings[wing], hidden, previous) {
                 propose("wing in front", i, verdict);
             }
+        }
+        for (i, verdict) in self.facades(&singles, previous) {
+            propose("same facade", i, verdict);
         }
         for (i, verdict) in singles {
             if !self.mass(i).wing.is_some_and(|w| leaving.contains_key(&w)) {
@@ -858,6 +909,124 @@ impl Scene<'_> {
     /// Storey in use of the building that a mass belongs to.
     fn storey(&self, i: usize) -> Option<&Storey> {
         self.storeys.get(&self.mass(i).building?)
+    }
+
+    /// Where the walls of a storey end, when all of them end at the common height. A storey as high
+    /// as a hall, or open to the sky, has no such line.
+    fn common(&self, storey: &Storey) -> Option<f32> {
+        let height = self.settings.walls.common_height()?;
+        let ordinary = storey.floor.is_finite() && storey.ceiling - storey.floor <= TALL;
+        ordinary.then(|| storey.cut().min(storey.floor + height))
+    }
+
+    fn cut(&self, storey: &Storey) -> f32 {
+        self.common(storey).unwrap_or(storey.cut())
+    }
+
+    /// Whether a part belongs to the open frame of a hall or of a passage: a post or a beam too
+    /// thin to hide more than a piece of the figure, and not set in a wall that is cut.
+    fn is_free(&self, i: usize) -> bool {
+        let mass = self.mass(i);
+        let set_in = |j: usize| {
+            let wall = self.mass(j);
+            let shared =
+                wall.bounds.max.y.min(mass.bounds.max.y) - wall.bounds.min.y.max(mass.bounds.min.y);
+            wall.role == Role::Wall && shared > self.settings.common_height()
+        };
+        matches!(mass.role, Role::Column | Role::Beam)
+            && mass.girth <= SLENDER
+            && self.settings.walls.common_height().is_some()
+            && self.storey(i).is_some_and(|storey| self.common(storey).is_none())
+            && !self.hosts_near(&mass.bounds).any(set_in)
+    }
+
+    /// Share of the figure behind some masses, each one cut at an elevation.
+    fn covered(&self, masses: &[(usize, f32)]) -> f32 {
+        let feet = self.footing.position;
+        let side = (self.eye - feet).xz().normalize_or_zero().perp() * SHOULDERS;
+        let points = FIGURE
+            .into_iter()
+            .flat_map(|y| [-1.0, 0.0, 1.0].map(|k| feet + Vec3::new(side.x * k, y, side.y * k)));
+        let points: Vec<Vec3> = points.collect();
+        let sight = Sight::over(self.eye, points.iter().copied());
+        let near = masses.iter().filter(|(i, _)| !sight.misses(self.mass(*i), 0.0));
+        let near: Vec<&(usize, f32)> = near.collect();
+        let hidden = |at: &&Vec3| near.iter().any(|(i, level)| self.hides(*i, **at, *level));
+        points.iter().filter(hidden).count() as f32 / points.len() as f32
+    }
+
+    /// Whether what is left of a mass below an elevation hides a point.
+    fn hides(&self, i: usize, at: Vec3, level: f32) -> bool {
+        let from = self.clear_of(at, AT_FOOT);
+        let reach = self.eye - from;
+        let share = ((level - from.y) / reach.y).min(1.0);
+        share > 0.0 && self.mass(i).solid.meets_segment(from, from + reach * share, 0.0)
+    }
+
+    /// Whether some masses, cut as asked, still hide too much of the figure. Those that were cut
+    /// lower stay so a little longer.
+    fn obstructs(&self, cuts: &[(usize, Verdict)], previous: &Verdicts) -> bool {
+        let level = |i: usize, verdict: &Verdict| {
+            let bounds = self.mass(i).bounds;
+            self.kept(*verdict, bounds.min.midpoint(bounds.max).xz())
+        };
+        let levels: Vec<(usize, f32)> = cuts.iter().map(|(i, v)| (*i, level(*i, v))).collect();
+        let was_low = |(i, now): &(usize, f32)| {
+            let former = previous.get(&self.masses.assembly.parts()[*i]);
+            let former = former.filter(|v| v.treatment != Treatment::Hidden);
+            former.is_some_and(|v| level(*i, v) < now - TOUCH)
+        };
+        self.covered(&levels) >= COVERED[usize::from(levels.iter().any(was_low))]
+    }
+
+    /// Cuts some masses at the common height, or all of them lower while they hide the figure.
+    fn reduced(
+        &self,
+        masses: &[usize],
+        previous: &Verdicts,
+        cut: impl Fn(usize, f32) -> Option<Verdict>,
+    ) -> Vec<(usize, Verdict)> {
+        let at = |height| -> Vec<(usize, Verdict)> {
+            masses.iter().filter_map(|&i| Some((i, cut(i, height)?))).collect()
+        };
+        let [common, low] = [self.settings.common_height(), self.settings.cut_height];
+        let cuts = at(common);
+        if low < common && self.obstructs(&cuts, previous) { at(low) } else { cuts }
+    }
+
+    /// The rest of the facades that lose a part for what they hide. A window, its lintel and the
+    /// post beside it end together.
+    fn facades(&self, singles: &[(usize, Verdict)], previous: &Verdicts) -> Vec<(usize, Verdict)> {
+        let mut out = Vec::new();
+        for &(i, verdict) in singles {
+            let Some((building, storey)) =
+                self.mass(i).building.and_then(|b| Some((b, self.storeys.get(&b)?)))
+            else {
+                continue;
+            };
+            let here = self.mass(i).bounds.min.y < storey.ceiling - BEARING;
+            let level = self.common(storey).filter(|_| here && self.is_outer(i, building, FAR));
+            let Some(level) = level else { continue };
+            let solid = &self.mass(i).solid;
+            let (axis, level_axis) = lengthwise(solid);
+            if !level_axis {
+                continue;
+            }
+            let across = axis.xz().normalize_or_zero().perp();
+            let along = |j: &usize| {
+                let mass = self.mass(*j);
+                let offset = (mass.solid.center - solid.center).xz();
+                offset.dot(across).abs() < ALIGNED
+                    && mass.bounds.min.y < storey.ceiling
+                    && mass.bounds.max.y > level
+                    && self.is_outer(*j, building, FAR)
+            };
+            let parts: Vec<usize> = (0..self.masses.masses.len()).filter(along).collect();
+            out.extend(self.reduced(&parts, previous, |j, height| {
+                self.lowered(j, storey.floor, height, verdict.reason)
+            }));
+        }
+        out
     }
 
     /// Whether an area climbs by more than a person looks over. Its floors then hide one another
@@ -950,6 +1119,16 @@ impl Scene<'_> {
         Route { flights: climbs.iter().map(flight).collect(), near, close }
     }
 
+    /// Whether a mass gives way for a floor of a stair. On a flight, a wall does not yet for the one
+    /// after the next landing: it stands behind the figure, and says where the stair goes on.
+    fn counts(&self, mass: &Mass, floor: &Surface) -> bool {
+        let used = self.footing.surface;
+        mass.role != Role::Wall
+            || self.map.surface(used).is_none_or(Surface::is_flat)
+            || floor.id == used
+            || self.map.exits(used).any(|portal| portal.other(used) == floor.id)
+    }
+
     /// Whether a mass hides a good part of a flight still to climb, and the floors around the feet
     /// that it hides. A mass that already gave way does so a little sooner.
     fn blocks(&self, route: &Route, mass: &Mass, gone: bool) -> (bool, BTreeSet<SurfaceId>) {
@@ -957,7 +1136,8 @@ impl Scene<'_> {
         let hides = |at| mass.solid.meets_segment(self.clear_of(at, AT_FOOT), self.eye, 0.0);
         // The step right below is still where the figure stands.
         let matters = |at: Vec3| at.y >= self.footing.position.y - BELOW[k];
-        let ahead = route.flights.iter().any(|(floor, points, sight)| {
+        let mut flights = route.flights.iter().filter(|(floor, ..)| self.counts(mass, floor));
+        let ahead = flights.any(|(floor, points, sight)| {
             let used = floor.id == self.footing.surface;
             let counts = |at: &&Vec3| (used || matters(**at)) && hides(**at);
             !sight.misses(mass, 0.0)
@@ -1054,8 +1234,10 @@ impl Scene<'_> {
             let former = former.filter(|v| v.reason == Reason::Boundary);
             let hides = |at| mass.solid.meets_segment(self.clear_of(at, AT_FOOT), self.eye, 0.0);
             let (ahead, mut spots) = self.blocks(route, mass, former.is_some());
-            spots.extend(former.and_then(|_| self.holds_landing(route, i)));
-            if !(ahead || !spots.is_empty()) || self.is_guard(i) {
+            let held = former.and_then(|_| self.holds_landing(route, i));
+            let landing = held.is_some();
+            spots.extend(held);
+            if !(ahead || !spots.is_empty()) || self.is_guard(i) || self.is_free(i) {
                 continue;
             }
             let mut lowest = [f32::MAX; 2];
@@ -1068,7 +1250,9 @@ impl Scene<'_> {
                     }
                 }
             };
-            for (floor, points, sight) in grids {
+            for (floor, points, sight) in
+                grids.iter().filter(|(floor, ..)| self.counts(mass, floor))
+            {
                 let hidden = || points.iter().filter(|p| hides(**p)).count() as f32;
                 if !sight.misses(mass, 0.0) && hidden() >= SHARE[1] * points.len() as f32 {
                     serves(floor);
@@ -1081,16 +1265,23 @@ impl Scene<'_> {
                 // to that floor, it is in the way like any other.
                 let arrived = feet.y >= storey.floor - BELOW[1];
                 let stands_here = arrived && mass.bounds.min.y >= storey.floor - BEARING;
-                let low = if stands_here { low.max(storey.floor) } else { low };
-                low + self.settings.cut_height
+                if stands_here { low.max(storey.floor) } else { low }
             });
+            let [common, low] = [self.settings.common_height(), self.settings.cut_height];
+            let was_low = former.is_some_and(
+                |v| matches!(v.treatment, Treatment::CutAt(at) if at < strict + common - TOUCH),
+            );
+            // A flight shows from its first step on. The ground beside a wall does not have to.
+            let covered = || self.covered(&[(i, strict + common)]) >= COVERED[usize::from(was_low)];
+            let height = if ahead || landing || covered() { low } else { common };
             // It stays where it was cut as long as that still makes sense.
             let level = match former.map(|v| v.treatment) {
-                Some(Treatment::CutAt(level)) => level.clamp(loose.min(strict), strict),
+                Some(Treatment::CutAt(level)) => (level - height).clamp(loose.min(strict), strict),
                 _ => strict,
             };
-            let level = if storey.floor.is_finite() { level } else { f32::NEG_INFINITY };
-            out.extend(self.lowered(i, level, Reason::Boundary).map(|verdict| (i, verdict)));
+            let floor = if storey.floor.is_finite() { level } else { f32::NEG_INFINITY };
+            let verdict = self.lowered(i, floor, height, Reason::Boundary);
+            out.extend(verdict.map(|verdict| (i, verdict)));
         }
         out
     }
@@ -1117,9 +1308,10 @@ impl Scene<'_> {
             let near = near.into_iter().filter(whole);
             near.filter(move |i| self.runs_behind(*i, floor, high)).map(move |i| (i, high))
         });
-        let walls: Vec<(usize, f32)> = walls.filter(|(i, _)| !asked(i)).collect();
+        let concerned = |i: &usize| now.contains_key(i) && !asked(i);
+        let walls: Vec<(usize, f32)> = walls.filter(|(i, _)| concerned(i)).collect();
         for (i, level) in walls {
-            // The height it will have once its own storey opens, so that it moves once.
+            // The height it will have at the next landing, so that it moves once.
             let treatment = Treatment::CutAt(level + self.settings.cut_height);
             chosen.insert(i, Verdict { treatment, reason: Reason::Storey });
         }
@@ -1160,7 +1352,7 @@ impl Scene<'_> {
     fn ceilings(&self) -> BTreeMap<usize, f32> {
         let feet = self.footing.position.xz();
         let limited = self.storeys.iter().filter(|(_, storey)| storey.ceiling.is_finite());
-        let mut out: BTreeMap<_, _> = limited.map(|(b, storey)| (*b, storey.cut())).collect();
+        let mut out: BTreeMap<_, _> = limited.map(|(b, storey)| (*b, self.cut(storey))).collect();
         for patch in &self.focus.patches {
             let space = patch.space.and_then(|id| self.spaces.get(id));
             let Some(space) = space.filter(|s| s.height.is_finite()) else {
@@ -1230,11 +1422,12 @@ impl Scene<'_> {
             && !self.masses.buildings[building].holds(beyond, center.y, 0.0)
     }
 
-    /// How a mass that gives way is cut at one elevation. What is lower than that stays.
-    fn lowered(&self, i: usize, level: f32, reason: Reason) -> Option<Verdict> {
+    /// How a mass that gives way is cut at a height above a floor. What is lower than that stays.
+    fn lowered(&self, i: usize, floor: f32, height: f32, reason: Reason) -> Option<Verdict> {
         let mass = self.mass(i);
+        let level = floor + height;
         let treatment = if !level.is_finite() {
-            Treatment::CutAlongFloors
+            Treatment::CutAlongFloors(height)
         } else if mass.bounds.max.y <= level {
             return None;
         } else if mass.bounds.min.y >= level - BEARING {
@@ -1252,6 +1445,27 @@ impl Scene<'_> {
         near.into_iter()
             .filter_map(|id| assembly.index(id))
             .filter(|&i| assembly.host(i) == i && self.mass(i).role != Role::Foundation)
+    }
+
+    /// Whether a part tops an area inside the open volume of a hall and hides nothing that
+    /// matters: the frame of a stair, a landing further up. What spans the hall is no part of it.
+    fn clears(&self, patch: &Patch, route: &Route, i: usize) -> bool {
+        let hall = |storey: &Storey| {
+            self.common(storey).is_none() && self.mass(i).bounds.max.y < storey.cut()
+        };
+        let space = patch.space.and_then(|id| self.spaces.get(id));
+        let within = |p: &Vec3| space.is_some_and(|s| s.outline.contains(p.xz(), PROUD));
+        let high = self.mass(i).solid.corners().iter().all(within)
+            && self.settings.walls.common_height().is_some()
+            && self.storey(i).is_some_and(hall);
+        let hides = |at| self.hides(i, at, f32::INFINITY);
+        high && {
+            let (ahead, spots) = self.blocks(route, self.mass(i), true);
+            !ahead
+                && spots.is_empty()
+                && !patch.samples.iter().any(|s| hides(s.at))
+                && self.covered(&[(i, f32::INFINITY)]) == 0.0
+        }
     }
 
     /// Roofs and upper floors of a space, down to its clear height.
@@ -1389,58 +1603,63 @@ impl Scene<'_> {
                 if !moves || self.encloses_climb(patch, i) || self.is_guard(i) {
                     continue;
                 }
-                let level = storey.floor + self.settings.cut_height;
-                let Some(verdict) = self.lowered(i, level, Reason::Boundary) else {
+                if self.is_free(i) {
                     continue;
-                };
-                verdict
+                }
+                self.reduced(&[i], previous, |i, height| {
+                    self.lowered(i, storey.floor, height, Reason::Boundary)
+                })
             } else if beside {
                 if self.is_guard(i) {
                     continue;
                 }
-                Verdict { treatment: Treatment::CutAlongFloors, reason: Reason::Boundary }
+                self.reduced(&[i], previous, |_, height| {
+                    let treatment = Treatment::CutAlongFloors(height);
+                    Some(Verdict { treatment, reason: Reason::Boundary })
+                })
             } else {
-                self.withdrawn(i, ground)
+                self.reduced(&[i], previous, |i, height| Some(self.withdrawn(i, ground, height)))
             };
-            out.push((i, verdict));
+            out.extend(verdict);
         }
         Front { wings, parts: out }
     }
 
     /// How a single mass further in front gives way: like a wall beside the ground, as long as
     /// it stands lower.
-    fn withdrawn(&self, i: usize, ground: f32) -> Verdict {
+    fn withdrawn(&self, i: usize, ground: f32, height: f32) -> Verdict {
         let stands = self.mass(i).bounds.min.y < ground - BEARING;
-        let level = ground + self.settings.cut_height;
+        let level = ground + height;
         let treatment = if stands { Treatment::CutAt(level) } else { Treatment::Hidden };
         Verdict { treatment, reason: Reason::Foreground }
     }
 
     /// What a wing loses when it hides some places. Its foot stays, at one height for all of it,
     /// and says where the building stands. Nothing is left of what starts higher.
-    fn leaves(&self, wing: &Wing, hidden: &[&Patch]) -> Vec<(usize, Verdict)> {
+    fn leaves(&self, wing: &Wing, hidden: &[&Patch], previous: &Verdicts) -> Vec<(usize, Verdict)> {
         let assembly = &self.masses.assembly;
-        let Some((treatment, reason)) = self.foot(wing, hidden) else { return Vec::new() };
+        let Some(ground) = self.ground_beside(wing, hidden) else { return Vec::new() };
         let own = wing.members.iter().copied().filter(|&i| {
             let floor = self.mass(assembly.host(i)).surface;
             !self.is_shown(self.mass(i)) && (floor.is_none() || assembly.host(i) == i)
         });
-        let verdict = |i: usize| match treatment {
-            Treatment::CutAt(level) => self.lowered(i, level, reason),
-            treatment => {
-                let bounds = self.mass(i).bounds;
-                let cut = Verdict { treatment, reason };
-                let level = self.kept(cut, bounds.min.midpoint(bounds.max).xz());
-                let gone = bounds.min.y >= level - BEARING;
-                Some(if gone { Verdict { treatment: Treatment::Hidden, ..cut } } else { cut })
+        let own: Vec<usize> = own.collect();
+        let (low, sloped, reason) = ground;
+        self.reduced(&own, previous, |i, height| {
+            if !sloped {
+                return self.lowered(i, low, height, reason);
             }
-        };
-        own.filter_map(|i| Some((i, verdict(i)?))).collect()
+            let bounds = self.mass(i).bounds;
+            let cut = Verdict { treatment: Treatment::CutAlongFloors(height), reason };
+            let level = self.kept(cut, bounds.min.midpoint(bounds.max).xz());
+            let gone = bounds.min.y >= level - BEARING;
+            Some(if gone { Verdict { treatment: Treatment::Hidden, ..cut } } else { cut })
+        })
     }
 
-    /// Where the walls of a wing in front end: at one elevation above level ground, along the
-    /// slope of the ground beside it otherwise.
-    fn foot(&self, wing: &Wing, hidden: &[&Patch]) -> Option<(Treatment, Reason)> {
+    /// What the walls of a wing in front are measured from: the lowest ground beside it, and
+    /// whether that ground slopes. They then end along the slope.
+    fn ground_beside(&self, wing: &Wing, hidden: &[&Patch]) -> Option<(f32, bool, Reason)> {
         let gap = |floor: &Surface| {
             wing.outlines.iter().map(|o| floor.boundary.gap(o)).fold(f32::MAX, f32::min)
         };
@@ -1458,10 +1677,8 @@ impl Scene<'_> {
             (low, high) = (low.min(a), high.max(b));
         }
         let reason = if beside { Reason::Boundary } else { Reason::Foreground };
-        let level = low + self.settings.cut_height;
         let sloped = beside && high - low >= BEARING;
-        let treatment = if sloped { Treatment::CutAlongFloors } else { Treatment::CutAt(level) };
-        (low < f32::MAX).then_some((treatment, reason))
+        (low < f32::MAX).then_some((low, sloped, reason))
     }
 
     /// Whether a wall runs along the far side of a floor, with no way through that side. Between
@@ -1473,20 +1690,21 @@ impl Scene<'_> {
 
     /// Whether a wall runs along one side of a flight, whichever it is.
     fn flanks(&self, i: usize, flight: &Surface) -> bool {
-        self.runs_along(i, flight, flight.elevation_range().1, |_| true)
+        self.runs_along(i, flight, [0.0, flight.elevation_range().1], |_| true)
     }
 
     /// Whether a wall that starts no higher than an elevation runs along the far side of a floor.
     fn runs_behind(&self, i: usize, floor: &Surface, highest: f32) -> bool {
-        self.runs_along(i, floor, highest, |faces_eye| faces_eye)
+        self.runs_along(i, floor, [WAIST, highest], |faces_eye| faces_eye)
     }
 
-    /// The same for the sides that `counts` accepts, given whether each one is a far side.
+    /// The same for the sides that `counts` accepts, given whether each one is a far side, and for a
+    /// wall that comes at least so far above the low end of the side.
     fn runs_along(
         &self,
         i: usize,
         floor: &Surface,
-        highest: f32,
+        [above, highest]: [f32; 2],
         counts: impl Fn(bool) -> bool,
     ) -> bool {
         let mass = self.mass(i);
@@ -1513,7 +1731,7 @@ impl Scene<'_> {
             let ((back, front), (start, end)) = (span(inward), span(along));
             let shared = end.min(a.distance(b)) - start.max(0.0);
             let levels = [a, b].map(|p| level_at(floor, p));
-            let stands = mass.bounds.max.y > levels[0].min(levels[1]) + WAIST
+            let stands = mass.bounds.max.y > levels[0].min(levels[1]) + above
                 && mass.bounds.min.y < highest + BEARING;
             // The end of a wall that meets the side at an angle does not close it.
             stands && (-BESIDE..0.1).contains(&front) && shared >= (front - back).max(CLOSING)
@@ -1539,8 +1757,10 @@ impl Scene<'_> {
         match verdict.treatment {
             Treatment::Hidden => f32::NEG_INFINITY,
             Treatment::CutAt(level) => level,
-            Treatment::CutAlongFloors => floor_behind(self.map, self.focus.floors(), p, self.eye)
-                .map_or(f32::INFINITY, |s| level_at(s, p) + self.settings.cut_height),
+            Treatment::CutAlongFloors(height) => {
+                let floor = floor_behind(self.map, self.focus.floors(), p, self.eye);
+                floor.map_or(f32::INFINITY, |s| level_at(s, p) + height)
+            }
         }
     }
 
@@ -1627,7 +1847,7 @@ impl Scene<'_> {
             // A rail belongs to the floor it edges, whatever its ends touch. A post that two
             // floors share stays with the last of them.
             let still = own.edges.iter().find(|&floor| !chosen.contains_key(floor));
-            let host = *still.or(own.edges.first()).unwrap_or(&assembly.host(d));
+            let host = *still.or(own.edges.first()).unwrap_or(&self.facade_of(d));
             let at = own.bounds.min.midpoint(own.bounds.max).xz();
             let main = chosen.get(&host).copied();
             // A rail belongs to its floor, whatever wall it touches. A detail that starts no
@@ -1672,10 +1892,46 @@ impl Scene<'_> {
             let set = chosen.get(&d).filter(|v| v.treatment != Treatment::Hidden).copied();
             let set = set.filter(|_| main.is_none_or(|v| v.treatment == Treatment::Hidden));
             let verdict = set.or(lowest.map(|found| found.1));
-            if let Some(verdict) = verdict {
+            if let Some(mut verdict) = verdict {
+                // A panel hung from a rail that is gone ends with the bench at its foot.
+                let left = held(chosen);
+                let once = assembly.supports(d).map(|s| self.mass(s).bounds.max.y);
+                let once = once.fold(f32::NEG_INFINITY, f32::max).min(own.bounds.max.y);
+                if left > own.bounds.min.y + BEARING
+                    && self.kept(verdict, at).min(once) > left + LOOSE
+                {
+                    verdict.treatment = Treatment::CutAt(left);
+                }
                 chosen.insert(d, verdict);
             }
         }
+    }
+
+    /// What a detail is fixed to. Neither the end of a partition nor the post at a corner says
+    /// anything about a facade: a detail that lies in the line of one belongs to it.
+    fn facade_of(&self, d: usize) -> usize {
+        let assembly = &self.masses.assembly;
+        let (own, host) = (self.mass(d), assembly.host(d));
+        if host == d || !(self.mass(host).role == Role::Column || ends_at(self.mass(host), own)) {
+            return host;
+        }
+        let mut found: Option<(usize, Vec2)> = None;
+        for s in assembly.supports(d) {
+            let mass = self.mass(s);
+            let axis = lengthwise(&mass.solid).0.xz().normalize_or_zero();
+            let offset = (own.solid.center - mass.solid.center).xz();
+            let in_line = mass.role == Role::Wall && offset.dot(axis.perp()).abs() < TOUCH;
+            if !in_line || mass.owner != own.owner || ends_at(mass, own) {
+                continue;
+            }
+            match found {
+                // Two facades meet here.
+                Some((_, other)) if other.dot(axis).abs() < 0.5 => return host,
+                Some((kept, _)) if self.mass(kept).bounds.max.y >= mass.bounds.max.y => {}
+                _ => found = Some((s, axis)),
+            }
+        }
+        found.map_or(host, |(s, _)| s)
     }
 
     fn drop_what_would_float(&self, chosen: &mut BTreeMap<usize, Verdict>) {
@@ -1816,7 +2072,7 @@ mod tests {
         let overhead = Some((Treatment::Hidden, Reason::Overhead));
         assert_eq!(verdict("house/roof"), overhead);
         assert_eq!(verdict("house/loft"), overhead);
-        let cut = Some((Treatment::CutAlongFloors, Reason::Boundary));
+        let cut = Some((Treatment::CutAlongFloors(1.8), Reason::Boundary));
         assert_eq!(verdict("house/south"), cut);
         assert_eq!(verdict("house/east"), cut);
         assert_eq!(verdict("house/north"), None, "the far wall bounds the room");
@@ -1825,7 +2081,7 @@ mod tests {
     #[test]
     fn a_mass_in_front_keeps_its_foot_and_loses_what_stands_on_it() {
         let seen = in_town("hall", 5.0, 5.0);
-        let foreground = Verdict { treatment: Treatment::CutAt(0.8), reason: Reason::Foreground };
+        let foreground = Verdict { treatment: Treatment::CutAt(1.8), reason: Reason::Foreground };
         assert_eq!(seen["tower/body"], foreground);
         let falls = Verdict { treatment: Treatment::Hidden, reason: Reason::Unsupported };
         assert_eq!(seen["mast/pole"], falls);
@@ -1857,8 +2113,8 @@ mod tests {
         let footing = Footing { surface: hall.id, position: hall.center() };
         let seen = look((&map, &spaces, &structure), &masses, footing, &nothing()).verdicts;
         let treatment = |name| seen.get(&PartId::from_name(name)).map(|v| v.treatment);
-        assert_eq!(treatment("ell/tall"), Some(Treatment::CutAt(0.8)));
-        let gone = [Some(Treatment::Hidden), Some(Treatment::CutAt(0.8))];
+        assert_eq!(treatment("ell/tall"), Some(Treatment::CutAt(1.8)));
+        let gone = [Some(Treatment::Hidden), Some(Treatment::CutAt(1.8))];
         assert!(gone.contains(&treatment("ell/cornice")), "nothing is left at its height");
         assert_eq!(treatment("ell/low"), None, "it hides nothing");
         assert_eq!(treatment("ell/plinth"), None);
@@ -1868,7 +2124,7 @@ mod tests {
     fn a_detail_ends_where_its_wall_is_cut() {
         // It also runs past the edge of the roof, which goes entirely.
         let seen = in_town("hall", 5.0, 5.0);
-        assert_eq!(seen["house/pilaster"].treatment, Treatment::CutAlongFloors);
+        assert_eq!(seen["house/pilaster"].treatment, Treatment::CutAlongFloors(1.8));
     }
 
     #[test]

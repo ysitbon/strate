@@ -388,6 +388,51 @@ const CLIPS: &[Clip] = &[
             Wait(0.8),
         ],
     },
+    // The seven places reported once every cut shared one height, and the ways between them.
+    Clip {
+        name: "from-the-door-to-the-rear-room",
+        actions: &[
+            Place("residence/door", 4.45, -2.1),
+            Wait(1.0),
+            Along(&[[4.2, -8.0], [3.6, -14.6], [0.98, -15.08]]),
+            Wait(1.0),
+            Along(&[[-0.6, -15.4], [-0.97, -21.05]]),
+            Wait(1.0),
+            Along(&[[-0.6, -15.4], [0.98, -15.08], [2.1, -17.0], [2.1, -21.0]]),
+            Wait(0.8),
+        ],
+    },
+    Clip {
+        name: "from-the-kiosk-to-the-works",
+        actions: &[
+            Place("low/east", 20.83, 2.47),
+            Wait(1.0),
+            Along(&[[9.0, 3.0], [-18.0, 3.0], [-22.4, 3.0], [-27.1, 1.7]]),
+            Wait(1.0),
+        ],
+    },
+    Clip {
+        name: "up-the-stairs-of-the-works",
+        actions: &[
+            Place("works/stairs/0/up", -40.2, -0.4),
+            Wait(0.6),
+            Along(&[[-40.2, -7.8], [-37.7, -7.8], [-38.15, -0.8]]),
+            Wait(1.0),
+            Along(&[[-38.15, 1.4], [-40.2, 1.4], [-40.2, -4.0]]),
+            Wait(0.8),
+        ],
+    },
+    Clip {
+        name: "through-the-high-passage",
+        actions: &[
+            Place("high/forecourt", -18.0, -17.0),
+            Wait(0.6),
+            Along(&[[-18.9, -5.97]]),
+            Wait(1.0),
+            Along(&[[-16.0, -5.97], [-16.0, -10.0], [-18.0, -2.0]]),
+            Wait(0.8),
+        ],
+    },
 ];
 
 /// From the lower street to the upper one, through the building.

@@ -1021,12 +1021,12 @@ fn entering_a_room_opens_it_and_leaving_closes_it() {
         Some([Stand::Gone.plane(); 2]),
         "a cut settles at once"
     );
-    // The near wall stops at the cut height above the floor of the hall, or right under the
+    // The near wall stops at the common height above the floor of the hall, or right under the
     // ledge at the same height.
     let wall = row_of(&mut app, "toll-house/hall/wall/east").unwrap();
     let [low, high] = wall.planes;
     assert_eq!((low, low.xy()), (high, Vec2::ZERO));
-    assert!((0.78..=0.8).contains(&low.z), "{low}");
+    assert!((1.78..=1.8).contains(&low.z), "{low}");
     place(&mut app, "lower-plaza", 14.0, 24.0);
     assert!(row_of(&mut app, roof).is_none());
 }
@@ -1037,7 +1037,7 @@ fn walls_beside_a_stair_are_cut_along_its_slope() {
     place(&mut app, "house/lower-stairs", 39.0, 6.0);
     let world = &app.world().resource::<LogicalWorld>().0;
     let flight = world.map.surface_named("house/lower-stairs").unwrap();
-    let (slope, origin) = (flight.gradient(), flight.height_at(Vec2::ZERO) + 0.8);
+    let (slope, origin) = (flight.gradient(), flight.height_at(Vec2::ZERO) + 1.8);
     assert!(slope.length() > 0.1, "a real slope");
     let expected = slope.extend(origin);
     let planes: Vec<Vec3> =

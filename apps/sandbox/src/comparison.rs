@@ -205,30 +205,29 @@ fn the_pieces_of_a_wall_come_no_higher_than_one_another() {
     }
 }
 
-/// Whatever is not a wall between two rooms, or fixed to one, looks the same under all policies.
+/// Whatever is not a wall between two rooms, or fixed to one, looks the same under both policies
+/// kept for comparison. The one in use gives everything that is cut its own height.
 #[test]
-fn a_policy_only_reaches_the_walls_between_rooms() {
+fn a_policy_kept_for_comparison_only_reaches_the_walls_between_rooms() {
     let dynamic = Place::of(Layout::Scale).with_walls(DYNAMIC);
-    for walls in [FIXED, LOW] {
-        everywhere(walls, |place, spot, look| {
-            let before = dynamic.look(*spot, &Look::default());
-            let assembly = &place.masses.assembly;
-            let mut own: BTreeSet<usize> = ordinary(place, look).into_iter().map(|w| w.0).collect();
-            // The pieces beside a stair end no higher than the others.
-            let parts = assembly.parts().iter().enumerate();
-            own.extend(parts.filter(|(_, p)| place.masses.is_piece(**p)).map(|(i, _)| i));
-            let depends = |i: usize| {
-                let host = assembly.host(i);
-                own.contains(&host) || assembly.supports(i).any(|s| own.contains(&s))
-            };
-            let other = assembly.parts().iter().enumerate().filter(|(i, part)| {
-                let end = |look: &Look| look.verdicts.get(*part).map(|v| v.treatment);
-                !depends(*i) && end(&before) != end(look)
-            });
-            let name = |part| &place.masses.structure.part(part).unwrap().name;
-            other.map(|(_, part)| format!("{} from {spot:?}", name(*part))).collect()
+    everywhere(FIXED, |place, spot, look| {
+        let before = dynamic.look(*spot, &Look::default());
+        let assembly = &place.masses.assembly;
+        let mut own: BTreeSet<usize> = ordinary(place, look).into_iter().map(|w| w.0).collect();
+        // The pieces beside a stair end no higher than the others.
+        let parts = assembly.parts().iter().enumerate();
+        own.extend(parts.filter(|(_, p)| place.masses.is_piece(**p)).map(|(i, _)| i));
+        let depends = |i: usize| {
+            let host = assembly.host(i);
+            own.contains(&host) || assembly.supports(i).any(|s| own.contains(&s))
+        };
+        let other = assembly.parts().iter().enumerate().filter(|(i, part)| {
+            let end = |look: &Look| look.verdicts.get(*part).map(|v| v.treatment);
+            !depends(*i) && end(&before) != end(look)
         });
-    }
+        let name = |part| &place.masses.structure.part(part).unwrap().name;
+        other.map(|(_, part)| format!("{} from {spot:?}", name(*part))).collect()
+    });
 }
 
 /// The railings, the lintels and the panels around a fixed wall still end with what holds them.
