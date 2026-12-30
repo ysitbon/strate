@@ -294,7 +294,9 @@ fn the_back_wall_of_a_stair_stays_while_it_is_climbed() {
                 let part = PartId::from_name(&format!("residence/{k}/core/west"));
                 for piece in drawn(app).iter().filter(|p| p.part == part) {
                     let top = piece.foot + piece.height;
-                    assert!(top > floor + 1.8, "{rate} Hz: {k} ends at {top} from {feet}");
+                    // On the first steps it still ends with the walls of the rooms.
+                    let least = if feet > floor + 1.5 { 2.3 } else { 1.8 - SEEN };
+                    assert!(top > floor + least, "{rate} Hz: {k} ends at {top} from {feet}");
                 }
             }
         };
@@ -320,7 +322,7 @@ fn flights_left_behind_stay_enclosed() {
             face(&mut app, &format!("residence/first/{k}/on"), [4.7, z], Vec2::NEG_Y);
             (0..60).for_each(|_| app.update());
             let side = top(&mut app, &format!("residence/{k}/core/east"));
-            assert!(side - floor > 2.3, "{k}, {z}: {}", side - floor);
+            assert!(side - floor > 1.8 - SEEN, "{k}, {z}: {}", side - floor);
             for below in 0..k {
                 for wall in ["core/west", "core/east"] {
                     let name = format!("residence/{below}/{wall}");

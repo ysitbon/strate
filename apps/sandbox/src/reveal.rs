@@ -419,7 +419,7 @@ fn update(
         let verdicts = scene.decide(&reveal.verdicts);
         (reveal.focus, reveal.verdicts) = (focus, verdicts);
         reveal.storeys = storeys;
-        assign(&mut reveal, &world, &masses, &projection, *rules, eye, &mut sections);
+        assign(&mut reveal, &world, &masses, &projection, eye, &mut sections);
     }
     reveal.advance(&settings.timing, time.delta_secs(), cut, feet.y);
     if reveal.release() {
@@ -440,7 +440,6 @@ fn assign(
     world: &LogicalWorld,
     masses: &Masses,
     projection: &Projection,
-    rules: VerdictSettings,
     eye: Vec3,
     sections: &mut Query<(&Section, &mut Slot)>,
 ) {
@@ -488,12 +487,12 @@ fn assign(
             let (floor, plane) = match verdict.treatment {
                 Treatment::Hidden => (None, Vec3::ZERO),
                 Treatment::CutAt(level) => (None, Vec3::Z * (level - UNDER_FLOOR)),
-                Treatment::CutAlongFloors => {
+                Treatment::CutAlongFloors(height) => {
                     let Some(floor) = floor_behind(map, shown.iter().copied(), at, eye) else {
                         continue;
                     };
                     let slope = floor.gradient();
-                    let origin = floor.height_at(Vec2::ZERO) + rules.cut_height;
+                    let origin = floor.height_at(Vec2::ZERO) + height;
                     (Some(floor.id), slope.extend(origin))
                 }
             };
@@ -592,7 +591,7 @@ mod tests {
         let mut reveal = Reveal::default();
         let timing = RevealSettings::default().timing;
         let mass = PartId::from_name("wall");
-        let cut = Verdict { treatment: Treatment::CutAlongFloors, reason: Reason::Boundary };
+        let cut = Verdict { treatment: Treatment::CutAlongFloors(0.8), reason: Reason::Boundary };
         let key = |floor: &str| Key::Mass(mass, Some(SurfaceId::from_name(floor)));
         reveal.row(key("hall"), cut).unwrap().target = Stand::Cut(Vec3::Z);
         reveal.advance(&timing, 0.2, false, 0.0);

@@ -10,6 +10,8 @@ mod coherence;
 #[cfg(test)]
 mod comparison;
 mod cutaway;
+#[cfg(test)]
+mod cuts;
 mod diagnostics;
 mod display;
 mod dissolve;

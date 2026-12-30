@@ -1,8 +1,10 @@
-//! How high the ordinary walls between rooms stay.
+//! How high the ordinary walls between rooms stay, and the height that other cuts share with them.
 //!
-//! They end at one low height above their floor. The project owner chose it after playing three
-//! policies, and the two others stay for comparison. [`InteriorWalls::settle`] is all that
-//! `verdict` asks. What a wall is comes from [`crate::interior`].
+//! These walls end at one low height above their floor. The project owner chose it after playing
+//! three policies, and the two others stay for comparison. [`InteriorWalls::settle`] says where
+//! such a wall ends for good. [`InteriorWalls::common_height`] gives facades, corners and
+//! buildings in front the same height, which `verdict` still lowers where they hide the figure.
+//! What a wall is comes from [`crate::interior`].
 
 use bevy::prelude::*;
 
@@ -69,6 +71,12 @@ impl InteriorWalls {
             return None;
         }
         self.height(wall, cut)
+    }
+
+    /// Height above its own floor that whatever is cut shares with the ordinary walls. The two
+    /// policies kept for comparison leave each kind of part at a height of its own.
+    pub fn common_height(&self) -> Option<f32> {
+        (self.policy == Policy::FixedLow).then_some(self.low)
     }
 
     /// Where the ordinary walls on the same floor end. The pieces of a long wall beside a stair

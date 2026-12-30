@@ -11,7 +11,7 @@ fn manner(verdict: Verdict) -> String {
     match verdict.treatment {
         Treatment::Hidden => "gone".into(),
         Treatment::CutAt(level) => format!("cut at {level:.2}"),
-        Treatment::CutAlongFloors => "cut along the floors".into(),
+        Treatment::CutAlongFloors(height) => format!("cut {height:.2} above the floors"),
     }
 }
 

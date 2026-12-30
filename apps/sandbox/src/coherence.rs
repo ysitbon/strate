@@ -39,6 +39,8 @@ pub struct Place {
     pub masses: Masses,
     pub walls: InteriorWalls,
     lens: Lens,
+    /// Angle by which the camera is turned around the figure, in radians.
+    pub turn: f32,
 }
 
 /// One decision, with what it was taken from.
@@ -56,7 +58,7 @@ impl Place {
         let masses = Masses::of(&district.structure, &district.program.envelopes);
         let masses = masses.with_partitions(&district.map, &district.spaces);
         let lens = if layout == Layout::Scale { Lens::DISTANT } else { Lens::P1 };
-        Self { district, masses, walls: InteriorWalls::default(), lens }
+        Self { district, masses, walls: InteriorWalls::default(), lens, turn: 0.0 }
     }
 
     /// The same place under another policy for the walls between rooms.
@@ -78,6 +80,11 @@ impl Place {
             grid.into_iter().map(place).collect::<Vec<_>>()
         };
         floors.flat_map(on).collect()
+    }
+
+    pub fn eye(&self, feet: Vec3) -> Vec3 {
+        let offset = player_view(feet, self.lens).translation - feet;
+        feet + Quat::from_rotation_y(self.turn) * offset
     }
 
     /// Runs a decision and reads the result. The log is only kept when asked for.
@@ -102,7 +109,7 @@ impl Place {
             masses,
             focus: &focus,
             footing,
-            eye: player_view(footing.position, self.lens).translation,
+            eye: self.eye(footing.position),
             settings: VerdictSettings { walls: self.walls, ..default() },
             storeys: &storeys,
         };
@@ -441,7 +448,7 @@ fn panels_end_with_the_wall_they_are_set_in() {
         .map(|piece| (name(&walk.app, piece.part), piece.foot + piece.height))
         .collect();
     assert!(tops.iter().any(|(name, _)| name.ends_with("pane")), "{tops:?}");
-    assert!(tops.iter().all(|(_, top)| *top < 0.85), "{tops:?}");
+    assert!(tops.iter().all(|(_, top)| *top < 1.85), "{tops:?}");
 
     let parts = named(&["works/door/leaf", "works/bench/east/1"]);
     let mut walk = Walk::starting(60.0, "works/floor", [-27.0, 1.0]);
@@ -492,5 +499,5 @@ fn a_report_explains_every_part_that_gives_way() {
     let columns = table.lines().next().unwrap().split(',').count();
     assert!(table.lines().all(|line| line.split(',').count() == columns));
     let pier = row("south-row/west/street/west/pier/0").unwrap();
-    assert!(pier.contains("wing in front: cut at 0.80,cut at 0.80,Boundary"), "{pier}");
+    assert!(pier.contains("wing in front: cut at 1.80,cut at 1.80,Boundary"), "{pier}");
 }

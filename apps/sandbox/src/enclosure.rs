@@ -190,15 +190,19 @@ fn a_climb_keeps_the_wall_behind_it_and_shows_where_it_leads() {
     }
 }
 
-/// The house beside a terrace leaves down to the edge of the terrace, although a court further
-/// away lies lower. Its door stays open.
+/// The house beside a terrace leaves down to the common height above the terrace, although a court
+/// further away lies lower. Its door stays open.
 #[test]
 fn a_terrace_keeps_its_edge_and_its_opening() {
     let place = Place::of(Layout::Scale);
     let sills = ["residence/0/north/sill/0/0", "residence/0/north/sill/0/1"];
     for x in [-10.0, -6.8, -2.0, 3.0] {
         for (sill, top) in sills.iter().zip(tops(&place, "court/terrace", [x, -25.4], &sills)) {
-            assert!(is(top, LOW), "{sill} from {x}: {top:?}");
+            assert!(is(top, 0.9), "{sill} is no higher than that, from {x}: {top:?}");
+        }
+        let piers = ["residence/0/north/pier/1", "residence/0/north/pier/3"];
+        for (pier, top) in piers.iter().zip(tops(&place, "court/terrace", [x, -25.4], &piers)) {
+            assert!(is(top, 1.8), "{pier} from {x}: {top:?}");
         }
     }
     // The opening between the two is a real one.
