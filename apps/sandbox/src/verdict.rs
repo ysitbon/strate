@@ -18,7 +18,7 @@ use strate_core::surface::{Footing, Surface, WalkMap};
 use strate_core::vicinity::Spot;
 
 use crate::focus::{Claim, Focus, Patch, Sample, WAIST, climbs};
-use crate::interior::{Divider, Interior, Partition, Stretch};
+use crate::interior::{Divider, Interior, Partition, Stretch, level_axes};
 use crate::partitions::InteriorWalls;
 
 /// Why a mass gives way, by decreasing priority.
@@ -161,6 +161,8 @@ const LOOSE: f32 = 0.25;
 const OVERLAP: f32 = 0.1;
 /// Height left to climb when the storey above opens, in meters.
 const ARRIVAL: f32 = 0.5;
+/// Sine of the angle under which a wall is seen along its length.
+const EDGE_ON: f32 = 0.01;
 /// Reach of a guardrail above its floor, and beside it, in meters.
 const RAIL: f32 = 1.2;
 const EDGE: f32 = 0.2;
@@ -1005,9 +1007,10 @@ impl Scene<'_> {
             let (wall, storey) = (mass.partition?, self.storey(i)?);
             let level = self.settings.walls.settle(wall, storey.cut())?;
             if wall.divider == Divider::Stair && self.common(storey).is_none() {
-                let turned = Partition { floor: wall.turns_at, ..wall };
-                let above = self.settings.walls.settle(turned, storey.cut())?;
-                return Some((i, self.turn(i, wall, [level, above], previous)));
+                let foot = self.flight_behind(i).unwrap_or(wall.floor);
+                let hiding = Partition { floor: foot, ..wall };
+                let level = self.settings.walls.settle(hiding, storey.cut()).unwrap_or(level);
+                return Some((i, self.turn(i, wall, level, previous)));
             }
             match wall.floor - storey.floor {
                 above if above > BEARING => None,
@@ -1020,36 +1023,59 @@ impl Scene<'_> {
 
     /// Where a wall of an open stair ends, in a hall that no floor divides. The landings of the
     /// stair stand for storeys: nothing shows of a wall above the one in use, and the walls below
-    /// it are whole. Where the stair turns, the wall that hid the first flight gets behind the
-    /// second one. It is cut at `level` before that landing, and at `above` from there on.
-    fn turn(
-        &self,
-        i: usize,
-        wall: Partition,
-        [level, above]: [f32; 2],
-        previous: &Verdicts,
-    ) -> Option<f32> {
+    /// it are whole. So is the wall behind the flight in use: it hides nothing of that flight, and
+    /// closes the one below. Elsewhere it ends at `level`.
+    fn turn(&self, i: usize, wall: Partition, level: f32, previous: &Verdicts) -> Option<f32> {
         let part = &self.masses.assembly.parts()[i];
         let former = previous.get(part).map(|v| v.treatment);
         let known = !previous.is_empty();
+        let whole = known && former.is_none();
         let feet = self.footing.position.y;
         let arrived =
             |landing: f32, was: bool| feet >= landing - ARRIVAL - if was { DEPARTURE } else { 0.0 };
-        // Nothing opens at the half landing, so the wall waits until the flight it hides is over.
-        let was_above = match former {
-            Some(Treatment::CutAt(at)) => at > level + TOUCH,
-            former => known && former.is_none(),
+        let used = self.map.surface(self.footing.surface).filter(|floor| !floor.is_flat());
+        let in_front = used.filter(|flight| self.parts_from(i, flight) == Some(false));
+        // Around the ends of the flight the wall stays as it was, so hesitating there changes nothing.
+        let on_the_way = |flight: &Surface| {
+            let (low, high) = flight.elevation_range();
+            feet > low + DEPARTURE && feet < high - DEPARTURE
         };
-        let turned = feet >= wall.turns_at - if was_above { DEPARTURE } else { TOUCH };
-        if arrived(wall.leads_to, known && former.is_none()) {
+        let behind = in_front.is_some_and(|flight| whole || on_the_way(flight));
+        if behind || arrived(wall.leads_to, whole) {
             None
-        } else if turned {
-            Some(above)
         } else if arrived(wall.floor, known && former != Some(Treatment::Hidden)) {
-            Some(level)
+            match former {
+                Some(Treatment::CutAt(at)) if in_front.is_some() => Some(at),
+                _ => Some(level),
+            }
         } else {
             Some(f32::MIN)
         }
+    }
+
+    /// Foot of the flight that a wall hides, when the figure is on it or right before it.
+    fn flight_behind(&self, i: usize) -> Option<f32> {
+        let used = self.map.surface(self.footing.surface)?;
+        let next = self.map.exits(used.id).filter_map(|p| self.map.surface(p.other(used.id)));
+        let floors = next.filter(|_| used.is_flat()).chain([used]);
+        let flights = floors.filter(|floor| !floor.is_flat());
+        let hidden = flights.filter(|flight| self.parts_from(i, flight) == Some(true));
+        hidden.map(|flight| flight.elevation_range().0).reduce(f32::min)
+    }
+
+    /// Whether a wall beside a flight stands between it and the camera, `None` for a wall beside
+    /// something else. Only the direction of the view counts, so the answer is the same from all of
+    /// the stair. Seen along its length, a wall hides neither side.
+    fn parts_from(&self, i: usize, flight: &Surface) -> Option<bool> {
+        let foot = flight.elevation_range().0;
+        if !self.runs_along(i, flight, [WAIST, foot], |_| true) {
+            return None;
+        }
+        let solid = &self.mass(i).solid;
+        let across = level_axes(solid)?.1.normalize_or_zero();
+        let toward = across.dot(self.offset.xz().normalize_or_zero());
+        let side = across.dot(flight.boundary.center() - solid.center.xz());
+        Some(toward.abs() > EDGE_ON && toward * side < 0.0)
     }
 
     /// Pieces of long walls beside a stair, with the elevation of the pieces next to them. They

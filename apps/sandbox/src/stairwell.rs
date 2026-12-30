@@ -81,11 +81,11 @@ fn the_walls_of_a_storey_have_one_height_wherever_the_figure_is() {
     }
 }
 
-/// An open stair in a hall has no storeys around it. Its walls follow its own landings, half
-/// landings included: the turn in use is cut above the last landing reached, the one above waits,
-/// and the one below stands.
+/// An open stair in a hall has no storeys around it. The wall between its flights is whole behind
+/// the flight in use, and cut above the flight it would hide. The turn above waits, and the one
+/// below stands.
 #[test]
-fn the_walls_of_an_open_stair_follow_its_landings() {
+fn the_wall_of_an_open_stair_is_cut_for_the_flight_it_hides_only() {
     let mut place = Place::of(Layout::Scale);
     let spots = on_stairs(&place, "works/");
     let wall = |k: u8| {
@@ -95,29 +95,41 @@ fn the_walls_of_an_open_stair_follow_its_landings() {
     let walls = [wall(0), wall(1)];
     for k in 0..8 {
         place.turn = TAU * k as f32 / 8.0;
+        // Along the wall, the camera sees both flights in front of it.
+        let across = place.eye(Vec3::ZERO).normalize().x;
+        let (first_hides, second_hides) = (across > 0.01, across < -0.01);
         let wrong = gather(&spots, |spot| {
             place.judge(*spot, &Look::default(), |scene, look| {
                 let tops = walls.map(|i| {
                     let bounds = place.bounds(i);
                     place.top(scene, &look, i, bounds.min.midpoint(bounds.max).xz())
                 });
-                let y = spot.position.y;
-                let expected = if y < HALF - 0.01 {
-                    [Some(COMMON), None]
-                } else if y < GANTRY - 0.5 {
-                    [Some(HALF + COMMON), None]
-                } else if y < GANTRY + HALF - 0.01 {
-                    [Some(GANTRY), Some(GANTRY + COMMON)]
-                } else if y < HEAD - 0.5 {
-                    [Some(GANTRY), Some(GANTRY + HALF + COMMON)]
+                let name = &place.district.map.surface(spot.surface).unwrap().name;
+                let turn = if spot.position.y < GANTRY - 0.5 { 0.0 } else { GANTRY };
+                let climbed = spot.position.y - turn;
+                let within = |foot: f32| climbed > foot + 0.3 && climbed < foot + HALF - 0.3;
+                let own = if climbed >= GANTRY - 0.5 {
+                    None
+                } else if name.ends_with("/up") {
+                    (first_hides || !within(0.0)).then_some(COMMON)
+                } else if name.ends_with("/on") && climbed > 0.0 && !second_hides {
+                    (!within(HALF)).then_some(COMMON)
+                } else if climbed > HALF - 0.01 && second_hides {
+                    Some(HALF + COMMON)
                 } else {
-                    [Some(GANTRY), Some(HEAD + 1.0)]
+                    Some(COMMON)
+                };
+                let expected = if turn == 0.0 {
+                    [Some(own.unwrap_or(GANTRY)), None]
+                } else {
+                    [Some(GANTRY), Some(own.map_or(HEAD + 1.0, |own| GANTRY + own))]
                 };
                 let same = |(a, b): (Option<f32>, Option<f32>)| {
                     a.is_some() == b.is_some() && (a.unwrap_or(0.0) - b.unwrap_or(0.0)).abs() < SEEN
                 };
                 let right = tops.into_iter().zip(expected).all(same);
-                (!right).then(|| format!("{:?}: {tops:?}", spot.position)).into_iter().collect()
+                let report = || format!("{name} {:?}: {tops:?} for {expected:?}", spot.position);
+                (!right).then(report).into_iter().collect()
             })
         });
         assert!(wrong.is_empty(), "turned by {k}/8: {} {:?}", wrong.len(), wrong[0]);
@@ -171,9 +183,11 @@ const WITHIN: [Tour; 4] = [
         &[
             [-38.0, 5.0],
             [-40.2, 1.2],
-            [-40.2, -5.5],
-            [-40.2, -3.0],
-            [-40.2, -5.5],
+            [-40.2, -7.8],
+            [-37.7, -7.8],
+            [-37.7, -6.3],
+            [-37.7, -7.8],
+            [-40.2, -7.8],
             [-40.2, 1.2],
             [-38.0, 5.0],
             [-30.0, 5.0],
@@ -210,7 +224,7 @@ fn using_a_stair_moves_none_of_its_walls_before_the_next_storey() {
 }
 
 /// The flight in front of the wall between two flights has it at its back. Seen from there, the
-/// wall hides the flight below, and it never hides the figure.
+/// wall goes up to the next storey and hides the flight below. It never hides the figure.
 #[test]
 fn the_wall_between_two_flights_stands_behind_whoever_climbs_past_it() {
     let place = Place::of(Layout::Scale);
@@ -224,6 +238,7 @@ fn the_wall_between_two_flights_stands_behind_whoever_climbs_past_it() {
         place.judge(feet, &Look::default(), |scene, look| {
             let mut left = place.bounds(i);
             left.max.y = place.top(scene, &look, i, left.min.midpoint(left.max).xz()).unwrap();
+            assert_eq!(left, place.bounds(i), "{up} m: it is whole");
             let wall = OrientedBox::from_bounds(left);
             let hides = |at: Vec3| wall.meets_segment(at + Vec3::Y * 0.1, at + scene.offset, 0.0);
             let steps: Vec<Vec3> =
@@ -235,49 +250,51 @@ fn the_wall_between_two_flights_stands_behind_whoever_climbs_past_it() {
     }
 }
 
-/// The wall between two flights of an open stair takes one height for each landing passed. Steps,
-/// stops and changes of direction in between leave it alone, on the way up and on the way down.
+/// The wall between two flights of an open stair rises once the figure climbs in front of it, and
+/// is cut again on the landing where the figure turns behind it. Steps, stops and changes of
+/// direction in between leave it alone.
 #[test]
-fn the_wall_of_an_open_stair_moves_at_its_landings_only() {
+fn the_wall_of_an_open_stair_moves_once_for_each_turn() {
     const WEST: f32 = -40.2;
     const EAST: f32 = -37.7;
-    // Each leg ends with a stop. The last number is the end of the wall of that turn.
-    let legs = |foot: f32| {
-        let (low, high) = (foot + COMMON, foot + HALF + COMMON);
-        [
-            ([WEST, -3.0], low),
-            ([WEST, -1.0], low),
-            ([WEST, -5.0], low),
-            ([WEST, -7.8], high),
-            ([EAST, -7.8], high),
-            ([EAST, -4.0], high),
-            ([EAST, -2.7], high),
-            ([EAST, -5.5], high),
-            ([EAST, -7.8], high),
-            ([WEST, -7.8], high),
-            // One step back down the first flight stays within the slack.
-            ([WEST, -6.3], high),
-            ([WEST, -7.8], high),
-            ([WEST, -4.0], low),
-            ([WEST, -1.0], low),
-        ]
-    };
+    // Each leg ends with a stop. The last word says whether the wall of that turn is whole.
+    const LEGS: [([f32; 2], bool); 16] = [
+        ([WEST, -3.0], false),
+        ([WEST, -1.0], false),
+        ([WEST, -5.0], false),
+        ([WEST, -7.8], false),
+        ([EAST, -7.8], false),
+        // One step up the second flight stays within the slack, and so does one step down it.
+        ([EAST, -6.3], false),
+        ([EAST, -7.8], false),
+        ([EAST, -4.0], true),
+        ([EAST, -2.7], true),
+        ([EAST, -5.5], true),
+        ([EAST, -6.3], true),
+        ([EAST, -4.0], true),
+        ([EAST, -7.8], false),
+        ([WEST, -7.8], false),
+        ([WEST, -4.0], false),
+        ([WEST, -1.0], false),
+    ];
     for (k, start, foot) in [(0, "works/aisle", 0.0), (1, "works/gantry", GANTRY)] {
         let wall = PartId::from_name(&format!("works/stairs/spine/{k}"));
         for rate in RATES {
             let mut walk = Walk::starting(rate, start, [WEST, 1.2]);
             walk.wait(1.0, |_| {});
-            let mut before = foot + COMMON;
-            for (n, (to, expected)) in legs(foot).into_iter().enumerate() {
+            let mut before = false;
+            for (n, (to, expected)) in LEGS.into_iter().enumerate() {
                 let mut moves = Moves::default();
                 walk.along(&[to], |app| moves.watch(app));
                 walk.wait(1.0, |app| moves.watch(app));
                 let verdicts = &walk.app.world().resource::<Reveal>().verdicts();
                 let end = verdicts.get(&wall).map(|v| v.treatment);
-                let Some(Treatment::CutAt(level)) = end else { panic!("leg {n}: {end:?}") };
-                assert!((level - expected).abs() < SEEN, "{rate} Hz, turn {k}, leg {n}: {level}");
+                let cut =
+                    matches!(end, Some(Treatment::CutAt(at)) if (at - foot - COMMON).abs() < SEEN);
+                let right = if expected { end.is_none() } else { cut };
+                assert!(right, "{rate} Hz, turn {k}, leg {n}: {end:?}");
                 let turns = moves.count.get(&wall).and_then(|n| n.values().max()).copied();
-                let once = usize::from((expected - before).abs() > SEEN);
+                let once = usize::from(expected != before);
                 assert_eq!(turns.unwrap_or(0), once, "{rate} Hz, turn {k}, leg {n}");
                 before = expected;
             }
@@ -303,8 +320,7 @@ fn a_wall_moves_once_for_each_storey_passed() {
                 [-40.2, 1.2],
                 &[[-40.2, -7.8], [-37.7, -7.8], [-37.7, 1.2], [-40.2, 1.2]],
             ),
-            // The lower wall also moves at the half landing.
-            2,
+            1,
         ),
     ];
     for ((surface, start, points), most) in UP {
