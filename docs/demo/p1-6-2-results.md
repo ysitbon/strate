@@ -2,7 +2,7 @@
 
 A building now shows the storey in use like a plan with walls, and hides everything above it. The view stays steady on stairs, along the walls as well as in the middle of the flights.
 
-**Delivered for a new review.** The project owner played every version before this one. In the last one, the walls of a stair [still rose and fell with whoever used it](#eighth-review-stairs-that-stay-still). In this one they stay still. The owner decides after [playing it](#play-it). Every figure below comes from scripts and tests. The physical world did not change: no part, collision, support, route or identifier moved.
+**Delivered for a new review.** The project owner played every version before this one. In the last one, the stairs of the works [stood open below the figure](#ninth-review-the-wall-behind-the-second-flight). In this one the wall between two flights closes them. The owner decides after [playing it](#play-it). Every figure below comes from scripts and tests. The physical world did not change: no part, collision, support, route or identifier moved.
 
 ```sh
 cargo run --release -- --layout scale   # the section at human scale
@@ -16,6 +16,46 @@ cargo run --release                     # the P1 district
 | ![Street entrance before](captures/p1-6-2/entrance-before.jpg) | ![Street entrance after](captures/p1-6-2/entrance.jpg) |
 
 **Since the fifth review, the walls between rooms stay at 1.8 m** and no longer follow the figure. The project owner chose this among [three policies](p1-6-2-interior-walls.md), and the key **I** still compares them. The pictures, clips and figures from the fourth review down were made before, with walls that follow the figure: add `--interior-walls dynamic` to get that view.
+
+## Ninth review: the wall behind the second flight
+
+Two captures of the works, 6.7 m and 14.8 m up, showed the same fault. The figure climbs the second flight of a turn, and the wall that should stand behind it is cut near the bottom of the turn. The first flight shows through below. [ADR-0003](../adr/ADR-0003-player-visibility.md#stable-stairs) holds the corrected rule.
+
+![Both reported places: before on the left, now on the right](captures/p1-6-2/stairs-works-wall.jpg)
+
+Commit `bf6fd27` is on the left and the new version on the right, at the same instants of the same walk. [The video](clips/p1-6-2/stable-past-the-wall-of-the-works.mp4) climbs both turns, stops at each reported place, and comes back down.
+
+**Cause.** The hall is one storey, from 0 to 17.9 m. The rule for its stair took the landings at 0, 8.5 and 17 m for storeys, and left out the half landings. The trace of both places shows one rule, `interior walls`, with the lower landing as its only reference:
+
+| Place | Wall between the flights | Before | Now |
+|---|---|---|---|
+| `works/stairs/0/on`, 6.7 m | `spine/0`, from 0 to 8.5 m | Cut at 1.80 m | Cut at 6.05 m |
+| `works/stairs/1/on`, 14.8 m | `spine/1`, from 8.5 to 18 m | Cut at 10.30 m | Cut at 14.55 m |
+
+**Now the half landing counts as well.** The wall ends 1.8 m above the last landing reached. The elevation of the half landing is read from the flights on both sides of the wall, for any wall of that kind.
+
+**Why not one height for the whole turn.** The wall stands in front of the first flight and behind the second one, so no single height serves both. These are the shares of places where it would hide the figure, taken alone:
+
+| End of the lower wall | First flight, hidden entirely | Half landing, hidden entirely | First flight covered, seen from the second |
+|---|---|---|---|
+| 1.80 m | 0 | 0 | 9 % |
+| **6.05 m** | 58 % | **0** | **77 %** |
+| 8.50 m, its natural height | 88 % | 28 % | 84 % |
+
+So it takes 1.80 m on the first flight and 6.05 m from the half landing on. Its natural height would also hide the figure on the second flight once the camera looks from the other side: entirely in 21 to 29 % of the places, against none at 6.05 m.
+
+**What moves.** The wall changes once at each landing, in both directions, and never between two of them. On the way up it waits for the half landing itself, since it would hide the last steps before. On the way down it goes 0.3 m below it, the distance that storeys already use.
+
+**What did not change.** 18 426 decisions were compared one by one: every place of the layout 1 m apart, under the three policies, and with the camera on four sides for `fixed-low`. The two walls above are the only parts that differ, and only from the half landing and the second flight of each turn. The residence and the policies `dynamic` and `fixed` are untouched.
+
+| Works, places 0.6 m apart | Figure more than half hidden, before | Now | Hidden entirely |
+|---|---|---|---|
+| Flights | 23.9 % | 23.9 % | 6 of 176, unchanged |
+| Half landings | 0 | 5.6 %, 4 of 72 | 0 |
+
+The price is on the half landing. Its inner corner is behind the wall up to the shoulders, as in a room, and the head of the flight that goes down is hidden more often from there.
+
+**Tests.** Three tests in `stairwell.rs` fail on the version before. From both reported places, the wall covers the first flight and never the figure. From every place of the stair and eight sides, it ends above the last landing reached. A walk of 14 legs on each turn, up and down with stops and changes of direction, moves it at the half landing only, at 30, 60 and 120 Hz.
 
 ## Eighth review: stairs that stay still
 
@@ -60,7 +100,7 @@ Parts that are gone from some places of a storey and drawn from others are anoth
 
 - **The landing ahead**, five of them in the residence. It shows from the last flight and from the half landing at its foot, and is gone from the rest of the storey, where it would cover the way up. An earlier review asked for it.
 - **The first deck of the next flight**, three of them. It comes with that landing, 0.2 m of climb before the storey opens.
-- **The wall between the flights of the works.** Its lower part is whole and its upper part appears when the figure comes within 0.5 m of the landing at 8.5 m. The upper part becomes whole in the same way below 17 m. These are the storey changes of that hall.
+- **The wall between the flights of the works.** It also moves at half landings [since the ninth review](#ninth-review-the-wall-behind-the-second-flight). Its lower part is whole and its upper part appears when the figure comes within 0.5 m of the landing at 8.5 m. The upper part becomes whole in the same way below 17 m. These are the storey changes of that hall.
 - **Crane, footbridge and its high door** in the works. They hang over the hall, and return once they are no longer between it and the camera.
 - **The rear facade of the ground floor of the residence**, 39 pieces. It drops to 1.8 m near its back door, to show the terrace behind it. This is a door, not a stair, and was already so.
 - **Buildings in front** give way when they hide the stair, and return. They keep one height while they are cut.
@@ -98,7 +138,7 @@ Frames and GPU were not measured again. The shader and the number of parts sent 
 
 ### Tests and limits
 
-`stairwell.rs` holds the new rule, and its four tests fail on the version before. From every place of a storey, with the camera on eight sides, each wall of a stair has one height. In the works they follow the landings. Walks that approach, climb, stop, turn back and leave move no wall at 30, 60 and 120 Hz before the next storey, and one wall moves once for each storey passed.
+`stairwell.rs` holds the new rule, and its four tests fail on the version before. From every place of a storey, with the camera on eight sides, each wall of a stair has one height. In the works they follow the landings, and half landings since the ninth review. Walks that approach, climb, stop, turn back and leave move no wall at 30, 60 and 120 Hz before the next storey, and one wall moves once for each storey passed.
 
 Older tests that expected a wall to follow the flight now check `dynamic`, and the opposite is checked by default. Nothing in view hangs in the air or stands above what holds it.
 
@@ -634,7 +674,7 @@ Two older tests changed. A mass in front of a room is now expected to keep its f
 
 Another test in `climb.rs` stands on each flight of both stairs of the residence, at nine places on each, and checks how much of the wall between them is drawn. A small house with two halves at different levels checks that a storey is read from its slabs. The passage from one state to another has its own tests. The older tests still run on both layouts and every foundry stage: no floor in use gives way, nothing floats, decisions settle, and the walk is the same with any view.
 
-368 tests pass, with formatting and Clippy.
+370 tests pass, with formatting and Clippy.
 
 ## Rest and cost
 

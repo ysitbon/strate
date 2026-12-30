@@ -9,12 +9,16 @@ use std::collections::BTreeMap;
 use std::f32::consts::TAU;
 
 use bevy::math::Vec3Swizzles;
+use bevy::prelude::*;
 use district_demo::Layout;
+use strate_core::geometry::OrientedBox;
 use strate_core::id::PartId;
 use strate_core::structure::Role;
 
 use crate::coherence::{Look, Place, gather};
+use crate::reveal::Reveal;
 use crate::steady::{Moves, RATES, Tour, Walk, name};
+use crate::verdict::Treatment;
 
 /// Height shared by everything that is cut, in meters above the floor in use.
 const COMMON: f32 = 1.8;
@@ -22,6 +26,11 @@ const COMMON: f32 = 1.8;
 const SEEN: f32 = 0.05;
 /// Distance from an edge that a body keeps, in meters.
 const BODY: f32 = 0.3;
+
+/// Landings of the stair of the works, in meters.
+const HALF: f32 = 4.25;
+const GANTRY: f32 = 8.5;
+const HEAD: f32 = 17.0;
 
 /// Up and down every stair, with a stop at each landing.
 fn on_stairs(place: &Place, stair: &str) -> Vec<strate_core::surface::Footing> {
@@ -72,12 +81,11 @@ fn the_walls_of_a_storey_have_one_height_wherever_the_figure_is() {
     }
 }
 
-/// An open stair in a hall has no storeys around it. Its walls follow its own full landings: the
-/// turn in use is cut, the one above waits, and the one below stands.
+/// An open stair in a hall has no storeys around it. Its walls follow its own landings, half
+/// landings included: the turn in use is cut above the last landing reached, the one above waits,
+/// and the one below stands.
 #[test]
 fn the_walls_of_an_open_stair_follow_its_landings() {
-    const GANTRY: f32 = 8.5;
-    const HEAD: f32 = 17.0;
     let mut place = Place::of(Layout::Scale);
     let spots = on_stairs(&place, "works/");
     let wall = |k: u8| {
@@ -94,10 +102,14 @@ fn the_walls_of_an_open_stair_follow_its_landings() {
                     place.top(scene, &look, i, bounds.min.midpoint(bounds.max).xz())
                 });
                 let y = spot.position.y;
-                let expected = if y < GANTRY - 0.5 {
+                let expected = if y < HALF - 0.01 {
                     [Some(COMMON), None]
-                } else if y < HEAD - 0.5 {
+                } else if y < GANTRY - 0.5 {
+                    [Some(HALF + COMMON), None]
+                } else if y < GANTRY + HALF - 0.01 {
                     [Some(GANTRY), Some(GANTRY + COMMON)]
+                } else if y < HEAD - 0.5 {
+                    [Some(GANTRY), Some(GANTRY + HALF + COMMON)]
                 } else {
                     [Some(GANTRY), Some(HEAD + 1.0)]
                 };
@@ -159,11 +171,9 @@ const WITHIN: [Tour; 4] = [
         &[
             [-38.0, 5.0],
             [-40.2, 1.2],
-            [-40.2, -7.8],
-            [-37.7, -7.8],
-            [-37.7, -2.0],
-            [-37.7, -7.8],
-            [-40.2, -7.8],
+            [-40.2, -5.5],
+            [-40.2, -3.0],
+            [-40.2, -5.5],
             [-40.2, 1.2],
             [-38.0, 5.0],
             [-30.0, 5.0],
@@ -199,6 +209,82 @@ fn using_a_stair_moves_none_of_its_walls_before_the_next_storey() {
     }
 }
 
+/// The flight in front of the wall between two flights has it at its back. Seen from there, the
+/// wall hides the flight below, and it never hides the figure.
+#[test]
+fn the_wall_between_two_flights_stands_behind_whoever_climbs_past_it() {
+    let place = Place::of(Layout::Scale);
+    // The two places a player reported, 6.7 m and 14.8 m up.
+    for (k, z, up) in [(0, -2.66, 6.7), (1, -3.29, 14.8)] {
+        let own = PartId::from_name(&format!("works/stairs/spine/{k}"));
+        let i = place.masses.assembly.index(own).unwrap();
+        let feet = place.at(&format!("works/stairs/{k}/on"), [-37.7, z]);
+        assert!((feet.position.y - up).abs() < 0.05, "{:?}", feet.position);
+        let below = place.district.map.surface_named(&format!("works/stairs/{k}/up")).unwrap();
+        place.judge(feet, &Look::default(), |scene, look| {
+            let mut left = place.bounds(i);
+            left.max.y = place.top(scene, &look, i, left.min.midpoint(left.max).xz()).unwrap();
+            let wall = OrientedBox::from_bounds(left);
+            let hides = |at: Vec3| wall.meets_segment(at + Vec3::Y * 0.1, at + scene.offset, 0.0);
+            let steps: Vec<Vec3> =
+                below.boundary.grid(0.35).into_iter().map(|p| below.at(p)).collect();
+            let hidden = steps.iter().filter(|at| hides(**at)).count() as f32;
+            assert!(hidden > 0.7 * steps.len() as f32, "{up} m: {hidden} of {}", steps.len());
+            assert!((0..9).all(|h| !hides(feet.position + Vec3::Y * 0.2 * h as f32)), "{up} m");
+        });
+    }
+}
+
+/// The wall between two flights of an open stair takes one height for each landing passed. Steps,
+/// stops and changes of direction in between leave it alone, on the way up and on the way down.
+#[test]
+fn the_wall_of_an_open_stair_moves_at_its_landings_only() {
+    const WEST: f32 = -40.2;
+    const EAST: f32 = -37.7;
+    // Each leg ends with a stop. The last number is the end of the wall of that turn.
+    let legs = |foot: f32| {
+        let (low, high) = (foot + COMMON, foot + HALF + COMMON);
+        [
+            ([WEST, -3.0], low),
+            ([WEST, -1.0], low),
+            ([WEST, -5.0], low),
+            ([WEST, -7.8], high),
+            ([EAST, -7.8], high),
+            ([EAST, -4.0], high),
+            ([EAST, -2.7], high),
+            ([EAST, -5.5], high),
+            ([EAST, -7.8], high),
+            ([WEST, -7.8], high),
+            // One step back down the first flight stays within the slack.
+            ([WEST, -6.3], high),
+            ([WEST, -7.8], high),
+            ([WEST, -4.0], low),
+            ([WEST, -1.0], low),
+        ]
+    };
+    for (k, start, foot) in [(0, "works/aisle", 0.0), (1, "works/gantry", GANTRY)] {
+        let wall = PartId::from_name(&format!("works/stairs/spine/{k}"));
+        for rate in RATES {
+            let mut walk = Walk::starting(rate, start, [WEST, 1.2]);
+            walk.wait(1.0, |_| {});
+            let mut before = foot + COMMON;
+            for (n, (to, expected)) in legs(foot).into_iter().enumerate() {
+                let mut moves = Moves::default();
+                walk.along(&[to], |app| moves.watch(app));
+                walk.wait(1.0, |app| moves.watch(app));
+                let verdicts = &walk.app.world().resource::<Reveal>().verdicts();
+                let end = verdicts.get(&wall).map(|v| v.treatment);
+                let Some(Treatment::CutAt(level)) = end else { panic!("leg {n}: {end:?}") };
+                assert!((level - expected).abs() < SEEN, "{rate} Hz, turn {k}, leg {n}: {level}");
+                let turns = moves.count.get(&wall).and_then(|n| n.values().max()).copied();
+                let once = usize::from((expected - before).abs() > SEEN);
+                assert_eq!(turns.unwrap_or(0), once, "{rate} Hz, turn {k}, leg {n}");
+                before = expected;
+            }
+        }
+    }
+}
+
 /// A storey opens and the one below closes. Each wall takes part in it once.
 #[test]
 fn a_wall_moves_once_for_each_storey_passed() {
@@ -217,7 +303,8 @@ fn a_wall_moves_once_for_each_storey_passed() {
                 [-40.2, 1.2],
                 &[[-40.2, -7.8], [-37.7, -7.8], [-37.7, 1.2], [-40.2, 1.2]],
             ),
-            1,
+            // The lower wall also moves at the half landing.
+            2,
         ),
     ];
     for ((surface, start, points), most) in UP {

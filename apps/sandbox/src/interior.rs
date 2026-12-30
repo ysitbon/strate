@@ -56,6 +56,9 @@ pub struct Partition {
     /// Elevation of the landing that the stair beside it leads up to, infinite without one. From
     /// there on, the wall stands below the figure.
     pub leads_to: f32,
+    /// Elevation of the landing between the flights on both sides of it, infinite without one.
+    /// From there on, the lower flight is behind the figure.
+    pub turns_at: f32,
 }
 
 /// A piece of a wall that borders something else than the next one.
@@ -88,7 +91,9 @@ impl Interior<'_> {
             let turn =
                 self.in_hall(foot) && top > foot + DIVIDES && self.parts_flights(&part.shape);
             let leads_to = self.leads_to(&part.shape, foot);
-            return turn.then_some(Partition { divider: Divider::Stair, floor: foot, leads_to });
+            let turns_at = self.turns_at(&part.shape, foot);
+            let divider = Divider::Stair;
+            return turn.then_some(Partition { divider, floor: foot, leads_to, turns_at });
         };
         if top < floor + DIVIDES {
             return None;
@@ -108,7 +113,8 @@ impl Interior<'_> {
         };
         let stair = divider == Divider::Stair;
         let leads_to = if stair { self.leads_to(&part.shape, floor) } else { f32::INFINITY };
-        Some(Partition { divider, floor, leads_to })
+        let turns_at = if stair { self.turns_at(&part.shape, floor) } else { f32::INFINITY };
+        Some(Partition { divider, floor, leads_to, turns_at })
     }
 
     /// Whether an elevation lies inside a storey as high as a hall, below its roof.
@@ -121,13 +127,22 @@ impl Interior<'_> {
     /// Whether a wall has a flight on both sides. In a hall, the one behind a stair closes the hall.
     fn parts_flights(&self, shape: &OrientedBox) -> bool {
         let Some((_, across)) = level_axes(shape) else { return false };
-        let flights = self.climbs_near(shape).flat_map(|space| &space.floors);
-        let flights = flights.filter_map(|id| self.map.surface(*id)).filter(|f| !f.is_flat());
-        let beside = flights.filter(|floor| shared(shape, floor).next().is_some());
         let side = |floor: &Surface| across.dot(floor.boundary.center() - shape.center.xz());
-        let (low, high) =
-            beside.map(side).fold((0.0_f32, 0.0_f32), |(a, b), s| (a.min(s), b.max(s)));
+        let sides = self.flights_beside(shape).map(side);
+        let (low, high) = sides.fold((0.0_f32, 0.0_f32), |(a, b), s| (a.min(s), b.max(s)));
         low < 0.0 && high > 0.0
+    }
+
+    fn flights_beside(&self, shape: &OrientedBox) -> impl Iterator<Item = &Surface> {
+        let floors = self.climbs_near(shape).flat_map(|space| &space.floors);
+        let flights = floors.filter_map(|id| self.map.surface(*id)).filter(|f| !f.is_flat());
+        flights.filter(move |floor| shared(shape, floor).next().is_some())
+    }
+
+    /// Where the first flight beside a wall that starts above its floor does so.
+    fn turns_at(&self, shape: &OrientedBox, floor: f32) -> f32 {
+        let feet = self.flights_beside(shape).map(|flight| flight.elevation_range().0);
+        feet.filter(|foot| *foot > floor + BEARING).fold(f32::INFINITY, f32::min)
     }
 
     /// Where the stairs beside a wall end, when they go on above the floor it stands on.

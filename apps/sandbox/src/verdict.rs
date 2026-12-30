@@ -1005,7 +1005,9 @@ impl Scene<'_> {
             let (wall, storey) = (mass.partition?, self.storey(i)?);
             let level = self.settings.walls.settle(wall, storey.cut())?;
             if wall.divider == Divider::Stair && self.common(storey).is_none() {
-                return Some((i, self.turn(i, wall, level, previous)));
+                let turned = Partition { floor: wall.turns_at, ..wall };
+                let above = self.settings.walls.settle(turned, storey.cut())?;
+                return Some((i, self.turn(i, wall, [level, above], previous)));
             }
             match wall.floor - storey.floor {
                 above if above > BEARING => None,
@@ -1018,16 +1020,31 @@ impl Scene<'_> {
 
     /// Where a wall of an open stair ends, in a hall that no floor divides. The landings of the
     /// stair stand for storeys: nothing shows of a wall above the one in use, and the walls below
-    /// it are whole.
-    fn turn(&self, i: usize, wall: Partition, level: f32, previous: &Verdicts) -> Option<f32> {
+    /// it are whole. Where the stair turns, the wall that hid the first flight gets behind the
+    /// second one. It is cut at `level` before that landing, and at `above` from there on.
+    fn turn(
+        &self,
+        i: usize,
+        wall: Partition,
+        [level, above]: [f32; 2],
+        previous: &Verdicts,
+    ) -> Option<f32> {
         let part = &self.masses.assembly.parts()[i];
         let former = previous.get(part).map(|v| v.treatment);
         let known = !previous.is_empty();
-        let arrived = |landing: f32, was: bool| {
-            self.footing.position.y >= landing - ARRIVAL - if was { DEPARTURE } else { 0.0 }
+        let feet = self.footing.position.y;
+        let arrived =
+            |landing: f32, was: bool| feet >= landing - ARRIVAL - if was { DEPARTURE } else { 0.0 };
+        // Nothing opens at the half landing, so the wall waits until the flight it hides is over.
+        let was_above = match former {
+            Some(Treatment::CutAt(at)) => at > level + TOUCH,
+            former => known && former.is_none(),
         };
+        let turned = feet >= wall.turns_at - if was_above { DEPARTURE } else { TOUCH };
         if arrived(wall.leads_to, known && former.is_none()) {
             None
+        } else if turned {
+            Some(above)
         } else if arrived(wall.floor, known && former != Some(Treatment::Hidden)) {
             Some(level)
         } else {
