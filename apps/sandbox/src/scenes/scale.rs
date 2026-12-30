@@ -210,6 +210,21 @@ const CLIPS: &[Clip] = &[
             Wait(0.4),
         ],
     },
+    // Stops where the wall between two flights is behind the figure, 6.7 and 14.8 m up.
+    Clip {
+        name: "past-the-wall-of-the-works",
+        actions: &[
+            Place("works/aisle", -40.2, 1.2),
+            Wait(0.4),
+            Along(&[[-40.2, -7.8], [-37.7, -7.8], [-37.7, -2.66]]),
+            Wait(0.8),
+            Along(&[[-37.7, 1.3], [-40.2, 1.3], [-40.2, -7.8], [-37.7, -7.8], [-37.7, -3.29]]),
+            Wait(0.8),
+            Along(&[[-37.7, 1.3], [-37.7, -7.8], [-40.2, -7.8], [-40.2, 1.3], [-37.7, 1.3]]),
+            Along(&[[-37.7, -7.8], [-40.2, -7.8], [-40.2, 1.2]]),
+            Wait(0.4),
+        ],
+    },
     Clip {
         name: "up-the-second-stair",
         actions: &[
