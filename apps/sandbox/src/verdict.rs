@@ -193,6 +193,8 @@ struct Mass {
     edges: Vec<usize>,
     /// What it tells apart inside its building, for a wall.
     partition: Option<Partition>,
+    /// Whether it is a wall with a flight of stairs on both sides.
+    parts_flights: bool,
 }
 
 /// A stretch of a declared building with everything on top of it. A long or an angled building
@@ -279,6 +281,7 @@ impl Masses {
                 wing: None,
                 edges: Vec::new(),
                 partition: None,
+                parts_flights: false,
             }
         };
         let assembly = Assembly::of(structure);
@@ -358,6 +361,8 @@ impl Masses {
             for (mass, part) in self.masses.iter_mut().zip(structure.parts()) {
                 if mass.building == Some(building) {
                     mass.partition = interior.partition(part);
+                    mass.parts_flights =
+                        part.role == Role::Wall && interior.parts_flights(&part.shape);
                 }
             }
             let heads: Vec<(usize, Partition)> = (0..self.masses.len())
@@ -392,6 +397,12 @@ impl Masses {
     #[cfg(test)]
     pub fn partition(&self, part: PartId) -> Option<Partition> {
         self.masses[self.assembly.index(part)?].partition
+    }
+
+    /// Whether a part is a wall with a flight of stairs on both sides.
+    #[cfg(test)]
+    pub fn parts_flights(&self, part: PartId) -> bool {
+        self.assembly.index(part).is_some_and(|i| self.masses[i].parts_flights)
     }
 
     /// The storey in use of each building around the feet. The next one opens when the feet are
@@ -1000,11 +1011,16 @@ impl Scene<'_> {
     }
 
     /// Interior walls whose height does not follow the figure, with the elevation where each one
-    /// ends. Those of the storeys below stay whole, under their ceiling.
+    /// ends. Those of the storeys below stay whole, under their ceiling. So does the wall behind the
+    /// flight in use: it hides nothing of that flight, and closes the one on its other side.
     fn settled_walls(&self, previous: &Verdicts) -> BTreeMap<usize, Option<f32>> {
         let walls = self.masses.masses.iter().enumerate();
         let settle = |(i, mass): (usize, &Mass)| {
-            let (wall, storey) = (mass.partition?, self.storey(i)?);
+            let storey = self.storey(i)?;
+            if self.is_shared() && self.stands_behind(i, previous) {
+                return Some((i, None));
+            }
+            let wall = mass.partition?;
             let level = self.settings.walls.settle(wall, storey.cut())?;
             if wall.divider == Divider::Stair && self.common(storey).is_none() {
                 let foot = self.flight_behind(i).unwrap_or(wall.floor);
@@ -1023,8 +1039,7 @@ impl Scene<'_> {
 
     /// Where a wall of an open stair ends, in a hall that no floor divides. The landings of the
     /// stair stand for storeys: nothing shows of a wall above the one in use, and the walls below
-    /// it are whole. So is the wall behind the flight in use: it hides nothing of that flight, and
-    /// closes the one below. Elsewhere it ends at `level`.
+    /// it are whole. The one in use ends at `level`.
     fn turn(&self, i: usize, wall: Partition, level: f32, previous: &Verdicts) -> Option<f32> {
         let part = &self.masses.assembly.parts()[i];
         let former = previous.get(part).map(|v| v.treatment);
@@ -1033,24 +1048,33 @@ impl Scene<'_> {
         let feet = self.footing.position.y;
         let arrived =
             |landing: f32, was: bool| feet >= landing - ARRIVAL - if was { DEPARTURE } else { 0.0 };
-        let used = self.map.surface(self.footing.surface).filter(|floor| !floor.is_flat());
-        let in_front = used.filter(|flight| self.parts_from(i, flight) == Some(false));
-        // Around the ends of the flight the wall stays as it was, so hesitating there changes nothing.
-        let on_the_way = |flight: &Surface| {
-            let (low, high) = flight.elevation_range();
-            feet > low + DEPARTURE && feet < high - DEPARTURE
-        };
-        let behind = in_front.is_some_and(|flight| whole || on_the_way(flight));
-        if behind || arrived(wall.leads_to, whole) {
+        if arrived(wall.leads_to, whole) {
             None
         } else if arrived(wall.floor, known && former != Some(Treatment::Hidden)) {
             match former {
-                Some(Treatment::CutAt(at)) if in_front.is_some() => Some(at),
+                Some(Treatment::CutAt(at)) if self.flight_in_front(i).is_some() => Some(at),
                 _ => Some(level),
             }
         } else {
             Some(f32::MIN)
         }
+    }
+
+    /// Whether a wall between two flights is behind the one in use. Around the ends of that flight
+    /// the wall stays as it was, so hesitating there changes nothing.
+    fn stands_behind(&self, i: usize, previous: &Verdicts) -> bool {
+        let Some(flight) = self.flight_in_front(i) else { return false };
+        let whole =
+            !previous.is_empty() && !previous.contains_key(&self.masses.assembly.parts()[i]);
+        let (low, high) = flight.elevation_range();
+        let feet = self.footing.position.y;
+        whole || (feet > low + DEPARTURE && feet < high - DEPARTURE)
+    }
+
+    /// The flight in use, when a wall between two flights is on its far side.
+    fn flight_in_front(&self, i: usize) -> Option<&Surface> {
+        let used = self.map.surface(self.footing.surface).filter(|floor| !floor.is_flat())?;
+        (self.parts_from(i, used) == Some(false)).then_some(used)
     }
 
     /// Foot of the flight that a wall hides, when the figure is on it or right before it.
@@ -1063,12 +1087,12 @@ impl Scene<'_> {
         hidden.map(|flight| flight.elevation_range().0).reduce(f32::min)
     }
 
-    /// Whether a wall beside a flight stands between it and the camera, `None` for a wall beside
-    /// something else. Only the direction of the view counts, so the answer is the same from all of
+    /// Whether a wall between two flights stands between one of them and the camera, `None` for
+    /// anything else. Only the direction of the view counts, so the answer is the same from all of
     /// the stair. Seen along its length, a wall hides neither side.
     fn parts_from(&self, i: usize, flight: &Surface) -> Option<bool> {
         let foot = flight.elevation_range().0;
-        if !self.runs_along(i, flight, [WAIST, foot], |_| true) {
+        if !self.mass(i).parts_flights || !self.runs_along(i, flight, [WAIST, foot], |_| true) {
             return None;
         }
         let solid = &self.mass(i).solid;

@@ -140,7 +140,8 @@ fn a_wall_of_the_next_floor_waits_until_one_gets_there() {
     assert!(arrived[0].is_some_and(|top| top > 6.8 + LOW - SEEN), "{arrived:?}");
 }
 
-/// By default, a stair looks the same from the other end of the floor and from its own steps.
+/// By default, a stair looks the same from the other end of the floor and from its own steps. Only
+/// the wall behind the second flight goes up to the next storey.
 #[test]
 fn a_stair_does_not_open_on_the_way_to_it() {
     let place = Place::of(Layout::Scale);
@@ -154,7 +155,9 @@ fn a_stair_does_not_open_on_the_way_to_it() {
         ("residence/second/3/on", [-9.8, -20.6]),
     ] {
         for (wall, top) in walls.iter().zip(tops(&place, surface, at, &walls)) {
-            assert!(is(top, 10.2 + COMMON), "{wall} from {surface}: {top:?}");
+            let behind = surface.ends_with("/on") && wall.contains("spine");
+            let end = if behind { 13.6 } else { 10.2 + COMMON };
+            assert!(is(top, end), "{wall} from {surface}: {top:?}");
         }
     }
 }

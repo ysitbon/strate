@@ -119,7 +119,7 @@ impl Interior<'_> {
     }
 
     /// Whether a wall has a flight on both sides. In a hall, the one behind a stair closes the hall.
-    fn parts_flights(&self, shape: &OrientedBox) -> bool {
+    pub fn parts_flights(&self, shape: &OrientedBox) -> bool {
         let Some((_, across)) = level_axes(shape) else { return false };
         let flights = self.climbs_near(shape).flat_map(|space| &space.floors);
         let flights = flights.filter_map(|id| self.map.surface(*id)).filter(|f| !f.is_flat());
