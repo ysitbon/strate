@@ -5,6 +5,7 @@
 //! heights at the places reported, then everywhere, with the camera turned around the figure:
 //! nothing here may depend on the side it looks from.
 
+use std::collections::BTreeMap;
 use std::f32::consts::TAU;
 
 use bevy::math::Vec3Swizzles;
@@ -18,7 +19,7 @@ use crate::verdict::{Reason, Scene, Treatment};
 
 /// Height shared by everything that is cut, in meters above the floor in use.
 const COMMON: f32 = 1.8;
-/// Height left of what would still hide the figure or its next steps.
+/// Height left of a wall that would still hide the stair in use.
 const LOWER: f32 = 0.8;
 /// Height of the cut below the roof of the works, in meters.
 const HALL: f32 = 17.35;
@@ -140,11 +141,14 @@ fn nothing_hangs_in_the_air_whatever_the_side_the_camera_looks_from() {
     all_around(|place, _, scene, look| place.incoherent(scene, look));
 }
 
-/// A storey shows its floor plan at one height, with one lower step for what still hides the
-/// figure or a flight in use.
+/// A storey shows its floor plan at one height, with one lower step for what still hides a flight
+/// in use.
 #[test]
 fn a_storey_is_cut_at_one_height_whatever_the_side_the_camera_looks_from() {
     all_around(|place, _, _, look| {
+        let map = &place.district.map;
+        let stairs = look.focus.floors().any(|floor| !map.surface(floor).unwrap().is_flat());
+        let heights = if stairs { &[COMMON, LOWER][..] } else { &[COMMON][..] };
         let parts = place.masses.assembly.parts().iter().enumerate();
         let other = parts.filter_map(|(i, part)| {
             let verdict = look.verdicts.get(part)?;
@@ -152,7 +156,7 @@ fn a_storey_is_cut_at_one_height_whatever_the_side_the_camera_looks_from() {
             let ordinary = storey.floor.is_finite() && storey.ceiling - storey.floor < 3.9;
             let Treatment::CutAt(level) = verdict.treatment else { return None };
             let height = level - storey.floor;
-            let known = [COMMON, LOWER].iter().any(|h| (height - h).abs() < SEEN);
+            let known = heights.iter().any(|h| (height - h).abs() < SEEN);
             let own = verdict.reason == Reason::Boundary && ordinary;
             (own && !known && level < place.bounds(i).max.y - SEEN).then(|| {
                 let name = &place.masses.structure.part(*part).unwrap().name;
@@ -211,27 +215,63 @@ fn the_frame_of_an_open_stair_stays_whole() {
     });
 }
 
-/// A wall goes below the shared height for a figure right behind it, then comes back.
+/// The figure right behind a wall is hidden up to its shoulders, and the wall stays where it is.
 #[test]
-fn a_lower_cut_lasts_as_long_as_the_wall_hides_the_figure() {
+fn a_wall_keeps_its_height_in_front_of_the_figure() {
     const WALL: &str = "works/east/middle/base/1";
     let place = Place::of(Layout::Scale);
     let i = place.masses.assembly.index(PartId::from_name(WALL)).unwrap();
     let bounds = place.bounds(i);
     let mut look = Look::default();
-    for (x, expected) in [(-28.0, COMMON), (-24.0, LOWER), (-28.0, COMMON)] {
+    for x in [-28.0, -24.0, -28.0] {
         let (at, next) = place.walk("works/floor", &[[-28.0, -3.0], [x, -3.0]]);
-        let end = |look: &Look| {
-            place.judge(at, look, |scene, now| {
-                place.top(scene, &now, i, bounds.min.midpoint(bounds.max).xz()).unwrap()
-            })
-        };
         // From the last place as well as from nowhere.
-        for top in [end(&next), end(&look)] {
-            assert!((top - expected).abs() < SEEN, "{top} at {x}, not {expected}");
+        for from in [&next, &look] {
+            let top = place.judge(at, from, |scene, now| {
+                place.top(scene, &now, i, bounds.min.midpoint(bounds.max).xz()).unwrap()
+            });
+            assert!((top - COMMON).abs() < SEEN, "{top} at {x}, not {COMMON}");
         }
         look = next;
     }
+}
+
+/// What is cut from two places of one floor is cut at one height from both, however close to it
+/// the figure is. Whether a building is in the way at all still depends on the place.
+#[test]
+fn a_cut_keeps_its_height_wherever_the_figure_stands_on_a_floor() {
+    let place = Place::of(Layout::Scale);
+    let map = &place.district.map;
+    // A body does not reach the edge of a floor, where the next building begins.
+    let spots = place.spots(1.0).into_iter().filter(|spot| {
+        let floor = map.surface(spot.surface).unwrap();
+        floor.is_flat() && floor.boundary.contains(spot.position.xz(), -0.35)
+    });
+    let spots: Vec<_> = spots.collect();
+    let ends = gather(&spots, |spot| {
+        place.judge(*spot, &Look::default(), |scene, look| {
+            let cut = look.verdicts.iter().filter_map(|(part, verdict)| {
+                let i = place.masses.assembly.index(*part).unwrap();
+                let bounds = place.bounds(i);
+                let level = scene.kept(*verdict, bounds.min.midpoint(bounds.max).xz());
+                let stands = level > bounds.min.y && level < bounds.max.y - SEEN;
+                stands.then_some(((spot.surface, *part), level))
+            });
+            cut.collect()
+        })
+    });
+    let mut levels: BTreeMap<_, [f32; 2]> = BTreeMap::new();
+    for (cut, level) in ends {
+        let [low, high] = levels.entry(cut).or_insert([level; 2]);
+        (*low, *high) = (low.min(level), high.max(level));
+    }
+    assert!(levels.len() > 3000, "{}", levels.len());
+    let moved = levels.iter().filter(|(_, [low, high])| high - low > SEEN).map(|(cut, ends)| {
+        let floor = &map.surface(cut.0).unwrap().name;
+        (floor.as_str(), place.masses.structure.part(cut.1).unwrap().name.as_str(), ends)
+    });
+    let moved: Vec<_> = moved.collect();
+    assert!(moved.is_empty(), "{moved:#?}");
 }
 
 /// The ways between the places reported, out and back.
@@ -254,6 +294,29 @@ fn the_ways_between_these_places_are_steady() {
             let most = moves.most().map(|(part, n)| (name(&walk.app, part), n));
             println!("{surface} at {rate} Hz: {most:?}");
             assert!(most.as_ref().is_none_or(|m| m.1 <= 2), "{surface} at {rate} Hz: {most:?}");
+        }
+    }
+}
+
+/// Toward a facade that is already cut, along it, and away again: the walk a player filmed in the
+/// lower street, then the same in front of other buildings.
+const APPROACHES: [Tour; 3] = [
+    ("low/street", [-10.0, 3.0], &[[-10.0, 6.6], [-12.5, 6.6], [-7.5, 6.6], [-10.0, 3.0]]),
+    ("low/street", [-10.0, 6.6], &[[-10.0, 3.0], [-10.0, 6.6]]),
+    ("low/east", [30.0, 3.0], &[[30.0, 6.6], [28.0, 6.6], [32.0, 6.6], [30.0, 3.0]]),
+];
+
+/// A cut says that a building is in the way. It says nothing about how close the figure is.
+#[test]
+fn walking_up_to_a_facade_that_is_cut_moves_nothing() {
+    for (surface, start, points) in APPROACHES {
+        for rate in RATES {
+            let mut walk = Walk::starting(rate, surface, start);
+            let mut moves = Moves::default();
+            walk.along(points, |app| moves.watch(app));
+            walk.wait(1.0, |app| moves.watch(app));
+            let most = moves.most().map(|(part, n)| (name(&walk.app, part), n));
+            assert_eq!(most, None, "{surface} from {start:?} at {rate} Hz");
         }
     }
 }

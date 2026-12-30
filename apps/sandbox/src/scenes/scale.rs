@@ -433,6 +433,18 @@ const CLIPS: &[Clip] = &[
             Wait(0.8),
         ],
     },
+    // Up to a facade that is cut, along it, and away: its height must not follow the figure.
+    Clip {
+        name: "up-to-a-facade-and-back",
+        actions: &[
+            Place("low/street", -10.0, 3.0),
+            Wait(0.6),
+            Along(&[[-10.0, 6.6]]),
+            Wait(0.5),
+            Along(&[[-10.0, 3.0], [-10.0, 6.6], [-7.5, 6.6], [-10.0, 3.0]]),
+            Wait(0.6),
+        ],
+    },
 ];
 
 /// From the lower street to the upper one, through the building.
