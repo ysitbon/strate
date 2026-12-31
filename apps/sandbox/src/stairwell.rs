@@ -6,7 +6,6 @@
 //! the camera. These checks visit every place of a storey, then walk.
 
 use std::collections::BTreeMap;
-use std::f32::consts::TAU;
 
 use bevy::math::Vec3Swizzles;
 use bevy::prelude::*;
@@ -15,6 +14,7 @@ use strate_core::geometry::OrientedBox;
 use strate_core::id::PartId;
 use strate_core::structure::Role;
 
+use crate::azimuth::{ORIGINAL, wrapped};
 use crate::coherence::{Look, Place, gather};
 use crate::reveal::Reveal;
 use crate::steady::{Moves, RATES, Tour, Walk, name};
@@ -49,7 +49,7 @@ fn the_walls_of_a_storey_have_one_height_wherever_the_figure_is() {
     let mut place = Place::of(Layout::Scale);
     let spots = on_stairs(&place, "residence/");
     for k in 0..8 {
-        place.turn = TAU * k as f32 / 8.0;
+        place.azimuth = wrapped(ORIGINAL + 45.0 * k as f32);
         let ends = gather(&spots, |spot| {
             place.judge(*spot, &Look::default(), |scene, look| {
                 let parts = place.masses.assembly.parts().iter().enumerate();
@@ -97,7 +97,7 @@ fn the_wall_of_an_open_stair_is_cut_for_the_flight_it_hides_only() {
     };
     let walls = [wall(0), wall(1)];
     for k in 0..8 {
-        place.turn = TAU * k as f32 / 8.0;
+        place.azimuth = wrapped(ORIGINAL + 45.0 * k as f32);
         // Along the wall, the camera sees both flights in front of it.
         let across = place.eye(Vec3::ZERO).normalize().x;
         let (first_hides, second_hides) = (across > 0.01, across < -0.01);
@@ -342,7 +342,7 @@ fn the_wall_of_a_stair_in_a_storey_is_whole_behind_the_flight_in_use_only() {
     let mut place = Place::of(Layout::Scale);
     let spots = on_stairs(&place, "residence/");
     for k in 0..8 {
-        place.turn = TAU * k as f32 / 8.0;
+        place.azimuth = wrapped(ORIGINAL + 45.0 * k as f32);
         let across = place.eye(Vec3::ZERO).normalize().x;
         let wrong = gather(&spots, |spot| {
             let name = &place.district.map.surface(spot.surface).unwrap().name;

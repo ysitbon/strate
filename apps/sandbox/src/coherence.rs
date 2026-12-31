@@ -16,6 +16,7 @@ use strate_core::id::PartId;
 use strate_core::structure::Role;
 use strate_core::surface::Footing;
 
+use crate::azimuth::ORIGINAL;
 use crate::camera::{Lens, player_view};
 use crate::climb::drawn;
 use crate::comparison::DYNAMIC;
@@ -39,8 +40,8 @@ pub struct Place {
     pub masses: Masses,
     pub walls: InteriorWalls,
     lens: Lens,
-    /// Angle by which the camera is turned around the figure, in radians.
-    pub turn: f32,
+    /// Side of the camera, in degrees.
+    pub azimuth: f32,
 }
 
 /// One decision, with what it was taken from.
@@ -49,6 +50,8 @@ pub struct Look {
     pub focus: Focus,
     pub verdicts: Verdicts,
     pub storeys: Storeys,
+    /// Side it was taken from, in degrees.
+    azimuth: f32,
     log: Vec<Proposal>,
 }
 
@@ -58,7 +61,7 @@ impl Place {
         let masses = Masses::of(&district.structure, &district.program.envelopes);
         let masses = masses.with_partitions(&district.map, &district.spaces);
         let lens = if layout == Layout::Scale { Lens::DISTANT } else { Lens::P1 };
-        Self { district, masses, walls: InteriorWalls::default(), lens, turn: 0.0 }
+        Self { district, masses, walls: InteriorWalls::default(), lens, azimuth: ORIGINAL }
     }
 
     /// The same place under another policy for the walls between rooms.
@@ -83,8 +86,7 @@ impl Place {
     }
 
     pub fn eye(&self, feet: Vec3) -> Vec3 {
-        let offset = player_view(feet, self.lens).translation - feet;
-        feet + Quat::from_rotation_y(self.turn) * offset
+        player_view(feet, self.lens, self.azimuth).translation
     }
 
     /// Runs a decision and reads the result. The log is only kept when asked for.
@@ -111,11 +113,18 @@ impl Place {
             footing,
             eye: self.eye(footing.position),
             offset: self.eye(Vec3::ZERO),
+            former: player_view(Vec3::ZERO, self.lens, previous.azimuth).translation,
             settings: VerdictSettings { walls: self.walls, ..default() },
             storeys: &storeys,
         };
         let (verdicts, log) = scene.explain(&previous.verdicts);
-        let look = Look { focus: focus.clone(), verdicts, storeys: storeys.clone(), log };
+        let look = Look {
+            focus: focus.clone(),
+            verdicts,
+            storeys: storeys.clone(),
+            azimuth: self.azimuth,
+            log,
+        };
         read(&scene, look)
     }
 

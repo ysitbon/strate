@@ -8,6 +8,7 @@ use strate_core::surface::Footing;
 use strate_core::walk::walk;
 
 use crate::LogicalWorld;
+use crate::azimuth::Azimuth;
 use crate::camera::{ViewMode, plan_axes};
 use crate::display::{EXPLORER, matte};
 use crate::measure::Costs;
@@ -85,13 +86,19 @@ fn spawn(
     ));
 }
 
-fn read_input(keys: Res<ButtonInput<KeyCode>>, mode: Res<ViewMode>, mut intent: ResMut<Intent>) {
+/// Walks relative to the screen as it is in this frame, even while the view turns.
+fn read_input(
+    keys: Res<ButtonInput<KeyCode>>,
+    mode: Res<ViewMode>,
+    azimuth: Res<Azimuth>,
+    mut intent: ResMut<Intent>,
+) {
     let held = |codes: [KeyCode; 2]| f32::from(keys.any_pressed(codes));
     let forward =
         held([KeyCode::KeyW, KeyCode::ArrowUp]) - held([KeyCode::KeyS, KeyCode::ArrowDown]);
     let right =
         held([KeyCode::KeyD, KeyCode::ArrowRight]) - held([KeyCode::KeyA, KeyCode::ArrowLeft]);
-    let (ahead, across) = plan_axes();
+    let (ahead, across) = plan_axes(azimuth.degrees());
     // Inspection never moves the figure.
     let walking = *mode == ViewMode::Player;
     intent.direction =

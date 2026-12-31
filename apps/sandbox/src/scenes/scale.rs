@@ -5,7 +5,7 @@ use std::f32::consts::FRAC_1_SQRT_2;
 use bevy::prelude::*;
 use district_demo::SCALE_OWNERS;
 
-use super::scene::Action::{Along, Follow, Place, Wait, Walk};
+use super::scene::Action::{Along, Follow, Place, Turn, Wait, Walk};
 use super::scene::{Clip, Cut, Scene, Shot, View, shot, walk};
 use crate::camera::{Framing, Orbit};
 
@@ -209,6 +209,41 @@ const CLIPS: &[Clip] = &[
             Along(&[[-40.2, 1.2]]),
             Wait(0.4),
         ],
+    },
+    // All the way around, one way and back, without a step.
+    Clip {
+        name: "turning-in-the-street",
+        actions: &[Place("low/street", -11.0, 3.0), Wait(0.4), Turn(360.0, 8.0), Wait(0.8)],
+    },
+    Clip {
+        name: "turning-on-the-stairs-of-the-works",
+        actions: &[
+            Place("works/stairs/0/on", -37.7, -2.66),
+            Wait(0.4),
+            Turn(360.0, 8.0),
+            Wait(0.8),
+            Place("works/stairs/1/on", -37.7, -3.29),
+            Wait(0.4),
+            Turn(-360.0, 8.0),
+            Wait(0.8),
+        ],
+    },
+    Clip {
+        name: "turning-in-the-residence",
+        actions: &[
+            Place("residence/corridor", 3.4, -15.4),
+            Wait(0.4),
+            Turn(360.0, 8.0),
+            Wait(0.8),
+            Place("residence/first/0/up", 2.1, -20.0),
+            Wait(0.4),
+            Turn(-360.0, 8.0),
+            Wait(0.8),
+        ],
+    },
+    Clip {
+        name: "turning-in-the-nave",
+        actions: &[Place("works/floor", -27.0, 1.0), Wait(0.4), Turn(360.0, 8.0), Wait(0.8)],
     },
     // Stops where the wall between two flights is behind the figure, 6.7 and 14.8 m up.
     Clip {

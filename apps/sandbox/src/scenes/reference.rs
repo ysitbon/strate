@@ -5,7 +5,7 @@ use std::f32::consts::FRAC_1_SQRT_2;
 use bevy::prelude::*;
 use district_demo::FOUNDRY_GROUPS;
 
-use super::scene::Action::{Follow, Place, Wait, Walk};
+use super::scene::Action::{Follow, Place, Turn, Wait, Walk};
 use super::scene::{Clip, Cut, Scene, Shot, View, shot, walk};
 use crate::camera::{Framing, Orbit};
 
@@ -102,6 +102,15 @@ const SHOTS: &[Shot] = &[
 ];
 
 const CLIPS: &[Clip] = &[
+    // All the way around without a step.
+    Clip {
+        name: "turning-under-the-gallery",
+        actions: &[Place("gallery", 30.0, 0.0), Wait(0.4), Turn(360.0, 8.0), Wait(0.8)],
+    },
+    Clip {
+        name: "turning-on-the-great-bridge",
+        actions: &[Place("great-bridge", 3.0, -3.0), Wait(0.4), Turn(-360.0, 8.0), Wait(0.8)],
+    },
     Clip {
         name: "under-the-bridge",
         actions: &[Place("lane/bend", 3.0, -10.5), Wait(0.4), Walk(SOUTH, 3.0), Wait(0.8)],
