@@ -12,6 +12,7 @@
 | P1.6 | Enter one building, climb inside and exit onto an upper street at human scale | Measured floor plan, section, route and camera comparison |
 | [P1.6.1](#render-stability) | Identify where and why the picture flickers | Replayable pose or walk, heat maps and controlled comparisons |
 | [P1.6.2](#camera-and-visibility) | Read the flight, landing and exit without losing the surrounding city | Matched clips, missed blockers and unnecessary cuts |
+| [P1.6.2b](#player-camera-orbit) | Look at the figure from any side without losing what P1.6.2 shows | Full turns at rest and in motion, in both layouts, that end with the view they began with |
 | [P1.6.3](#thin-solids) | Trust the space available at a doorway | Measured clear width and real controller attempts on the same fixtures |
 | [P1.7A](#street-relief) | Climb through a winding street and return along another route | Route profile, crossing section and unaided walk |
 | [P1.7B](#building-history) | Recognize the original street after additions, mergers and demolition | Matched views, support paths, rejected edits and replay checks |
@@ -19,7 +20,7 @@
 | P1.8 | Navigate a second district with loops at several heights | Controller traces, closures, first-time player walkthrough |
 | P2 | Generate varied routes and histories with the same checks | Reproducible seeds, distinct topology and honest fallback counts |
 
-P1.5 and P1.6 are the baselines. P1.6.1 is [delivered](p1-6-1-results.md): the project owner tested it by hand and no longer sees the flicker. P1.6.2 is [delivered for review](p1-6-2-results.md). P1.6.3 comes next. Deliver each subsequent slice in a separate runnable PR. Keep P1 as the default and `--layout scale` reproducible. Preserve the reference tests, controls and scripted comparisons. Keep the study in plain gray so geometry and circulation carry the design. District examples and dimensions belong to the demo. They impose no names, floor grid or size limits on the engine.
+P1.5 and P1.6 are the baselines. P1.6.1 is [delivered](p1-6-1-results.md): the project owner tested it by hand and no longer sees the flicker. P1.6.2 is [accepted](p1-6-2-results.md) for its picture. P1.6.2b is [delivered for review](p1-6-2b-results.md). P1.6.3 comes next. Deliver each subsequent slice in a separate runnable PR. Keep P1 as the default and `--layout scale` reproducible. Preserve the reference tests, controls and scripted comparisons. Keep the study in plain gray so geometry and circulation carry the design. District examples and dimensions belong to the demo. They impose no names, floor grid or size limits on the engine.
 
 ## P1.5 — See where the next step lands
 
@@ -93,13 +94,25 @@ Use the [diagnostic protocol](../adr/ADR-0003-player-visibility.md#isolating-fli
 
 ## Camera and visibility
 
-**Delivered for review.** The [results](p1-6-2-results.md) show one storey at a time, after a first proposal that the project owner played and rejected. The questions to an unaided player below are still open.
+**Accepted.** The project owner accepted the picture. The [results](p1-6-2-results.md) show one storey at a time, after a first proposal that was played and rejected. The questions to an unaided player below are still open.
 
 **P1.6.2** revisits the hybrid view with the scene, lens and input held constant. Use the [visibility review](../adr/ADR-0003-player-visibility.md#reading-a-stair-in-motion) on the residence switchback, the works, the upper door and the P1 crossing.
 
 - Compare the current hybrid view with a version that keeps the same cuts but disables only the local dissolve, then with the proposed behavior. Keep F4 and F9 as controls. Measure what the halo actually reveals before retaining, narrowing or removing it.
 - Show a foreground obstruction that should fully disappear and a nearby mass that should stay. Keep the rear wall solid and the active floor visible on the first frame. Preserve the skyline, the view down and the supports that help the player judge height.
 - Record ascent, descent, a pause and a reversal at 30, 60 and 120 Hz. Watch both sides of the transition. Ask a player with overlays off to identify the next landing, the way back and the detour when the upper door is closed. Record any hesitation and compare timings with the baseline.
+
+## Player camera orbit
+
+**Delivered for review.** The [results](p1-6-2b-results.md) hold the checks and the list for the visual review.
+
+**P1.6.2b** lets the player turn the camera around the figure, and changes nothing else about it: same pivot, pitch, lens and distances. The first view is the accepted one.
+
+- Turn freely with the mouse, by 45° with two keys, and return to the original side with a third. Movement follows the screen at every instant of a turn. Turning alone moves nothing in the world.
+- Judge what gives way from the side one looks from. Keep the [rules of P1.6.2](../adr/ADR-0003-player-visibility.md#any-side): one height for the walls between rooms, whole walls behind a flight, nothing in the air, nothing that moves at rest.
+- Compare the start and the end of a full turn, both ways, at several speeds. Look at the wall between two flights from both sides.
+
+The orbit stays in the sandbox. It adds no zoom, no pitch, and no rule to the district.
 
 ## Thin solids
 
