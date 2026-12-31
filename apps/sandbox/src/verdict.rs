@@ -163,6 +163,9 @@ const OVERLAP: f32 = 0.1;
 const ARRIVAL: f32 = 0.5;
 /// Sine of the angle under which a wall is seen along its length.
 const EDGE_ON: f32 = 0.01;
+/// Cosine of the turn, about ten degrees, after which what hid some ground before says nothing
+/// about what hides it now.
+const TURNED: f32 = 0.985;
 /// Reach of a guardrail above its floor, and beside it, in meters.
 const RAIL: f32 = 1.2;
 const EDGE: f32 = 0.2;
@@ -647,6 +650,8 @@ pub struct Scene<'a> {
     /// Way from the feet to the camera once it is at rest. While walking, the eye trails a little
     /// behind it, and what never follows the figure may not follow that either.
     pub offset: Vec3,
+    /// The same for the decision that this one may go on from. The view may have turned since.
+    pub former: Vec3,
     pub settings: VerdictSettings,
     /// Storeys of the buildings around the feet, see [`Masses::storeys`].
     pub storeys: &'a Storeys,
@@ -918,6 +923,32 @@ impl Scene<'_> {
         self.settings.walls.common_height().is_some()
     }
 
+    /// Whether the view turned so much since the former decision that nothing in front can be
+    /// expected to stay in front.
+    fn has_turned(&self) -> bool {
+        let [now, then] = [self.offset, self.former].map(|way| way.xz().normalize_or_zero());
+        now.dot(then) < TURNED
+    }
+
+    /// How a mass already gave way for what it hides.
+    fn already<'p>(&self, i: usize, previous: &'p Verdicts) -> Option<&'p Verdict> {
+        previous.get(&self.masses.assembly.parts()[i]).filter(|_| !self.has_turned())
+    }
+
+    /// Whether the former decision looked at a wall from the side it is looked at now. A wall that
+    /// stood whole behind a flight says nothing once it stands in front of it.
+    fn same_side(&self, i: usize) -> bool {
+        let Some((_, across)) = level_axes(&self.mass(i).solid) else { return true };
+        let [now, then] = [self.offset, self.former].map(|way| self.faces(across, way));
+        now == then
+    }
+
+    /// Which face of a wall is seen along a way to the camera: 1, -1, or 0 along its length.
+    fn faces(&self, across: Vec2, way: Vec3) -> i8 {
+        let toward = across.normalize_or_zero().dot(way.xz().normalize_or_zero());
+        if toward.abs() <= EDGE_ON { 0 } else { toward.signum() as i8 }
+    }
+
     fn mass(&self, i: usize) -> &Mass {
         &self.masses.masses[i]
     }
@@ -1042,8 +1073,8 @@ impl Scene<'_> {
     /// it are whole. The one in use ends at `level`.
     fn turn(&self, i: usize, wall: Partition, level: f32, previous: &Verdicts) -> Option<f32> {
         let part = &self.masses.assembly.parts()[i];
-        let former = previous.get(part).map(|v| v.treatment);
-        let known = !previous.is_empty();
+        let known = !previous.is_empty() && self.same_side(i);
+        let former = previous.get(part).map(|v| v.treatment).filter(|_| known);
         let whole = known && former.is_none();
         let feet = self.footing.position.y;
         let arrived =
@@ -1064,8 +1095,9 @@ impl Scene<'_> {
     /// the wall stays as it was, so hesitating there changes nothing.
     fn stands_behind(&self, i: usize, previous: &Verdicts) -> bool {
         let Some(flight) = self.flight_in_front(i) else { return false };
-        let whole =
-            !previous.is_empty() && !previous.contains_key(&self.masses.assembly.parts()[i]);
+        let whole = !previous.is_empty()
+            && !previous.contains_key(&self.masses.assembly.parts()[i])
+            && self.same_side(i);
         let (low, high) = flight.elevation_range();
         let feet = self.footing.position.y;
         whole || (feet > low + DEPARTURE && feet < high - DEPARTURE)
@@ -1097,9 +1129,8 @@ impl Scene<'_> {
         }
         let solid = &self.mass(i).solid;
         let across = level_axes(solid)?.1.normalize_or_zero();
-        let toward = across.dot(self.offset.xz().normalize_or_zero());
         let side = across.dot(flight.boundary.center() - solid.center.xz());
-        Some(toward.abs() > EDGE_ON && toward * side < 0.0)
+        Some(f32::from(self.faces(across, self.offset)) * side < 0.0)
     }
 
     /// Pieces of long walls beside a stair, with the elevation of the pieces next to them. They
@@ -1279,8 +1310,8 @@ impl Scene<'_> {
         }
         let clear = |(i, mass): &(usize, &Mass)| {
             // A first look knows nothing of what was in view.
-            let part = &self.masses.assembly.parts()[*i];
-            let gone = previous.is_empty() || previous.contains_key(part);
+            let unknown = previous.is_empty() || self.has_turned();
+            let gone = unknown || self.already(*i, previous).is_some();
             let (ahead, spots) = self.blocks(route, *i, gone);
             let covers =
                 |height: &f32| mass.solid.meets_segment(feet + Vec3::Y * *height, self.eye, 0.0);
@@ -1318,8 +1349,7 @@ impl Scene<'_> {
             if passes || mass.girth < BROAD_INDOORS || hopeless {
                 continue;
             }
-            let former = previous.get(&self.masses.assembly.parts()[i]);
-            let former = former.filter(|v| v.reason == Reason::Boundary);
+            let former = self.already(i, previous).filter(|v| v.reason == Reason::Boundary);
             let hides = |at| mass.solid.meets_segment(self.clear_of(at, AT_FOOT), self.eye, 0.0);
             let (ahead, mut spots) = self.blocks(route, i, former.is_some());
             spots.extend(former.and_then(|_| self.holds_landing(route, i)));
@@ -1677,7 +1707,7 @@ impl Scene<'_> {
             if sights[usize::from(steady)].misses(mass, wider) {
                 continue;
             }
-            let former = previous.get(&self.masses.assembly.parts()[i]);
+            let former = self.already(i, previous);
             let gone = !steady && former.is_some_and(|v| v.reason != Reason::Storey);
             // Whatever makes a mass give way also keeps it away. It would flicker otherwise. What
             // a partition hides of its room barely depends on the place of the figure.
@@ -1898,6 +1928,12 @@ impl Scene<'_> {
         }
     }
 
+    /// Whether a verdict leaves anything of a mass to look at.
+    fn leaves_some(&self, i: usize, verdict: Verdict) -> bool {
+        let mass = self.mass(i);
+        self.kept(verdict, mass.solid.center.xz()) > mass.bounds.min.y + TOUCH
+    }
+
     /// Whether `support` holds up `part` rather than touching its side.
     fn bears(&self, support: usize, part: usize) -> bool {
         // A deck may hang halfway up a truss. Elsewhere, only what is below carries. Two
@@ -1986,7 +2022,27 @@ impl Scene<'_> {
             let main = chosen.get(&host).copied();
             // A rail belongs to its floor, whatever wall it touches. A detail that starts no
             // lower than a mass on its way out goes with it, in the same manner.
-            let starts_there = own.bounds.min.y > self.mass(host).bounds.min.y - BEARING;
+            let base = self.mass(host).bounds.min.y;
+            let starts_there = own.bounds.min.y > base - BEARING;
+            // Whether anything is left of what it belongs to. A duct along a building does not
+            // outlast it on the ground of another one.
+            let owned = own.role == Role::Bracket
+                || assembly.supports(d).any(|s| {
+                    let verdict = chosen.get(&s);
+                    let mass = assembly.host(s) == s && self.mass(s).owner == own.owner;
+                    mass && verdict.is_none_or(|v| self.leaves_some(s, *v))
+                });
+            // A roof cut along a floor below it is gone, although another floor may be nearer to
+            // what stands on that roof.
+            let sunk = |v: &Verdict| {
+                let along = matches!(v.treatment, Treatment::CutAlongFloors(_));
+                along && !owned && self.kept(*v, at) > own.bounds.min.y
+            };
+            if starts_there && host != d && main.as_ref().is_some_and(sunk) {
+                let reason = main.map_or(Reason::Boundary, |v| v.reason);
+                chosen.insert(d, Verdict { treatment: Treatment::Hidden, reason });
+                continue;
+            }
             let alone = self.mass(host).surface.is_some()
                 || (starts_there && main.is_some_and(|v| v.treatment == Treatment::Hidden));
             // The next wing may leave alone, and its neighbor keeps its own details.
@@ -2016,7 +2072,7 @@ impl Scene<'_> {
                     }
                     // What runs below it ends where the rest still holds it.
                     let base = self.mass(m).bounds.min.y.min(held(chosen));
-                    let runs_below = own.bounds.min.y < base - BEARING;
+                    let runs_below = own.bounds.min.y < base - BEARING && (alone || owned);
                     let treatment =
                         if runs_below { Treatment::CutAt(base) } else { Treatment::Hidden };
                     Some((base, Verdict { treatment, ..verdict }))
@@ -2108,7 +2164,18 @@ impl Scene<'_> {
             let verdict = chosen.get(&assembly.host(support));
             verdict.is_none_or(|v| self.kept(*v, at) > carried.min.y + 0.02)
         };
-        let floating = assembly.left_floating(&with_details, holds);
+        let mut floating = assembly.left_floating(&with_details, holds);
+        // What is itself cut may have lost everything below as well.
+        let hidden = |i: &usize| {
+            let verdict = chosen.get(&assembly.host(*i));
+            verdict.is_some_and(|v| v.treatment == Treatment::Hidden)
+        };
+        let gone: Vec<usize> = with_details.iter().copied().filter(hidden).collect();
+        let hanging = assembly.left_floating(&gone, holds).into_iter();
+        floating.extend(hanging.filter(|i| {
+            let verdict = chosen.get(i);
+            verdict.is_none_or(|v| self.leaves_some(*i, *v))
+        }));
         for i in floating {
             // Details follow their host. Bridges and floors in use are never dropped for this.
             if assembly.host(i) == i && !self.is_kept(self.mass(i)) {
@@ -2122,6 +2189,7 @@ impl Scene<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::azimuth::ORIGINAL;
     use crate::camera::{Lens, player_view};
     use crate::focus::{Reach, Site};
     use crate::scenes::Scene as Views;
@@ -2208,12 +2276,23 @@ mod tests {
         let level = |floor| masses.is_level(map, floor, storeys);
         let site = Site { map, spaces, structure, away: &away, closed: &closed, level: &level };
         let focus = Focus::around(site, footing, REACH, &previous.focus);
-        let eye = player_view(footing.position, lens).translation;
-        let offset = player_view(Vec3::ZERO, lens).translation;
+        let eye = player_view(footing.position, lens, ORIGINAL).translation;
+        let offset = player_view(Vec3::ZERO, lens, ORIGINAL).translation;
         let settings = VerdictSettings::default();
         let scene = {
             let focus = &focus;
-            Scene { map, spaces, masses, focus, footing, eye, offset, settings, storeys }
+            Scene {
+                map,
+                spaces,
+                masses,
+                focus,
+                footing,
+                eye,
+                offset,
+                former: offset,
+                settings,
+                storeys,
+            }
         };
         let verdicts = scene.decide(&previous.verdicts);
         Seen { focus, verdicts }
@@ -2326,8 +2405,9 @@ mod tests {
             masses: &Masses::of(&structure, &[]),
             focus: &focus,
             footing: floor("hall", Vec2::splat(5.0)),
-            eye: player_view(Vec3::new(5.0, 0.0, 5.0), Lens::P1).translation,
-            offset: player_view(Vec3::ZERO, Lens::P1).translation,
+            eye: player_view(Vec3::new(5.0, 0.0, 5.0), Lens::P1, ORIGINAL).translation,
+            offset: player_view(Vec3::ZERO, Lens::P1, ORIGINAL).translation,
+            former: player_view(Vec3::ZERO, Lens::P1, ORIGINAL).translation,
             settings: VerdictSettings::default(),
             storeys: &Storeys::new(),
         };
@@ -2360,8 +2440,9 @@ mod tests {
                 masses: &masses,
                 focus: &focus,
                 footing,
-                eye: player_view(footing.position, Lens::P1).translation,
-                offset: player_view(Vec3::ZERO, Lens::P1).translation,
+                eye: player_view(footing.position, Lens::P1, ORIGINAL).translation,
+                offset: player_view(Vec3::ZERO, Lens::P1, ORIGINAL).translation,
+                former: player_view(Vec3::ZERO, Lens::P1, ORIGINAL).translation,
                 settings: VerdictSettings { obstruction, ..default() },
                 storeys: &Storeys::new(),
             };
@@ -2422,7 +2503,18 @@ mod tests {
         let (focus, settings) = (&seen.focus, VerdictSettings::default());
         let footing = district.spawn();
         let storeys = &Storeys::new();
-        let scene = Scene { map, spaces, masses, focus, footing, eye, offset, settings, storeys };
+        let scene = Scene {
+            map,
+            spaces,
+            masses,
+            focus,
+            footing,
+            eye,
+            offset,
+            former: offset,
+            settings,
+            storeys,
+        };
         let assembly = &masses.assembly;
         let verdict = |i: usize| seen.verdicts.get(&assembly.parts()[i]).copied();
         let mut held: Vec<bool> =
@@ -2525,7 +2617,7 @@ mod tests {
             assert!(!gives_way(name), "{name}");
         }
         // No sample of the hall is left behind a mass that could have given way.
-        let eye = player_view(footing.position, Lens::P1).translation;
+        let eye = player_view(footing.position, Lens::P1, ORIGINAL).translation;
         let clear = seen.focus.patches[0].samples.iter().filter(|s| {
             let blocks = |p: &Part| {
                 !seen.verdicts.contains_key(&p.id) && p.shape.meets_segment(s.at, eye, 0.0)
@@ -2566,7 +2658,7 @@ mod tests {
         for lens in [Lens::P1, Lens::DISTANT, Lens::REMOTE] {
             for footing in places(&district) {
                 let seen = look_through(lens, world(&district), &masses, footing, &nothing());
-                let eye = player_view(footing.position, lens).translation;
+                let eye = player_view(footing.position, lens, ORIGINAL).translation;
                 let chest = footing.position + Vec3::Y;
                 for p in district.structure.parts().filter(|p| masses.building(p.id).is_some()) {
                     let broad = matches!(p.role, Role::Volume | Role::Wall | Role::Slab);
@@ -2593,7 +2685,7 @@ mod tests {
         for lens in [Lens::P1, Lens::DISTANT, Lens::REMOTE] {
             let footing = Footing { surface: floor.id, position: floor.at(at) };
             let seen = look_through(lens, world(&district), &masses, footing, &nothing());
-            let view = player_view(footing.position, lens);
+            let view = player_view(footing.position, lens, ORIGINAL);
             let edge = (lens.field_of_view.to_radians() * 0.5).tan();
             let framed = |p: Vec3| {
                 let local = view.rotation.inverse() * (p - view.translation);

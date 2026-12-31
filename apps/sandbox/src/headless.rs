@@ -7,16 +7,19 @@ use std::time::Duration;
 use bevy::camera::visibility::RenderLayers;
 use bevy::ecs::component::ComponentId;
 use bevy::ecs::system::RunSystemOnce;
+use bevy::input::mouse::AccumulatedMouseMotion;
 use bevy::math::Vec3Swizzles;
 use bevy::mesh::MeshTag;
 use bevy::prelude::*;
 use bevy::render::storage::ShaderBuffer;
 use bevy::time::TimeUpdateStrategy;
+use bevy::window::PrimaryWindow;
 use district_demo::{District, FOUNDRY_GROUPS, Landmark, Layout, Stage};
 use strate_core::geometry::OrientedBox;
 use strate_core::id::GroupId;
 
-use crate::camera::{Framing, Lens, Orbit, Tracking, ViewMode, player_view};
+use crate::azimuth::{Azimuth, NOTCH, ORIGINAL, shortest, wrapped};
+use crate::camera::{Framing, Lens, Orbit, Tracking, ViewMode, plan_axes, player_view};
 use crate::display::Opacity;
 use crate::dissolve::{DissolveSettings, SectionMaterial, TIGHT};
 use crate::explorer::{Autopilot, Explorer, Intent};
@@ -40,8 +43,8 @@ use crate::trace::{room, skin};
 use crate::transition::Stand;
 use crate::veil::{SLOT_SHIFT, Veil};
 use crate::{
-    LogicalWorld, camera, cutaway, display, dissolve, edits, explorer, gates, measure, occlusion,
-    partitions, projection, region, reveal, schedule, trail, veil,
+    LogicalWorld, azimuth, camera, cutaway, display, dissolve, edits, explorer, gates, measure,
+    occlusion, partitions, projection, region, reveal, schedule, trail, veil,
 };
 
 fn app() -> App {
@@ -64,7 +67,7 @@ pub fn app_in(layout: Layout, masking: Masking) -> App {
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(16)))
         .init_resource::<ButtonInput<KeyCode>>()
         .init_resource::<ButtonInput<MouseButton>>()
-        .init_resource::<bevy::input::mouse::AccumulatedMouseMotion>()
+        .init_resource::<AccumulatedMouseMotion>()
         .init_resource::<bevy::input::mouse::AccumulatedMouseScroll>()
         .init_resource::<Assets<Mesh>>()
         .init_resource::<Assets<StandardMaterial>>()
@@ -80,7 +83,7 @@ pub fn app_in(layout: Layout, masking: Masking) -> App {
             projection::plugin,
             display::plugin,
             explorer::plugin,
-            camera::plugin,
+            (azimuth::plugin, camera::plugin),
             region::plugin,
             occlusion::plugin,
             dissolve::plugin,
@@ -158,13 +161,242 @@ fn inspection_leaves_the_figure_alone_and_f1_restores_the_framing() {
     assert_ne!(camera_view(&mut app), view);
     hold(&mut app, KeyCode::F1, 1);
     assert_eq!(camera_view(&mut app), view);
-    assert_eq!(view, player_view(start.position, Lens::P1));
+    assert_eq!(view, player_view(start.position, Lens::P1, ORIGINAL));
 
     place(&mut app, "upper-nave", -22.0, -22.0);
     hold(&mut app, KeyCode::F2, 1);
     hold(&mut app, KeyCode::Backspace, 1);
     assert_eq!((footing(&mut app), camera_view(&mut app)), (start, view));
     assert_eq!(*app.world().resource::<Orbit>(), Scene::of(Layout::Reference).overview);
+}
+
+fn azimuth(app: &App) -> f32 {
+    app.world().resource::<Azimuth>().degrees()
+}
+
+/// Presses a key, then lets the view settle.
+fn press(app: &mut App, key: KeyCode) {
+    hold(app, key, 1);
+    (0..40).for_each(|_| app.update());
+}
+
+fn mouse(app: &mut App, right: f32) {
+    let mut motion = app.world_mut().resource_mut::<AccumulatedMouseMotion>();
+    motion.delta = Vec2::new(right, 3.0);
+    app.update();
+    app.world_mut().resource_mut::<AccumulatedMouseMotion>().delta = Vec2::ZERO;
+    app.world_mut().resource_mut::<ButtonInput<MouseButton>>().clear();
+}
+
+/// The camera of this frame stands where the azimuth of this frame says, around the same point.
+fn agrees(app: &mut App) {
+    let framed = app.world().resource::<Tracking>().point().unwrap();
+    let lens = app.world().resource::<Framing>().lens();
+    let expected = player_view(framed, lens, azimuth(app));
+    assert_eq!(camera_view(app), expected);
+}
+
+#[test]
+fn keys_turn_the_camera_around_the_figure_and_bring_it_back() {
+    let mut app = app();
+    let (start, view) = (footing(&mut app), camera_view(&mut app));
+    let distance = view.translation.distance(start.position);
+    for k in 1..=8 {
+        press(&mut app, KeyCode::KeyJ);
+        assert_eq!(azimuth(&app), wrapped(ORIGINAL + NOTCH * k as f32));
+        agrees(&mut app);
+        let now = camera_view(&mut app);
+        assert_eq!(now.translation.y, view.translation.y, "same pitch");
+        assert!((now.translation.distance(start.position) - distance).abs() < 1e-4);
+        assert_eq!(footing(&mut app), start);
+    }
+    assert_eq!(camera_view(&mut app), view, "all the way around");
+    press(&mut app, KeyCode::KeyL);
+    press(&mut app, KeyCode::KeyL);
+    assert_eq!(azimuth(&app), 315.0);
+    // It leaves smoothly, and arrives exactly.
+    app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::KeyK);
+    app.update();
+    assert!(shortest(315.0, azimuth(&app)).abs() < 10.0);
+    app.world_mut().resource_mut::<ButtonInput<KeyCode>>().reset_all();
+    (0..40).for_each(|_| app.update());
+    assert_eq!(camera_view(&mut app), view);
+}
+
+#[test]
+fn the_middle_button_turns_the_view_while_it_is_held() {
+    let mut app = app();
+    mouse(&mut app, 40.0);
+    assert_eq!(azimuth(&app), ORIGINAL, "no button");
+    app.world_mut().resource_mut::<ButtonInput<MouseButton>>().press(MouseButton::Middle);
+    mouse(&mut app, 40.0);
+    assert_eq!(azimuth(&app), ORIGINAL, "it moved before the press");
+    mouse(&mut app, 40.0);
+    assert_eq!(azimuth(&app), 35.0);
+    agrees(&mut app);
+    (0..60).for_each(|_| app.update());
+    assert_eq!(azimuth(&app), 35.0, "it stays there, held or not");
+    app.world_mut().resource_mut::<ButtonInput<MouseButton>>().release(MouseButton::Middle);
+    mouse(&mut app, 40.0);
+    (0..60).for_each(|_| app.update());
+    assert_eq!(azimuth(&app), 35.0);
+    agrees(&mut app);
+}
+
+/// The button goes up over another window, and nobody tells. The next press counts again.
+#[test]
+fn losing_the_focus_drops_the_drag() {
+    let mut app = app();
+    let window = app.world_mut().spawn((Window::default(), PrimaryWindow)).id();
+    let press = |app: &mut App| {
+        app.world_mut().resource_mut::<ButtonInput<MouseButton>>().press(MouseButton::Middle);
+        mouse(app, 0.0);
+    };
+    let focus = |app: &mut App, focused: bool| {
+        app.world_mut().get_mut::<Window>(window).unwrap().focused = focused;
+    };
+    focus(&mut app, true);
+    press(&mut app);
+    mouse(&mut app, -20.0);
+    assert_eq!(azimuth(&app), 50.0);
+    focus(&mut app, false);
+    mouse(&mut app, -400.0);
+    mouse(&mut app, -400.0);
+    focus(&mut app, true);
+    mouse(&mut app, -400.0);
+    assert_eq!(azimuth(&app), 50.0, "nothing turned meanwhile, nor on the way back");
+    press(&mut app);
+    mouse(&mut app, -20.0);
+    assert_eq!(azimuth(&app), 55.0);
+}
+
+#[test]
+fn an_inspection_keeps_the_side_of_the_player_camera() {
+    let mut app = app();
+    press(&mut app, KeyCode::KeyJ);
+    let view = camera_view(&mut app);
+    hold(&mut app, KeyCode::F2, 1);
+    let orbit = *app.world().resource::<Orbit>();
+    for key in [KeyCode::KeyJ, KeyCode::KeyL, KeyCode::KeyL, KeyCode::KeyK] {
+        press(&mut app, key);
+    }
+    app.world_mut().resource_mut::<ButtonInput<MouseButton>>().press(MouseButton::Middle);
+    mouse(&mut app, 0.0);
+    mouse(&mut app, 80.0);
+    assert_eq!((azimuth(&app), *app.world().resource::<Orbit>()), (90.0, orbit));
+    // Still held, but pressed during the inspection.
+    hold(&mut app, KeyCode::F1, 1);
+    assert_eq!(camera_view(&mut app), view);
+    mouse(&mut app, 80.0);
+    mouse(&mut app, 80.0);
+    assert_eq!(azimuth(&app), 90.0);
+    app.world_mut().resource_mut::<ButtonInput<MouseButton>>().reset_all();
+
+    // The orbit of the inspection turns alone.
+    hold(&mut app, KeyCode::F2, 1);
+    app.world_mut().resource_mut::<ButtonInput<MouseButton>>().press(MouseButton::Left);
+    mouse(&mut app, 80.0);
+    app.world_mut().resource_mut::<ButtonInput<MouseButton>>().reset_all();
+    assert_ne!(app.world().resource::<Orbit>().yaw, orbit.yaw);
+    assert_eq!(azimuth(&app), 90.0);
+    hold(&mut app, KeyCode::Backspace, 1);
+    assert_eq!(azimuth(&app), ORIGINAL);
+    let start = footing(&mut app).position;
+    assert_eq!(camera_view(&mut app), player_view(start, Lens::P1, ORIGINAL));
+    // Even in the middle of a turn.
+    hold(&mut app, KeyCode::KeyJ, 3);
+    assert_ne!(azimuth(&app), ORIGINAL);
+    press(&mut app, KeyCode::Backspace);
+    assert_eq!(azimuth(&app), ORIGINAL);
+}
+
+/// Wherever the camera stands, up is away from it and right is to its right. Two keys together go
+/// no faster than one.
+#[test]
+fn walking_follows_the_screen_from_every_side() {
+    let mut app = app();
+    for degrees in (0..48).map(|k| k as f32 * 7.5).chain([1.3, 123.4, 359.9]) {
+        place(&mut app, "lower-plaza", 20.0, 20.0);
+        *app.world_mut().resource_mut::<Azimuth>() = Azimuth::default().at(degrees);
+        app.update();
+        let start = footing(&mut app).position;
+        let view = camera_view(&mut app);
+        let flat = |way: Vec3| way.xz().normalize();
+        let (up, right) = (flat(*view.forward()), flat(*view.right()));
+        for (keys, way) in [
+            (&[KeyCode::KeyW][..], up),
+            (&[KeyCode::ArrowDown], -up),
+            (&[KeyCode::KeyD], right),
+            (&[KeyCode::ArrowLeft], -right),
+            (&[KeyCode::KeyW, KeyCode::ArrowRight], (up + right).normalize()),
+        ] {
+            place(&mut app, "lower-plaza", 20.0, 20.0);
+            let mut held = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            keys.iter().for_each(|key| held.press(*key));
+            (0..5).for_each(|_| app.update());
+            app.world_mut().resource_mut::<ButtonInput<KeyCode>>().reset_all();
+            app.update();
+            let moved = (footing(&mut app).position - start).xz();
+            assert!(moved.normalize().distance(way) < 1e-3, "{degrees}, {keys:?}: {moved}");
+            assert!((moved.length() - 4.3 * 0.016 * 5.0).abs() < 1e-3, "{degrees}, {keys:?}");
+        }
+    }
+}
+
+/// The figure, the camera and what gives way read one angle in each frame, whatever its length.
+#[test]
+fn walking_and_turning_at_once_agree_in_every_frame() {
+    let mut app = app_with(Masking::Hybrid);
+    place(&mut app, "lower-plaza", 20.0, 20.0);
+    app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::KeyW);
+    app.world_mut().resource_mut::<ButtonInput<MouseButton>>().press(MouseButton::Middle);
+    app.update();
+    let mut turned = 0.0;
+    for update in 0..160_u32 {
+        let step =
+            Duration::from_micros(3_000 + u64::from(update.wrapping_mul(2_654_435_769) >> 16));
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(step));
+        let (from, before) = (footing(&mut app).position, azimuth(&app));
+        if update == 80 {
+            app.world_mut().resource_mut::<ButtonInput<MouseButton>>().reset_all();
+        }
+        if update >= 80 && update % 9 == 0 {
+            let key = if update % 27 == 0 { KeyCode::KeyL } else { KeyCode::KeyJ };
+            app.world_mut().resource_mut::<ButtonInput<KeyCode>>().release(key);
+            app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(key);
+        }
+        mouse(&mut app, if update < 80 { 11.0 } else { 0.0 });
+        app.world_mut().resource_mut::<ButtonInput<KeyCode>>().clear();
+        turned += shortest(before, azimuth(&app)).abs();
+        agrees(&mut app);
+        let ahead = plan_axes(azimuth(&app)).0;
+        assert_eq!(app.world().resource::<Intent>().direction, ahead.normalize());
+        let moved = (footing(&mut app).position - from).xz();
+        // Nothing in the way, or a slide along it.
+        assert!(moved.dot(ahead) > -1e-5, "update {update}: {moved} for {ahead}");
+        let judged = app.world().resource::<Azimuth>().judged();
+        assert_eq!(app.world().resource::<Reveal>().side(), judged, "update {update}");
+    }
+    assert!(turned > 300.0, "{turned}");
+    // Turning alone never moves the figure, nor what it faces.
+    app.world_mut().resource_mut::<ButtonInput<KeyCode>>().reset_all();
+    app.update();
+    let pose = |app: &mut App| {
+        let mut query = app.world_mut().query::<&Explorer>();
+        let explorer = query.single(app.world()).unwrap();
+        (explorer.footing, explorer.heading)
+    };
+    let rest = pose(&mut app);
+    for key in [KeyCode::KeyJ, KeyCode::KeyJ, KeyCode::KeyL, KeyCode::KeyK] {
+        press(&mut app, key);
+        assert_eq!(pose(&mut app), rest);
+    }
+    // And nothing goes on once the view has settled.
+    let settled = camera_view(&mut app);
+    for _ in 0..200 {
+        app.update();
+        assert_eq!(camera_view(&mut app), settled);
+    }
 }
 
 #[test]
@@ -350,9 +582,9 @@ fn framing_presets_change_only_the_camera() {
     let mut app = app();
     let feet = footing(&mut app);
     hold(&mut app, KeyCode::KeyC, 1);
-    assert_eq!(camera_view(&mut app), player_view(feet.position, Lens::RAISED));
+    assert_eq!(camera_view(&mut app), player_view(feet.position, Lens::RAISED, ORIGINAL));
     hold(&mut app, KeyCode::KeyC, 1);
-    assert_eq!(camera_view(&mut app), player_view(feet.position, Lens::P1));
+    assert_eq!(camera_view(&mut app), player_view(feet.position, Lens::P1, ORIGINAL));
     let own = Lens { distance: 40.0, pitch: 55.0, field_of_view: 24.0 };
     *app.world_mut().resource_mut::<Framing>() = Framing::Custom(own);
     app.update();
@@ -366,7 +598,7 @@ fn framing_presets_change_only_the_camera() {
     assert!((shown(&mut app) - 28.0).abs() < 1e-3);
     hold(&mut app, KeyCode::KeyC, 1);
     hold(&mut app, KeyCode::KeyC, 1);
-    assert_eq!(camera_view(&mut app), player_view(feet.position, own), "it comes back");
+    assert_eq!(camera_view(&mut app), player_view(feet.position, own, ORIGINAL), "it comes back");
     assert_eq!(footing(&mut app), feet);
 }
 
@@ -1342,7 +1574,7 @@ fn nothing_moves_at_rest_when_frames_vary_in_length() {
                 }
             }
             let at = footing(&mut app).position;
-            let view = player_view(at, app.world().resource::<Framing>().lens());
+            let view = player_view(at, app.world().resource::<Framing>().lens(), ORIGINAL);
             assert_eq!(camera_view(&mut app), view, "the camera ends where it aims");
         }
     }
@@ -1394,10 +1626,20 @@ fn a_report_brings_back_the_walk_the_view_and_the_masses() {
             app.update();
         };
         let start = footing(&mut app).position;
-        for (leg, sign) in [1.0, -1.0, 0.0, 1.0].into_iter().enumerate() {
+        // Turns while it walks, then on the spot, then back and forth. The last side is no diagonal.
+        for (leg, (sign, turn)) in
+            [(1.0, 0.0), (-1.0, 1.3), (0.0, -2.9), (1.0, 4.1), (0.0, 0.7)].into_iter().enumerate()
+        {
             app.world_mut().resource_mut::<Intent>().direction = direction * sign;
-            (0..40).for_each(|update| pace(&mut app, leg as u32 * 40 + update));
+            for update in 0..40 {
+                let mut azimuth = app.world_mut().resource_mut::<Azimuth>();
+                let next = azimuth.at(azimuth.degrees() + turn);
+                azimuth.set_if_neq(next);
+                pace(&mut app, leg as u32 * 40 + update);
+            }
         }
+        let side = *app.world().resource::<Azimuth>();
+        assert!((side.degrees() - 173.0).abs() < 0.01, "{side:?}");
         assert!(footing(&mut app).position.distance(start) > 0.5, "{surface}: it walks");
         let report = app
             .world_mut()
@@ -1410,9 +1652,10 @@ fn a_report_brings_back_the_walk_the_view_and_the_masses() {
         again.add_plugins(replay::plugin(read, false));
         // A study plays the same walk once for each variant.
         for pass in 0..2 {
-            for _ in 0..200 {
+            for _ in 0..240 {
                 again.update();
             }
+            assert_eq!(*again.world().resource::<Azimuth>(), side);
             let mut replay = again.world_mut().resource_mut::<Replay>();
             let outcome = replay.outcome().expect("it ends");
             assert!(outcome.is_faithful(), "{surface}, pass {pass}: {outcome}");

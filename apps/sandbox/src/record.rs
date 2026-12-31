@@ -15,10 +15,11 @@ use bevy::time::TimeUpdateStrategy;
 use strate_core::surface::Footing;
 
 use crate::LogicalWorld;
+use crate::azimuth::{Azimuth, ORIGINAL, swept};
 use crate::camera::Tracking;
 use crate::explorer::{Autopilot, Explorer, Intent};
 use crate::route::Route;
-use crate::scenes::Action::{Along, Follow, Place, Wait, Walk};
+use crate::scenes::Action::{Along, Follow, Place, Turn, Wait, Walk};
 use crate::scenes::Scene;
 use crate::schedule::Phase;
 use crate::trace::{HEADER, Seen};
@@ -40,6 +41,8 @@ struct Recording {
     /// Seconds spent in the current action.
     clock: f32,
     route: Option<Route>,
+    /// Angle of the camera when the current action began.
+    side: f32,
     image: usize,
     /// Sequence and image of the frame being drawn, until it is traced.
     due: Option<(usize, usize)>,
@@ -59,6 +62,7 @@ pub fn plugin(directory: PathBuf, wanted: String) -> impl Fn(&mut App) {
                 action: 0,
                 clock: 0.0,
                 route: None,
+                side: ORIGINAL,
                 image: 0,
                 due: None,
                 trace: HEADER.into(),
@@ -74,7 +78,7 @@ fn play(
     world: Res<LogicalWorld>,
     mut strategy: ResMut<TimeUpdateStrategy>,
     mut recording: ResMut<Recording>,
-    mut tracking: ResMut<Tracking>,
+    (mut tracking, mut azimuth): (ResMut<Tracking>, ResMut<Azimuth>),
     mut intent: ResMut<Intent>,
     mut explorer: Single<&mut Explorer>,
     mut exit: MessageWriter<AppExit>,
@@ -123,6 +127,11 @@ fn play(
             route.is_done()
         }
         Some(Wait(seconds)) => recording.clock >= *seconds,
+        Some(Turn(by, seconds)) => {
+            let next = azimuth.at(swept(recording.side, *by, recording.clock / seconds));
+            azimuth.set_if_neq(next);
+            recording.clock >= *seconds
+        }
         Some(Place(..)) | None => true,
     };
     let path = recording.directory.join(clip.name).join(format!("{:04}.png", recording.image));
@@ -132,9 +141,12 @@ fn play(
     commands.spawn(Screenshot::primary_window()).observe(save(path, recording.pending.clone()));
     if done {
         (recording.action, recording.clock, recording.route) = (recording.action + 1, 0.0, None);
+        recording.side = azimuth.degrees();
         if recording.action >= clip.actions.len() {
             info!("{}: {} images", clip.name, recording.image);
             (recording.clip, recording.action, recording.image) = (recording.clip + 1, 0, 0);
+            // Every sequence begins from the same side, whichever ones are saved.
+            (recording.side, *azimuth) = (ORIGINAL, Azimuth::default());
         }
     }
 }

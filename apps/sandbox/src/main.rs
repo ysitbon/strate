@@ -1,5 +1,6 @@
 //! Playable graybox of the authored layouts.
 
+mod azimuth;
 mod bench;
 mod camera;
 mod capture;
@@ -64,6 +65,8 @@ mod trace;
 mod trail;
 mod transition;
 mod tuning;
+#[cfg(test)]
+mod turntable;
 mod variants;
 mod veil;
 mod verdict;
@@ -125,7 +128,8 @@ fn main() -> AppExit {
     .insert_resource(LogicalWorld(district))
     .add_plugins((schedule::plugin, measure::plugin, lighting::plugin, display::plugin))
     .add_plugins((dissolve::render_plugin, dissolve::plugin, veil::plugin, reveal::plugin))
-    .add_plugins((edits::plugin, explorer::plugin, camera::plugin, occlusion::plugin))
+    .add_plugins((edits::plugin, explorer::plugin, azimuth::plugin, camera::plugin))
+    .add_plugins(occlusion::plugin)
     .add_plugins((projection::plugin, gates::plugin, cutaway::plugin, region::plugin))
     .add_plugins((
         diagnostics::plugin,
@@ -146,6 +150,9 @@ fn main() -> AppExit {
     }
     if let Some(report) = report {
         app.add_plugins(replay::plugin(report, options.run == Run::Play));
+    }
+    if let Some(degrees) = options.azimuth {
+        app.insert_resource(azimuth::Azimuth::default().at(degrees));
     }
     if let Some(walls) = options.walls {
         app.world_mut().resource_mut::<VerdictSettings>().walls = walls;

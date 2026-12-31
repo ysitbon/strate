@@ -11,9 +11,11 @@ use std::time::Instant;
 use bevy::math::Vec3Swizzles;
 use bevy::prelude::*;
 use strate_core::id::{PartId, SpaceId, SurfaceId};
+use strate_core::surface::Footing;
 
 use crate::LogicalWorld;
-use crate::camera::{Framing, Lens, ViewMode, player_view};
+use crate::azimuth::Azimuth;
+use crate::camera::{Framing, Lens, Tracking, ViewMode, player_view};
 use crate::dissolve::Paint;
 use crate::explorer::Explorer;
 use crate::focus::{Focus, Reach, Site};
@@ -35,6 +37,11 @@ use crate::verdict::{
 pub const SLOTS: usize = 512;
 /// The camera or the figure moves this far before masses are judged again, in meters.
 const STRIDE: f32 = 0.2;
+/// While the view turns, what gave way waits this long before it comes back, in seconds. Seen from
+/// a few degrees further, a building may well be in the way again.
+const PATIENCE: f32 = 0.4;
+/// The view has settled once it has not turned for this long, in seconds.
+const SETTLED: f32 = 0.15;
 
 /// What a person can adjust while playing, besides the verdicts themselves.
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
@@ -111,6 +118,20 @@ impl Shown {
     }
 }
 
+/// What every side is judged from while the figure rests and the view turns around it.
+///
+/// Going on from one side to the next would leave traces: a building that gave way on the way
+/// would stay away longer than one that did not. Here each side only depends on this place, so
+/// turning back or all the way around ends with the same view.
+#[derive(Clone, Debug, PartialEq)]
+struct Seat {
+    footing: Footing,
+    /// Point framed by the camera.
+    framed: Vec3,
+    side: f32,
+    verdicts: Verdicts,
+}
+
 #[derive(Resource, Default)]
 pub struct Reveal {
     focus: Focus,
@@ -125,7 +146,12 @@ pub struct Reveal {
     /// Cut plane of each mass for each plane asked for. Finding it reads the neighborhood, and
     /// the answer only changes with the structure.
     planes: HashMap<(PartId, [u32; 3]), Vec3>,
-    judged_from: Option<(Vec3, Vec3)>,
+    /// Where the figure was when it last moved, with what was decided there.
+    seat: Option<Seat>,
+    /// Side of the camera in the last decision, in degrees.
+    side: f32,
+    /// Angle of the camera in the last frame, and seconds since it last turned.
+    turned: (f32, f32),
     judged_with: InteriorWalls,
     /// Masses left whole because the table was full.
     pub overflow: usize,
@@ -137,12 +163,57 @@ impl Reveal {
     }
 
     /// Storeys in use of the buildings around the feet.
+    #[cfg(test)]
     pub fn storeys(&self) -> &Storeys {
         &self.storeys
     }
 
     pub fn verdicts(&self) -> &Verdicts {
         &self.verdicts
+    }
+
+    /// The scene as it was last judged, for a reader who wants to know why. Its `focus`, `storeys`
+    /// and the decision it went on from come along.
+    pub fn scene<'a>(
+        &'a self,
+        world: &'a LogicalWorld,
+        masses: &'a Masses,
+        settings: VerdictSettings,
+        lens: Lens,
+    ) -> Option<(Scene<'a>, &'a Verdicts)> {
+        let seat = self.seat.as_ref()?;
+        let view = |at, side| player_view(at, lens, side).translation;
+        let scene = Scene {
+            map: &world.0.map,
+            spaces: &world.0.spaces,
+            masses,
+            focus: &self.focus,
+            footing: seat.footing,
+            eye: view(seat.framed, self.side),
+            offset: view(Vec3::ZERO, self.side),
+            former: view(Vec3::ZERO, seat.side),
+            settings,
+            storeys: &self.storeys,
+        };
+        Some((scene, &seat.verdicts))
+    }
+
+    /// Decides from the current side, going on from what the seat remembers.
+    fn judge(
+        &self,
+        world: &LogicalWorld,
+        masses: &Masses,
+        settings: VerdictSettings,
+        lens: Lens,
+    ) -> Verdicts {
+        let scene = self.scene(world, masses, settings, lens);
+        scene.map(|(scene, previous)| scene.decide(previous)).unwrap_or_default()
+    }
+
+    /// Side of the camera in the last decision, in degrees.
+    #[cfg(test)]
+    pub fn side(&self) -> f32 {
+        self.side
     }
 
     /// Space under the feet, if any.
@@ -215,6 +286,19 @@ impl Reveal {
         {
             *own = Row { slot: own.slot, wanted: false, ..row };
         }
+    }
+
+    /// A row that takes a section back to its whole height from where another row left it. None if
+    /// it is whole already, or if the table is full.
+    fn back(&mut self, key: Key, from: u16) -> Option<u16> {
+        let row = *self.rows.values().find(|row| row.slot == from)?;
+        let known = self.rows.contains_key(&key);
+        let own = self.row(key, row.verdict)?;
+        if !known {
+            *own = Row { slot: own.slot, ..row };
+        }
+        own.wanted = false;
+        Some(own.slot)
     }
 
     fn form(&mut self) -> Key {
@@ -358,7 +442,7 @@ fn update(
     masses: Res<Masses>,
     projection: Res<Projection>,
     explorer: Single<&Explorer>,
-    camera: Single<&Transform, With<Camera3d>>,
+    (tracking, azimuth): (Res<Tracking>, Res<Azimuth>),
     mut reveal: ResMut<Reveal>,
     mut costs: ResMut<Costs>,
     mut sections: Query<(&Section, &mut Slot)>,
@@ -368,7 +452,7 @@ fn update(
         reveal.planes.clear();
     }
     if *mode != ViewMode::Player || masking.masking() != Masking::Hybrid {
-        if !reveal.rows.is_empty() || reveal.judged_from.is_some() {
+        if !reveal.rows.is_empty() || reveal.seat.is_some() {
             reveal.clear();
             for (_, mut slot) in &mut sections {
                 slot.set_if_neq(Slot::default());
@@ -376,16 +460,21 @@ fn update(
         }
         return;
     }
-    let cut = region.is_cut() || reveal.judged_from.is_none();
-    let (eye, feet) = (camera.translation, explorer.footing.position);
-    let moved =
-        reveal.judged_from.is_none_or(|(e, f)| e.distance(eye).max(f.distance(feet)) > STRIDE);
+    let cut = region.is_cut() || reveal.seat.is_none();
+    let footing = explorer.footing;
+    let feet = footing.position;
+    let framed = tracking.point().unwrap_or(feet);
+    // The camera turns by less than a sector without a new decision, and a decision never depends
+    // on the angle at which a turn happened to be caught.
+    let (lens, side) = (framing.lens(), azimuth.judged());
+    let moved = reveal.seat.as_ref().is_none_or(|seat| {
+        seat.framed.distance(framed).max(seat.footing.position.distance(feet)) > STRIDE
+    });
     let changed =
         world.is_changed() || settings.is_changed() || rules.is_changed() || framing.is_changed();
     if cut || moved || changed {
-        reveal.judged_from = Some((eye, feet));
         let reach = Reach {
-            ground: settings.reach * framing.lens().distance / Lens::P1.distance,
+            ground: settings.reach * lens.distance / Lens::P1.distance,
             doorway: settings.approach,
         };
         let (map, spaces, structure) = (&world.0.map, &world.0.spaces, &world.0.structure);
@@ -398,31 +487,37 @@ fn update(
         let closed = |floor| masses.is_closed(map, floor, &storeys);
         let level = |floor| masses.is_level(map, floor, &storeys);
         let site = Site { map, spaces, structure, away: &away, closed: &closed, level: &level };
-        let focus = Focus::around(site, explorer.footing, reach, &reveal.focus);
-        let footing = explorer.footing;
-        let scene = Scene {
-            map,
-            spaces,
-            masses: &masses,
-            focus: &focus,
-            footing,
-            eye,
-            offset: player_view(Vec3::ZERO, framing.lens()).translation,
-            settings: *rules,
-            storeys: &storeys,
-        };
+        reveal.focus = Focus::around(site, footing, reach, &reveal.focus);
+        reveal.storeys = storeys;
         // What one policy lowered says nothing about another. The view is judged as if the figure
         // had just been put there.
         if reveal.judged_with != rules.walls {
             reveal.judged_with = rules.walls;
             reveal.verdicts.clear();
         }
-        let verdicts = scene.decide(&reveal.verdicts);
-        (reveal.focus, reveal.verdicts) = (focus, verdicts);
-        reveal.storeys = storeys;
-        assign(&mut reveal, &world, &masses, &projection, eye, &mut sections);
+        let verdicts = std::mem::take(&mut reveal.verdicts);
+        reveal.seat = Some(Seat { footing, framed, side: reveal.side, verdicts });
+        reveal.side = side;
+        reveal.verdicts = reveal.judge(&world, &masses, *rules, lens);
+        let verdicts = reveal.verdicts.clone();
+        reveal.seat = Some(Seat { footing, framed, side, verdicts });
+        assign(&mut reveal, &world, &masses, &projection, lens, &mut sections);
+    } else if reveal.side != side {
+        reveal.side = side;
+        let back = reveal.seat.as_ref().filter(|seat| seat.side == side);
+        let verdicts = back.map(|seat| seat.verdicts.clone());
+        reveal.verdicts = verdicts.unwrap_or_else(|| reveal.judge(&world, &masses, *rules, lens));
+        assign(&mut reveal, &world, &masses, &projection, lens, &mut sections);
     }
-    reveal.advance(&settings.timing, time.delta_secs(), cut, feet.y);
+    let (angle, since) = reveal.turned;
+    let turns = !cut && angle != azimuth.degrees();
+    let since = if turns { 0.0 } else { since + time.delta_secs() };
+    reveal.turned = (azimuth.degrees(), if cut { SETTLED } else { since });
+    let mut timing = settings.timing;
+    if reveal.turned.1 < SETTLED {
+        timing.return_delay = timing.return_delay.max(PATIENCE);
+    }
+    reveal.advance(&timing, time.delta_secs(), cut, feet.y);
     if reveal.release() {
         let used: HashSet<u16> = reveal.rows.values().map(|r| r.slot).collect();
         for (_, mut slot) in &mut sections {
@@ -441,7 +536,7 @@ fn assign(
     world: &LogicalWorld,
     masses: &Masses,
     projection: &Projection,
-    eye: Vec3,
+    lens: Lens,
     sections: &mut Query<(&Section, &mut Slot)>,
 ) {
     let map = &world.0.map;
@@ -449,6 +544,8 @@ fn assign(
         row.wanted = false;
     }
     let shown: Vec<SurfaceId> = reveal.focus.floors().collect();
+    let framed = reveal.seat.as_ref().map_or(Vec3::ZERO, |seat| seat.framed);
+    let eye = player_view(framed, lens, reveal.side).translation;
     let verdicts = std::mem::take(&mut reveal.verdicts);
     reveal.overflow = 0;
     let assembly = &masses.assembly;
@@ -524,6 +621,16 @@ fn assign(
         if departure.is_none() {
             // Its own row now holds its progress.
             reveal.cohorts.remove(&mass);
+        }
+    }
+    // A detail that shared the row of its wall may stand whole again before the wall does.
+    let wanted: HashSet<u16> =
+        reveal.rows.values().filter(|row| row.wanted).map(|row| row.slot).collect();
+    for (section, mut slot) in sections.iter_mut().filter(|(_, slot)| wanted.contains(&slot.0)) {
+        if !verdicts.contains_key(&section.part)
+            && let Some(row) = reveal.back(Key::Mass(section.part, None), slot.0)
+        {
+            *slot = Slot(row);
         }
     }
     reveal.verdicts = verdicts;

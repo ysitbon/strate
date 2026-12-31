@@ -1,6 +1,4 @@
-//! Fixed three-quarter player camera and a free orbit for inspection.
-
-use std::f32::consts::FRAC_PI_4;
+//! Three-quarter player camera that turns around the figure, and a free orbit for inspection.
 
 use bevy::anti_alias::smaa::{Smaa, SmaaPreset};
 use bevy::core_pipeline::tonemapping::Tonemapping;
@@ -10,6 +8,7 @@ use bevy::prelude::*;
 use bevy::render::view::NoIndirectDrawing;
 
 use crate::LogicalWorld;
+use crate::azimuth::Azimuth;
 use crate::explorer::{Autopilot, Explorer};
 use crate::lighting::HAZE;
 use crate::scenes::Scene;
@@ -153,12 +152,11 @@ pub fn plugin(app: &mut App) {
         .add_systems(
             Update,
             (
-                (choose_mode, orbit).chain().run_if(not(resource_exists::<Autopilot>)),
-                choose_framing,
-                frame,
-            )
-                .chain()
-                .in_set(Phase::Camera),
+                choose_mode.in_set(Phase::Steer).run_if(not(resource_exists::<Autopilot>)),
+                (orbit.run_if(not(resource_exists::<Autopilot>)), choose_framing, frame)
+                    .chain()
+                    .in_set(Phase::Camera),
+            ),
         );
 }
 
@@ -168,16 +166,16 @@ fn direction(yaw: f32, pitch: f32) -> Vec3 {
     Vec3::new(yaw.sin() * pitch.cos(), pitch.sin(), yaw.cos() * pitch.cos())
 }
 
-/// Screen-up and screen-right directions of the player camera, projected onto the ground.
-pub fn plan_axes() -> (Vec2, Vec2) {
-    let (sin, cos) = FRAC_PI_4.sin_cos();
+/// Screen-up and screen-right directions of a player camera, projected onto the ground.
+pub fn plan_axes(azimuth: f32) -> (Vec2, Vec2) {
+    let (sin, cos) = azimuth.to_radians().sin_cos();
     (Vec2::new(-sin, -cos), Vec2::new(cos, -sin))
 }
 
-/// Exact player framing around a point between the feet.
-pub fn player_view(feet: Vec3, lens: Lens) -> Transform {
+/// Exact player framing around a point between the feet, from an angle in degrees.
+pub fn player_view(feet: Vec3, lens: Lens, azimuth: f32) -> Transform {
     let target = feet + Vec3::Y * AIM_HEIGHT;
-    Transform::from_translation(target + direction(45.0, lens.pitch) * lens.distance)
+    Transform::from_translation(target + direction(azimuth, lens.pitch) * lens.distance)
         .looking_at(target, Vec3::Y)
 }
 
@@ -212,7 +210,8 @@ fn spawn(mut commands: Commands, any_order: Option<Res<AnyOrder>>) {
     }
 }
 
-fn choose_mode(
+/// Settled before the figure moves, which only happens in one of the modes.
+pub fn choose_mode(
     keys: Res<ButtonInput<KeyCode>>,
     world: Res<LogicalWorld>,
     mut mode: ResMut<ViewMode>,
@@ -276,8 +275,9 @@ fn orbit(
     let right =
         held([KeyCode::KeyD, KeyCode::ArrowRight]) - held([KeyCode::KeyA, KeyCode::ArrowLeft]);
     let up = held([KeyCode::KeyE, KeyCode::PageUp]) - held([KeyCode::KeyQ, KeyCode::PageDown]);
-    let (sin, cos) = next.yaw.to_radians().sin_cos();
-    let pan = Vec3::new(-sin, 0.0, -cos) * ahead + Vec3::new(cos, 0.0, -sin) * right + Vec3::Y * up;
+    let (forward, across) = plan_axes(next.yaw);
+    let level = forward * ahead + across * right;
+    let pan = Vec3::new(level.x, up, level.y);
     next.focus += pan * time.delta_secs() * next.distance * 0.4;
     orbit.set_if_neq(next);
 }
@@ -296,7 +296,7 @@ fn frame(
     mode: Res<ViewMode>,
     orbit: Res<Orbit>,
     time: Res<Time>,
-    framing: Res<Framing>,
+    (framing, azimuth): (Res<Framing>, Res<Azimuth>),
     explorer: Single<&Explorer>,
     mut tracking: ResMut<Tracking>,
     camera: Single<(&mut Transform, &mut Projection, &mut DistanceFog), With<Camera3d>>,
@@ -312,7 +312,10 @@ fn frame(
     };
     tracking.0 = Some(tracked);
     let (view, distance, field_of_view) = match *mode {
-        ViewMode::Player => (player_view(tracked, lens), lens.distance, lens.field_of_view),
+        ViewMode::Player => {
+            let view = player_view(tracked, lens, azimuth.degrees());
+            (view, lens.distance, lens.field_of_view)
+        }
         ViewMode::Inspect => {
             let offset = direction(orbit.yaw, orbit.pitch) * orbit.distance;
             let view =
@@ -334,10 +337,11 @@ fn frame(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::azimuth::ORIGINAL;
 
     #[test]
     fn the_figure_fills_about_nine_percent_of_the_screen() {
-        let view = player_view(Vec3::ZERO, Lens::P1).to_matrix().inverse();
+        let view = player_view(Vec3::ZERO, Lens::P1, ORIGINAL).to_matrix().inverse();
         let screen_y = |p: Vec3| {
             let v = view.transform_point3(p);
             v.y / -v.z / (FIELD_OF_VIEW.to_radians() * 0.5).tan() * 0.5
@@ -349,10 +353,12 @@ mod tests {
 
     #[test]
     fn controls_follow_the_screen_axes() {
-        let view = player_view(Vec3::ZERO, Lens::P1);
-        let (ahead, right) = plan_axes();
-        let flat = |v: Vec3| Vec2::new(v.x, v.z).normalize();
-        assert!(ahead.distance(flat(*view.forward())) < 1e-4);
-        assert!(right.distance(flat(*view.right())) < 1e-4);
+        for azimuth in (0..720).map(|half| half as f32 * 0.5) {
+            let view = player_view(Vec3::ZERO, Lens::P1, azimuth);
+            let (ahead, right) = plan_axes(azimuth);
+            let flat = |v: Vec3| Vec2::new(v.x, v.z).normalize();
+            assert!(ahead.distance(flat(*view.forward())) < 1e-4, "{azimuth}");
+            assert!(right.distance(flat(*view.right())) < 1e-4, "{azimuth}");
+        }
     }
 }

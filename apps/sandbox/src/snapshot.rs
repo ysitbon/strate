@@ -14,7 +14,8 @@ use bevy::tasks::AsyncComputeTaskPool;
 use bevy::window::PrimaryWindow;
 
 use crate::LogicalWorld;
-use crate::camera::{Orbit, Tracking, ViewMode, player_view};
+use crate::azimuth::Azimuth;
+use crate::camera::{Orbit, Tracking, ViewMode};
 use crate::cutaway::Cutaway;
 use crate::diagnostics::Readout;
 use crate::display::DisplayMode;
@@ -30,7 +31,7 @@ use crate::series::{Series, Shots, save};
 use crate::suspects::Suspects;
 use crate::trail::{self, Trail, moment};
 use crate::tuning::{Board, Settings};
-use crate::verdict::{Masses, Scene};
+use crate::verdict::Masses;
 
 /// Where reports go, from the folder the game was started in.
 const FOLDER: &str = "captures/defects";
@@ -118,6 +119,7 @@ pub struct Scenery<'w, 's> {
     settings: Settings<'w>,
     intent: Res<'w, Intent>,
     tracking: Res<'w, Tracking>,
+    azimuth: Res<'w, Azimuth>,
     explorer: Single<'w, 's, &'static Explorer>,
     camera: Single<'w, 's, &'static Transform, With<Camera3d>>,
 }
@@ -125,25 +127,16 @@ pub struct Scenery<'w, 's> {
 impl Scenery<'_, '_> {
     /// Why every part of the view stands, ends lower, or is gone.
     pub fn visibility(&self) -> String {
-        let world = &self.world.0;
-        let scene = Scene {
-            map: &world.map,
-            spaces: &world.spaces,
-            masses: &self.masses,
-            focus: self.reveal.focus(),
-            footing: self.explorer.footing,
-            eye: self.camera.translation,
-            offset: player_view(Vec3::ZERO, self.settings.lens()).translation,
-            settings: self.settings.rules(),
-            storeys: self.reveal.storeys(),
-        };
-        let (verdicts, log) = scene.explain(self.reveal.verdicts());
+        let (rules, lens) = (self.settings.rules(), self.settings.lens());
+        let scene = self.reveal.scene(&self.world, &self.masses, rules, lens);
+        let judged = scene.map(|(scene, previous)| scene.explain(previous));
+        let (verdicts, log) = judged.unwrap_or_default();
         reasons::table(&self.masses, &verdicts, &log)
     }
 
     pub fn report(&self, machine: Vec<(String, String)>, size: UVec2) -> Report {
         let world = &self.world.0;
-        let end = moment(&self.time, &self.intent, &self.explorer, &self.tracking);
+        let end = moment(&self.time, &self.intent, &self.explorer, &self.tracking, &self.azimuth);
         Report {
             machine,
             setting: Setting {
@@ -151,6 +144,7 @@ impl Scenery<'_, '_> {
                 stage: world.stage(),
                 closed: closed_passages(world),
                 mode: *self.mode,
+                azimuth: *self.azimuth,
                 orbit: *self.orbit,
                 masking: self.masking.masking(),
                 display: *self.display,

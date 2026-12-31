@@ -10,6 +10,7 @@ use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
 
 use crate::LogicalWorld;
+use crate::azimuth::Azimuth;
 use crate::camera::Tracking;
 use crate::cutaway::Cutaway;
 use crate::edits::Notice;
@@ -111,6 +112,7 @@ pub fn plugin(report: Report, hand_over: bool) -> impl Fn(&mut App) {
         let setting = &report.setting;
         app.insert_resource(setting.mode)
             .insert_resource(setting.orbit)
+            .insert_resource(setting.azimuth)
             .insert_resource(OcclusionSettings::starting_with(setting.masking))
             .insert_resource(setting.display)
             .insert_resource(setting.paint)
@@ -144,7 +146,7 @@ pub fn drive(
     replay: Res<Replay>,
     mut strategy: ResMut<TimeUpdateStrategy>,
     mut intent: ResMut<Intent>,
-    mut tracking: ResMut<Tracking>,
+    (mut tracking, mut azimuth): (ResMut<Tracking>, ResMut<Azimuth>),
     mut region: ResMut<Region>,
     mut explorer: Single<&mut Explorer>,
 ) {
@@ -160,12 +162,14 @@ pub fn drive(
             let start = replay.start;
             (explorer.footing, explorer.heading) = (start.footing, start.heading);
             tracking.resume(start.tracked);
+            azimuth.set_if_neq(start.azimuth);
             region.forget();
             *strategy = TimeUpdateStrategy::ManualDuration(next(0, &replay.steps));
         }
         Stage::Step(i) => {
             let step = replay.steps[i];
             (intent.direction, intent.slow) = (step.direction, step.slow);
+            azimuth.set_if_neq(step.azimuth);
             *strategy = TimeUpdateStrategy::ManualDuration(next(i + 1, &replay.steps));
         }
         Stage::Done => {}

@@ -13,13 +13,14 @@ use district_demo::{District, Layout, Stage};
 use strate_core::id::{PassageId, SurfaceId, stable_hash};
 use strate_core::surface::{Access, Footing};
 
+use crate::azimuth::Azimuth;
 use crate::camera::{Orbit, ViewMode};
 use crate::display::DisplayMode;
 use crate::dissolve::Paint;
 use crate::occlusion::Masking;
 use crate::partitions::Policy;
 use crate::trail::Moment;
-use crate::tuning::{Dials, PARTITION_HEIGHT};
+use crate::tuning::{Dials, PARTITION_HEIGHT, TURNING};
 use crate::verdict::Verdicts;
 
 /// First line of the file. The number changes when an older file can no longer be read.
@@ -33,6 +34,8 @@ pub struct Setting {
     /// Closed passages, sorted.
     pub closed: Vec<PassageId>,
     pub mode: ViewMode,
+    /// Side of the player camera, whichever camera is in use.
+    pub azimuth: Azimuth,
     pub orbit: Orbit,
     pub masking: Masking,
     pub display: DisplayMode,
@@ -99,9 +102,14 @@ fn numbers(values: &[f32]) -> String {
     values.iter().map(f32::to_string).collect::<Vec<_>>().join(" ")
 }
 
+/// The angle of the camera, then the one from which it was decided what gives way.
+fn sides(azimuth: Azimuth) -> String {
+    numbers(&[azimuth.degrees(), azimuth.judged()])
+}
+
 fn moment_line(m: &Moment) -> String {
     format!(
-        "{} {} {} {:016x} {} {} {}",
+        "{} {} {} {:016x} {} {} {} {}",
         m.delta.as_nanos(),
         numbers(&m.direction.to_array()),
         u8::from(m.slow),
@@ -109,6 +117,7 @@ fn moment_line(m: &Moment) -> String {
         numbers(&m.footing.position.to_array()),
         numbers(&m.heading.to_array()),
         numbers(&m.tracked.to_array()),
+        sides(m.azimuth),
     )
 }
 
@@ -136,6 +145,7 @@ impl std::fmt::Display for Report {
         writeln!(f, "closed = {}", closed.join(" "))?;
         let inspecting = s.mode == ViewMode::Inspect;
         writeln!(f, "camera = {}", if inspecting { "inspection" } else { "player" })?;
+        writeln!(f, "azimuth = {}", sides(s.azimuth))?;
         let o = s.orbit;
         let orbit = [o.focus.x, o.focus.y, o.focus.z, o.yaw, o.pitch, o.distance];
         writeln!(f, "orbit = {}", numbers(&orbit))?;
@@ -155,7 +165,7 @@ impl std::fmt::Display for Report {
         writeln!(
             f,
             "\n# Walk: nanoseconds, direction x z, slow, floor, feet x y z, heading x z, \
-             framed point x y z"
+             framed point x y z, azimuth of the camera and of the decisions"
         )?;
         writeln!(f, "start = {}", moment_line(&self.start))?;
         for step in &self.steps {
@@ -192,6 +202,14 @@ impl Words<'_> {
         Ok(Vec3::new(self.number()?, self.number()?, self.number()?))
     }
 
+    fn azimuth(&mut self) -> Result<Azimuth, String> {
+        let [applied, judged] = [self.number()?, self.number()?];
+        let azimuth = Azimuth::resuming(applied, judged);
+        // Other angles would stand for the same view, but no version ever wrote them.
+        let known = azimuth.degrees() == applied && azimuth.judged() == judged;
+        if known { Ok(azimuth) } else { Err(format!("{applied} {judged} is not an azimuth")) }
+    }
+
     fn end(&mut self) -> Result<(), String> {
         self.0.next().map_or(Ok(()), |word| Err(format!("`{word}` was not expected")))
     }
@@ -209,7 +227,9 @@ fn whole<T>(text: &str, read: impl FnOnce(&mut Words) -> Result<T, String>) -> R
 }
 
 /// An identity from a file. Whether something has it is checked against the world.
-fn moment_of(w: &mut Words, district: &District) -> Result<Moment, String> {
+///
+/// `turns` tells whether the player camera could turn when the file was written.
+fn moment_of(w: &mut Words, district: &District, turns: bool) -> Result<Moment, String> {
     let delta = Duration::from_nanos(w.next()?);
     let direction = w.vec2()?;
     let slow = w.next::<u8>()? != 0;
@@ -217,7 +237,9 @@ fn moment_of(w: &mut Words, district: &District) -> Result<Moment, String> {
     let surface = district.map.surfaces().iter().find(|s| s.id.value() == floor);
     let surface: SurfaceId = surface.ok_or(format!("no floor {floor:016x} in this layout"))?.id;
     let footing = Footing { surface, position: w.vec3()? };
-    Ok(Moment { delta, direction, slow, footing, heading: w.vec2()?, tracked: w.vec3()? })
+    let (heading, tracked) = (w.vec2()?, w.vec3()?);
+    let azimuth = if turns { w.azimuth()? } else { Azimuth::default() };
+    Ok(Moment { delta, direction, slow, footing, heading, tracked, azimuth })
 }
 
 fn one_of<T: Copy>(text: &str, known: impl IntoIterator<Item = (String, T)>) -> Result<T, String> {
@@ -290,8 +312,12 @@ impl Report {
         } else {
             dials.set_policy(Policy::Dynamic);
         }
+        // Earlier still, the camera always looked from its original side.
+        let turns = has("azimuth");
         for (label, _) in Dials::default().labelled() {
-            if label == PARTITION_HEIGHT && !has("interior walls") {
+            let known = (label != PARTITION_HEIGHT || has("interior walls"))
+                && (!TURNING.contains(&label) || turns);
+            if !known {
                 continue;
             }
             let value = field(&entries, &format!("dial {label}"), |v| whole(v, |w| w.number()))?;
@@ -306,6 +332,11 @@ impl Report {
                 "inspection" => Ok(ViewMode::Inspect),
                 other => Err(format!("`{other}` is unknown")),
             })?,
+            azimuth: if turns {
+                field(&entries, "azimuth", |v| whole(v, |w| w.azimuth()))?
+            } else {
+                Azimuth::default()
+            },
             orbit: field(&entries, "orbit", |v| {
                 whole(v, |w| {
                     Ok(Orbit {
@@ -333,7 +364,7 @@ impl Report {
             masses: field(&entries, "masses", |v| whole(v, |w| w.id()))?,
             eye: field(&entries, "eye", |v| whole(v, |w| w.vec3()))?,
         };
-        let moment = |v: &str| whole(v, |w| moment_of(w, &district));
+        let moment = |v: &str| whole(v, |w| moment_of(w, &district, turns));
         let start = field(&entries, "start", moment)?;
         let end = field(&entries, "end", moment)?;
         let steps = entries.iter().filter(|(_, key, _)| *key == "step");
@@ -367,6 +398,7 @@ mod tests {
             footing: Footing { position: footing.position + Vec3::X * x, ..footing },
             heading: Vec2::new(0.1, -1.0 / 3.0),
             tracked: footing.position + Vec3::splat(1e-6),
+            azimuth: Azimuth::default().at(359.9 + x),
         };
         let mut dials = Dials::default();
         dials.set("cut height", 1.1);
@@ -377,6 +409,7 @@ mod tests {
             stage: district.stage(),
             closed: closed_passages(&district),
             mode: ViewMode::Inspect,
+            azimuth: Azimuth::default().at(100.0 / 3.0),
             orbit: Orbit {
                 focus: Vec3::new(1.5, -2.0, 0.1),
                 yaw: 31.7,
@@ -423,6 +456,31 @@ mod tests {
         assert_eq!(Report::read(&older.join("\n")).unwrap().0, report);
         let missing = text.replace("dial partition height", "dial something");
         assert!(Report::read(&missing).unwrap_err().contains("partition height"));
+    }
+
+    /// The camera could not turn yet. Such a file has neither the line, nor the two last numbers
+    /// of each moment, nor the settings of the controls.
+    #[test]
+    fn a_report_without_an_azimuth_looks_from_the_original_side() {
+        let (mut report, _) = report(Layout::Scale);
+        let text = report.to_string();
+        let older = text.lines().filter_map(|line| {
+            let added =
+                line.starts_with("azimuth") || TURNING.iter().any(|dial| line.contains(dial));
+            let moment = ["start =", "step =", "end ="].iter().any(|key| line.starts_with(key));
+            let shorter = || line.rsplitn(3, ' ').nth(2).unwrap();
+            (!added).then(|| if moment { shorter() } else { line })
+        });
+        let older = older.collect::<Vec<_>>().join("\n");
+        report.setting.azimuth = Azimuth::default();
+        let moments = [&mut report.start, &mut report.end].into_iter().chain(&mut report.steps);
+        moments.for_each(|moment| moment.azimuth = Azimuth::default());
+        assert_eq!(Report::read(&older).unwrap().0, report);
+        // A file that has the line has to have the rest as well.
+        let missing = older.replace("orbit =", "azimuth = 45 45\norbit =");
+        assert!(Report::read(&missing).is_err());
+        let wrong = text.replacen("azimuth = ", "azimuth = 4", 1);
+        assert!(Report::read(&wrong).unwrap_err().contains("azimuth"));
     }
 
     #[test]

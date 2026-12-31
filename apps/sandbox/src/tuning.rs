@@ -3,6 +3,7 @@
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 
+use crate::azimuth::TurnSettings;
 use crate::camera::{Framing, Lens};
 use crate::dissolve::DissolveSettings;
 use crate::occlusion::OcclusionSettings;
@@ -23,6 +24,7 @@ pub struct Dials {
     reveal: RevealSettings,
     rules: VerdictSettings,
     pub lens: Lens,
+    turns: TurnSettings,
 }
 
 impl Dials {
@@ -56,6 +58,7 @@ pub struct Settings<'w> {
     rules: Res<'w, VerdictSettings>,
     framing: Res<'w, Framing>,
     masking: Res<'w, OcclusionSettings>,
+    turns: Res<'w, TurnSettings>,
 }
 
 impl Settings<'_> {
@@ -74,6 +77,7 @@ impl Settings<'_> {
             reveal: *self.reveal,
             rules: *self.rules,
             lens: self.framing.lens(),
+            turns: *self.turns,
         }
     }
 
@@ -95,10 +99,13 @@ pub fn restore(commands: &mut Commands, dials: &Dials) {
     commands.insert_resource(dials.reveal);
     commands.insert_resource(dials.rules);
     commands.insert_resource(Framing::of(dials.lens));
+    commands.insert_resource(dials.turns);
 }
 
 /// Height of the walls between rooms while they all end at one.
 pub const PARTITION_HEIGHT: &str = "partition height";
+/// How the controls turn the player camera.
+pub const TURNING: [&str; 2] = ["mouse turn", "key turn"];
 
 struct Dial {
     label: &'static str,
@@ -118,7 +125,7 @@ const fn dial(
     Dial { label, unit, step, range, value }
 }
 
-const DIALS: [Dial; 19] = [
+const DIALS: [Dial; 21] = [
     dial("inner radius", "m", 0.1, [0.3, 6.0], |d| &mut d.shape.inner_radius),
     dial("outer radius", "m", 0.1, [0.4, 10.0], |d| &mut d.shape.outer_radius),
     dial("anticipation", "m", 0.25, [0.0, 10.0], |d| &mut d.region.anticipation),
@@ -138,6 +145,8 @@ const DIALS: [Dial; 19] = [
     dial("camera distance", "m", 0.5, [15.0, 60.0], |d| &mut d.lens.distance),
     dial("camera pitch", "deg", 1.0, [20.0, 75.0], |d| &mut d.lens.pitch),
     dial("field of view", "deg", 1.0, [15.0, 60.0], |d| &mut d.lens.field_of_view),
+    dial(TURNING[0], "deg/px", 0.05, [0.05, 1.0], |d| &mut d.turns.sensitivity),
+    dial(TURNING[1], "s", 0.05, [0.0, 1.5], |d| &mut d.turns.duration),
 ];
 
 impl Dial {
@@ -201,6 +210,7 @@ fn adjust(
     mut reveal: ResMut<RevealSettings>,
     mut rules: ResMut<VerdictSettings>,
     mut framing: ResMut<Framing>,
+    mut turns: ResMut<TurnSettings>,
 ) {
     let before = Dials {
         shape: *shape,
@@ -208,6 +218,7 @@ fn adjust(
         reveal: *reveal,
         rules: *rules,
         lens: framing.lens(),
+        turns: *turns,
     };
     if keys.just_pressed(KeyCode::KeyT) {
         panel.open = !panel.open;
@@ -253,6 +264,7 @@ fn adjust(
     region.set_if_neq(next.region);
     reveal.set_if_neq(next.reveal);
     rules.set_if_neq(next.rules);
+    turns.set_if_neq(next.turns);
     if next.lens != before.lens {
         *framing = Framing::Custom(next.lens);
     }
@@ -264,7 +276,7 @@ fn refresh(
     region: Res<RegionSettings>,
     reveal: Res<RevealSettings>,
     rules: Res<VerdictSettings>,
-    framing: Res<Framing>,
+    (framing, turns): (Res<Framing>, Res<TurnSettings>),
     board: Single<(&mut Text, &mut Visibility), With<Board>>,
 ) {
     let (mut text, mut visibility) = board.into_inner();
@@ -278,13 +290,14 @@ fn refresh(
         reveal: *reveal,
         rules: *rules,
         lens: framing.lens(),
+        turns: *turns,
     };
     let mut next = format!("camera: {}\n", framing.name());
     for (i, dial) in DIALS.iter().enumerate() {
         let mark = if i == panel.selected { '>' } else { ' ' };
         let value = dial.read(&dials);
         let changed = if value == dial.read(&Dials::default()) { ' ' } else { '*' };
-        next += &format!("{mark} {:<16}{value:>6.2} {:<3}{changed}\n", dial.label, dial.unit);
+        next += &format!("{mark} {:<16}{value:>6.2} {:<4}{changed}\n", dial.label, dial.unit);
     }
     next += "[ ] select   - = adjust\nR reset one   Del reset all";
     if text.0 != next {

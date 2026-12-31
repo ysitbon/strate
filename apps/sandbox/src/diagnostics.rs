@@ -3,6 +3,7 @@
 use bevy::prelude::*;
 
 use crate::LogicalWorld;
+use crate::azimuth::Azimuth;
 use crate::camera::{Framing, ViewMode};
 use crate::cutaway::Cutaway;
 use crate::display::DisplayMode;
@@ -41,7 +42,7 @@ fn spawn(mut commands: Commands) {
 
 fn refresh(
     world: Res<LogicalWorld>,
-    (mode, framing): (Res<ViewMode>, Res<Framing>),
+    (mode, framing, azimuth): (Res<ViewMode>, Res<Framing>, Res<Azimuth>),
     display: Res<DisplayMode>,
     cutaway: Res<Cutaway>,
     occlusion: Res<OcclusionSettings>,
@@ -73,8 +74,10 @@ fn refresh(
     let space = reveal.occupied().and_then(|id| world.0.spaces.get(id));
     let space = space.map_or(String::new(), |s| format!("   in {}", s.name));
     let mut next = format!(
-        "{:+.1} m   {name}{space}\nview: {camera}   occlusion: {hiding}   colors: {:?}\n",
-        explorer.footing.position.y, *display,
+        "{:+.1} m   {name}{space}\nview: {camera}   azimuth: {:.1} deg   occlusion: {hiding}   colors: {:?}\n",
+        explorer.footing.position.y,
+        azimuth.degrees(),
+        *display,
     );
     match world.0.stage() {
         Some(stage) => next.push_str(&format!("foundry: {stage:?}")),

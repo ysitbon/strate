@@ -10,6 +10,7 @@ use bevy::prelude::*;
 use strate_core::surface::Footing;
 
 use crate::LogicalWorld;
+use crate::azimuth::Azimuth;
 use crate::camera::{Tracking, ViewMode};
 use crate::explorer::{Explorer, Intent};
 use crate::schedule::Phase;
@@ -34,6 +35,8 @@ pub struct Moment {
     pub heading: Vec2,
     /// Point framed by the camera, which lags behind the figure.
     pub tracked: Vec3,
+    /// Side of the camera, which may turn while the figure rests.
+    pub azimuth: Azimuth,
 }
 
 /// A walk that can be played again from its first moment.
@@ -57,7 +60,8 @@ impl Trail {
             self.start = Some(now);
             return;
         }
-        let still = now.direction == Vec2::ZERO && last.is_some_and(|l| l.footing == now.footing);
+        let same = |l: Moment| l.footing == now.footing && l.azimuth == now.azimuth;
+        let still = now.direction == Vec2::ZERO && last.is_some_and(same);
         self.rest = if still { self.rest + now.delta } else { Duration::ZERO };
         if self.rest > REST {
             return;
@@ -79,7 +83,13 @@ pub fn plugin(app: &mut App) {
 }
 
 /// The walk as it stands this frame.
-pub fn moment(time: &Time, intent: &Intent, explorer: &Explorer, tracking: &Tracking) -> Moment {
+pub fn moment(
+    time: &Time,
+    intent: &Intent,
+    explorer: &Explorer,
+    tracking: &Tracking,
+    azimuth: &Azimuth,
+) -> Moment {
     Moment {
         delta: time.delta(),
         direction: intent.direction,
@@ -87,6 +97,7 @@ pub fn moment(time: &Time, intent: &Intent, explorer: &Explorer, tracking: &Trac
         footing: explorer.footing,
         heading: explorer.heading,
         tracked: tracking.point().unwrap_or(explorer.footing.position),
+        azimuth: *azimuth,
     }
 }
 
@@ -94,14 +105,14 @@ pub fn follow(
     time: Res<Time>,
     intent: Res<Intent>,
     explorer: Single<&Explorer>,
-    tracking: Res<Tracking>,
+    (tracking, azimuth): (Res<Tracking>, Res<Azimuth>),
     world: Res<LogicalWorld>,
     mode: Res<ViewMode>,
     settings: Settings,
     mut trail: ResMut<Trail>,
 ) {
     let fresh = world.is_changed() || mode.is_changed() || settings.changed();
-    trail.push(moment(&time, &intent, &explorer, &tracking), fresh);
+    trail.push(moment(&time, &intent, &explorer, &tracking, &azimuth), fresh);
 }
 
 #[cfg(test)]
@@ -119,6 +130,7 @@ mod tests {
             footing: Footing { surface: SurfaceId::from_name("floor"), position },
             heading: Vec2::X,
             tracked: position,
+            azimuth: Azimuth::default(),
         }
     }
 
@@ -148,6 +160,19 @@ mod tests {
         assert_eq!(trail.steps.len(), 99 + 200, "two seconds of rest");
         trail.push(at(4.0, Vec2::X, 10), false);
         assert_eq!(trail.steps.len(), 300, "walking on is recorded again");
+    }
+
+    #[test]
+    fn turning_the_view_at_rest_is_recorded() {
+        let mut trail = Trail::default();
+        let rest = at(0.0, Vec2::ZERO, 10);
+        (0..1000).for_each(|_| trail.push(rest, false));
+        assert_eq!(trail.steps.len(), 200);
+        for i in 1..=100 {
+            trail.push(Moment { azimuth: rest.azimuth.at(45.0 + i as f32), ..rest }, false);
+        }
+        assert_eq!(trail.steps.len(), 300);
+        assert_eq!(trail.steps.back().unwrap().azimuth.degrees(), 145.0);
     }
 
     #[test]

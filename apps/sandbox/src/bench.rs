@@ -13,6 +13,7 @@ use district_demo::Stage;
 use strate_core::id::SurfaceId;
 
 use crate::LogicalWorld;
+use crate::azimuth::{Azimuth, swept};
 use crate::camera::{Orbit, Tracking, ViewMode};
 use crate::dissolve::SectionMaterial;
 use crate::draws::{self, Draws};
@@ -31,12 +32,15 @@ const PASSES: usize = 3;
 const WARM_UP: f32 = 2.5;
 const STILL: f32 = 2.0;
 const ORBIT: f32 = 3.0;
+/// Seconds of a full turn of the player camera.
+const TURN: f32 = 4.0;
 /// Seconds between two edits, long enough for the frame time to settle.
 const PAUSE: f32 = 0.25;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Scenario {
     Still,
+    Turn,
     Orbit,
     Walk,
     Closure,
@@ -44,7 +48,8 @@ enum Scenario {
 }
 
 impl Scenario {
-    const ALL: [Self; 5] = [Self::Still, Self::Walk, Self::Orbit, Self::Closure, Self::Stages];
+    const ALL: [Self; 6] =
+        [Self::Still, Self::Walk, Self::Turn, Self::Orbit, Self::Closure, Self::Stages];
 
     /// Edits in one pass. Both sequences end in the state they started from.
     fn edits(self) -> usize {
@@ -129,7 +134,7 @@ fn drive(
     mut world: ResMut<LogicalWorld>,
     mut mode: ResMut<ViewMode>,
     mut orbit: ResMut<Orbit>,
-    mut tracking: ResMut<Tracking>,
+    (mut tracking, mut azimuth): (ResMut<Tracking>, ResMut<Azimuth>),
     mut intent: ResMut<Intent>,
     mut costs: ResMut<Costs>,
     mut explorer: Single<&mut Explorer>,
@@ -148,7 +153,7 @@ fn drive(
             Scenario::Orbit | Scenario::Stages => ViewMode::Inspect,
             _ => ViewMode::Player,
         });
-        *orbit = scene.overview;
+        (*orbit, *azimuth) = (scene.overview, Azimuth::default());
         tracking.snap();
         explorer.footing = world.0.spawn();
         if next == Scenario::Walk {
@@ -163,6 +168,11 @@ fn drive(
     let due = bench.edits < scenario.edits() && bench.clock > PAUSE * (bench.edits + 1) as f32;
     match scenario {
         Scenario::Still => {}
+        // From where the figure stands still in the first scenario.
+        Scenario::Turn => {
+            let start = Azimuth::default().degrees();
+            *azimuth = azimuth.at(swept(start, 360.0, bench.clock / TURN));
+        }
         Scenario::Orbit => orbit.yaw = scene.overview.yaw + 120.0 * bench.clock / ORBIT,
         Scenario::Walk => {
             intent.direction = bench.route.direction(explorer.footing.position);
@@ -224,6 +234,7 @@ fn record(
     });
     let done = match scenario {
         Scenario::Still => bench.clock > STILL,
+        Scenario::Turn => bench.clock > TURN,
         Scenario::Orbit => bench.clock > ORBIT,
         Scenario::Walk => bench.route.is_done(),
         Scenario::Closure | Scenario::Stages => bench.clock > PAUSE * (scenario.edits() + 1) as f32,
@@ -317,6 +328,15 @@ fn print(bench: &Bench, world: &LogicalWorld, window: &Window) {
     row("sections given to the shader", |s| s.opened as f64);
     row("draw calls", |s| f64::from(s.draws));
     row("movement candidates", |s| f64::from(s.costs.candidates));
+    for scenario in [Scenario::Still, Scenario::Turn] {
+        let samples = of(scenario).flat_map(|p| &p.samples);
+        let mut values: Vec<f64> = samples.map(|s| s.costs.verdicts.as_secs_f64() * 1e6).collect();
+        if values.is_empty() {
+            continue;
+        }
+        let [median, p95, p99] = [0.5, 0.95, 0.99].map(|s| percentile(&mut values, s));
+        println!("- {scenario:?}, verdicts µs: median {median:.1}, p95 {p95:.1}, p99 {p99:.1}");
+    }
     for (pass, times) in &bench.gpu_passes {
         println!("- GPU {pass}: median {:.3} ms", percentile(&mut times.clone(), 0.5));
     }

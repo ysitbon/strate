@@ -72,6 +72,9 @@ pub enum Action {
     /// Straight from one place in plan to the next, so that a walk can hug a wall.
     Along(&'static [[f32; 2]]),
     Wait(f32),
+    /// Turns the camera around the figure at a steady pace, by this many degrees in this many
+    /// seconds.
+    Turn(f32, f32),
 }
 
 pub struct Clip {
@@ -107,7 +110,10 @@ mod tests {
                                 assert!(!Route::through(&world, leg).is_done(), "{leg:?}");
                             }
                         }
-                        Action::Walk(..) | Action::Along(_) | Action::Wait(_) => {}
+                        Action::Walk(..)
+                        | Action::Along(_)
+                        | Action::Wait(_)
+                        | Action::Turn(..) => {}
                     }
                 }
             }
