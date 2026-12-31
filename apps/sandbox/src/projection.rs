@@ -33,7 +33,6 @@ const NEVER_HIDDEN_BELOW: f32 = -4.0;
 pub struct Section {
     pub part: PartId,
     /// What is judged as one: the part, or a piece of a long wall.
-    #[cfg(test)]
     pub mass: PartId,
     pub surface: Option<SurfaceId>,
     /// Exact shape, for every question about space.
@@ -117,14 +116,7 @@ pub fn reconcile(
         let mut spawn = |mesh: Handle<Mesh>, transform: Transform, bounds, drawn| {
             commands
                 .spawn((
-                    Section {
-                        part: whole,
-                        #[cfg(test)]
-                        mass: part.id,
-                        surface: part.surface,
-                        bounds,
-                        drawn,
-                    },
+                    Section { part: whole, mass: part.id, surface: part.surface, bounds, drawn },
                     Mesh3d(mesh),
                     Opacity::FULL,
                     Visibility::Inherited,

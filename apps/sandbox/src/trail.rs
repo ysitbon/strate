@@ -12,9 +12,11 @@ use strate_core::surface::Footing;
 use crate::LogicalWorld;
 use crate::azimuth::Azimuth;
 use crate::camera::{Tracking, ViewMode};
+use crate::clearance::{self, Clearance};
 use crate::explorer::{Explorer, Intent};
 use crate::schedule::Phase;
 use crate::tuning::Settings;
+use crate::zoom::Zoom;
 
 /// Longest approach kept.
 const KEPT: Duration = Duration::from_secs(12);
@@ -37,6 +39,9 @@ pub struct Moment {
     pub tracked: Vec3,
     /// Side of the camera, which may turn while the figure rests.
     pub azimuth: Azimuth,
+    /// How close it is, and what keeps it above an obstacle.
+    pub zoom: Zoom,
+    pub clearance: Clearance,
 }
 
 /// A walk that can be played again from its first moment.
@@ -60,7 +65,12 @@ impl Trail {
             self.start = Some(now);
             return;
         }
-        let same = |l: Moment| l.footing == now.footing && l.azimuth == now.azimuth;
+        let same = |l: Moment| {
+            l.footing == now.footing && {
+                let views = |m: Moment| (m.azimuth, m.zoom, m.clearance);
+                views(l) == views(now)
+            }
+        };
         let still = now.direction == Vec2::ZERO && last.is_some_and(same);
         self.rest = if still { self.rest + now.delta } else { Duration::ZERO };
         if self.rest > REST {
@@ -79,7 +89,7 @@ impl Trail {
 pub fn plugin(app: &mut App) {
     // One record more than the limit, held for a moment before the oldest one leaves.
     app.insert_resource(Trail { steps: VecDeque::with_capacity(RECORDS + 1), ..default() })
-        .add_systems(Update, follow.after(Phase::Camera));
+        .add_systems(Update, follow.after(Phase::Camera).after(clearance::clear));
 }
 
 /// The walk as it stands this frame.
@@ -88,7 +98,7 @@ pub fn moment(
     intent: &Intent,
     explorer: &Explorer,
     tracking: &Tracking,
-    azimuth: &Azimuth,
+    (azimuth, zoom, clearance): (Azimuth, Zoom, Clearance),
 ) -> Moment {
     Moment {
         delta: time.delta(),
@@ -97,7 +107,9 @@ pub fn moment(
         footing: explorer.footing,
         heading: explorer.heading,
         tracked: tracking.point().unwrap_or(explorer.footing.position),
-        azimuth: *azimuth,
+        azimuth,
+        zoom,
+        clearance,
     }
 }
 
@@ -105,14 +117,16 @@ pub fn follow(
     time: Res<Time>,
     intent: Res<Intent>,
     explorer: Single<&Explorer>,
-    (tracking, azimuth): (Res<Tracking>, Res<Azimuth>),
+    tracking: Res<Tracking>,
+    (azimuth, zoom, clearance): (Res<Azimuth>, Res<Zoom>, Res<Clearance>),
     world: Res<LogicalWorld>,
     mode: Res<ViewMode>,
     settings: Settings,
     mut trail: ResMut<Trail>,
 ) {
     let fresh = world.is_changed() || mode.is_changed() || settings.changed();
-    trail.push(moment(&time, &intent, &explorer, &tracking, &azimuth), fresh);
+    let view = (*azimuth, *zoom, *clearance);
+    trail.push(moment(&time, &intent, &explorer, &tracking, view), fresh);
 }
 
 #[cfg(test)]
@@ -131,6 +145,8 @@ mod tests {
             heading: Vec2::X,
             tracked: position,
             azimuth: Azimuth::default(),
+            zoom: Zoom::default(),
+            clearance: Clearance::default(),
         }
     }
 
@@ -163,7 +179,7 @@ mod tests {
     }
 
     #[test]
-    fn turning_the_view_at_rest_is_recorded() {
+    fn moving_the_view_at_rest_is_recorded() {
         let mut trail = Trail::default();
         let rest = at(0.0, Vec2::ZERO, 10);
         (0..1000).for_each(|_| trail.push(rest, false));
@@ -173,6 +189,12 @@ mod tests {
         }
         assert_eq!(trail.steps.len(), 300);
         assert_eq!(trail.steps.back().unwrap().azimuth.degrees(), 145.0);
+        let turned = *trail.steps.back().unwrap();
+        for i in 1..=100 {
+            trail.push(Moment { zoom: rest.zoom.at(i as f32 * -0.01), ..turned }, false);
+        }
+        assert_eq!(trail.steps.len(), 400);
+        assert_eq!(trail.steps.back().unwrap().zoom.offset(), -1.0);
     }
 
     #[test]

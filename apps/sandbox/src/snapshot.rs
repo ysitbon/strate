@@ -16,6 +16,7 @@ use bevy::window::PrimaryWindow;
 use crate::LogicalWorld;
 use crate::azimuth::Azimuth;
 use crate::camera::{Orbit, Tracking, ViewMode};
+use crate::clearance::Clearance;
 use crate::cutaway::Cutaway;
 use crate::diagnostics::Readout;
 use crate::display::DisplayMode;
@@ -32,6 +33,7 @@ use crate::suspects::Suspects;
 use crate::trail::{self, Trail, moment};
 use crate::tuning::{Board, Settings};
 use crate::verdict::Masses;
+use crate::zoom::{Viewpoint, Zooming};
 
 /// Where reports go, from the folder the game was started in.
 const FOLDER: &str = "captures/defects";
@@ -120,6 +122,9 @@ pub struct Scenery<'w, 's> {
     intent: Res<'w, Intent>,
     tracking: Res<'w, Tracking>,
     azimuth: Res<'w, Azimuth>,
+    viewpoint: Viewpoint<'w>,
+    zooming: Res<'w, Zooming>,
+    clearance: Res<'w, Clearance>,
     explorer: Single<'w, 's, &'static Explorer>,
     camera: Single<'w, 's, &'static Transform, With<Camera3d>>,
 }
@@ -127,16 +132,21 @@ pub struct Scenery<'w, 's> {
 impl Scenery<'_, '_> {
     /// Why every part of the view stands, ends lower, or is gone.
     pub fn visibility(&self) -> String {
-        let (rules, lens) = (self.settings.rules(), self.settings.lens());
-        let scene = self.reveal.scene(&self.world, &self.masses, rules, lens);
+        let (rules, curve) = (self.settings.rules(), self.settings.curve());
+        let scene = self.reveal.scene(&self.world, &self.masses, rules, &curve);
         let judged = scene.map(|(scene, previous)| scene.explain(previous));
         let (verdicts, log) = judged.unwrap_or_default();
         reasons::table(&self.masses, &verdicts, &log)
     }
 
-    pub fn report(&self, machine: Vec<(String, String)>, size: UVec2) -> Report {
+    pub fn report(&self, mut machine: Vec<(String, String)>, size: UVec2) -> Report {
         let world = &self.world.0;
-        let end = moment(&self.time, &self.intent, &self.explorer, &self.tracking, &self.azimuth);
+        let zoom = self.viewpoint.zoom();
+        let view = (*self.azimuth, zoom, *self.clearance);
+        let end = moment(&self.time, &self.intent, &self.explorer, &self.tracking, view);
+        // The values that a replay reads are further down, in units of their own.
+        let camera = self.viewpoint.described(&self.zooming, self.clearance.lift());
+        machine.push(("camera".into(), camera));
         Report {
             machine,
             setting: Setting {
@@ -145,6 +155,7 @@ impl Scenery<'_, '_> {
                 closed: closed_passages(world),
                 mode: *self.mode,
                 azimuth: *self.azimuth,
+                zoom,
                 orbit: *self.orbit,
                 masking: self.masking.masking(),
                 display: *self.display,

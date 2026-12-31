@@ -5,7 +5,7 @@ use std::f32::consts::FRAC_1_SQRT_2;
 use bevy::prelude::*;
 use district_demo::FOUNDRY_GROUPS;
 
-use super::scene::Action::{Follow, Place, Turn, Wait, Walk};
+use super::scene::Action::{Follow, Place, Together, Turn, Wait, Walk, Zoom};
 use super::scene::{Clip, Cut, Scene, Shot, View, shot, walk};
 use crate::camera::{Framing, Orbit};
 
@@ -102,6 +102,47 @@ const SHOTS: &[Shot] = &[
 ];
 
 const CLIPS: &[Clip] = &[
+    // All the way in, all the way out, and back to the framing.
+    Clip {
+        name: "zooming-on-the-plaza",
+        actions: &[
+            Place("lower-plaza", 24.0, 20.0),
+            Wait(0.4),
+            Zoom(6.0, 4.0),
+            Wait(0.8),
+            Zoom(55.0, 5.0),
+            Wait(0.8),
+            Zoom(0.0, 2.0),
+            Wait(0.8),
+        ],
+    },
+    Clip {
+        name: "zooming-under-the-gallery",
+        actions: &[
+            Place("gallery", 30.0, 0.0),
+            Zoom(6.0, 1.5),
+            Turn(360.0, 8.0),
+            Zoom(0.0, 1.5),
+            Wait(0.6),
+        ],
+    },
+    Clip {
+        name: "zooming-through-the-toll-house",
+        actions: &[
+            Place("lower-plaza", 24.0, 20.0),
+            Together(&[
+                Follow(&["lower-plaza", "house/hall", "house/stair-lobby"]),
+                Zoom(6.0, 3.0),
+            ]),
+            Together(&[Follow(&["house/stair-lobby", "house/upper-landing"]), Zoom(15.0, 1.0)]),
+            Together(&[
+                Follow(&["house/upper-landing", "house/courtyard", "house/rear-arcade"]),
+                Zoom(6.0, 1.5),
+            ]),
+            Zoom(0.0, 1.5),
+            Wait(0.6),
+        ],
+    },
     // All the way around without a step.
     Clip {
         name: "turning-under-the-gallery",

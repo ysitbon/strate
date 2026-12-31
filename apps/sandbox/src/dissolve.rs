@@ -17,6 +17,7 @@ use crate::region::{LOBES, Lobe, Region};
 use crate::reveal::{Reveal, SLOTS, Shown};
 use crate::schedule::Phase;
 use crate::transition::Pattern;
+use crate::zoom::Zoom;
 
 pub type SectionMaterial = ExtendedMaterial<StandardMaterial, Dissolve>;
 
@@ -78,9 +79,9 @@ impl Default for DissolveSettings {
 }
 
 impl DissolveSettings {
-    /// Both radii in a usable order.
-    pub fn radii(&self) -> [f32; 2] {
-        [self.inner_radius, self.outer_radius.max(self.inner_radius + 0.05)]
+    /// Both radii in a usable order, for a camera that is this close. See [`Zoom::opening`].
+    pub fn radii(&self, opening: f32) -> [f32; 2] {
+        [self.inner_radius, self.outer_radius.max(self.inner_radius + 0.05)].map(|r| r * opening)
     }
 }
 
@@ -148,6 +149,7 @@ impl FromWorld for Shared {
             &[],
             &[],
             &DissolveSettings::default(),
+            1.0,
             Paint::Nothing,
         )));
         let tile = blue_noise();
@@ -180,7 +182,7 @@ fn upload(
     (region, reveal): (Res<Region>, Res<Reveal>),
     mode: Res<ViewMode>,
     masking: Res<OcclusionSettings>,
-    settings: Res<DissolveSettings>,
+    (settings, zoom): (Res<DissolveSettings>, Res<Zoom>),
     paint: Res<Paint>,
     shared: Res<Shared>,
     mut buffers: ResMut<Assets<ShaderBuffer>>,
@@ -190,7 +192,7 @@ fn upload(
     let masses: Vec<Shown> = reveal.shown().collect();
     if let Some(mut buffer) = buffers.get_mut(&shared.0.mask) {
         buffer.clear();
-        buffer.extend_from_slice(&encode(&lobes, &masses, &settings, *paint));
+        buffer.extend_from_slice(&encode(&lobes, &masses, &settings, zoom.opening(), *paint));
     }
 }
 
@@ -203,9 +205,10 @@ fn encode(
     lobes: &[Lobe],
     masses: &[Shown],
     settings: &DissolveSettings,
+    opening: f32,
     paint: Paint,
 ) -> Vec<[f32; 4]> {
-    let [inner, outer] = settings.radii();
+    let [inner, outer] = settings.radii(opening);
     let mut rows = Vec::with_capacity(ROWS);
     rows.push([inner, outer, TIGHT, lobes.len() as f32]);
     let softness = settings.pattern.softness();
@@ -258,7 +261,7 @@ mod tests {
         ] {
             assert!(shader.contains(&line), "{line}");
         }
-        let rows = encode(&[], &[], &DissolveSettings::default(), Paint::Nothing);
+        let rows = encode(&[], &[], &DissolveSettings::default(), 1.0, Paint::Nothing);
         assert_eq!(rows.len(), ROWS);
         assert!(SLOTS as u32 <= 1 << (32 - SLOT_SHIFT));
     }

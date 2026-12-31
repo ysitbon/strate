@@ -269,7 +269,7 @@ impl Judge {
         let choices = ahead.thresholds.iter().map(|t| t.1);
         sight.extend(way.chain(choices).map(|p| (eye, p + Vec3::Y * 0.5)));
 
-        let radii = app.world().resource::<DissolveSettings>().radii();
+        let radii = app.world().resource::<DissolveSettings>().radii(1.0);
         let observer = Observer { world, region, radii, eye };
         let ground = Ground::under(map, footing);
         let host = |part: PartId| {

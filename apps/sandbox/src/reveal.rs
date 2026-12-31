@@ -14,11 +14,12 @@ use strate_core::id::{PartId, SpaceId, SurfaceId};
 use strate_core::surface::Footing;
 
 use crate::LogicalWorld;
-use crate::azimuth::Azimuth;
-use crate::camera::{Framing, Lens, Tracking, ViewMode, player_view};
+use crate::azimuth::{Azimuth, shortest};
+use crate::camera::{Lens, Tracking, ViewMode, player_view};
 use crate::dissolve::Paint;
 use crate::explorer::Explorer;
 use crate::focus::{Focus, Reach, Site};
+use crate::foresight::Foresight;
 use crate::joints::UNDER_FLOOR;
 use crate::measure::Costs;
 use crate::occlusion::{Masking, OcclusionSettings};
@@ -30,17 +31,24 @@ use crate::schedule::Phase;
 use crate::transition::level;
 use crate::transition::{Passage, Stand};
 use crate::verdict::{
-    Masses, Reason, Scene, Storeys, Treatment, Verdict, VerdictSettings, Verdicts, floor_behind,
+    Closeup, Masses, Reason, Scene, Storeys, Treatment, Verdict, VerdictSettings, Verdicts,
+    floor_behind,
 };
+use crate::zoom::{Curve, Viewpoint};
 
 /// Rows of the table, shared with the shader. The first one means "whole".
 pub const SLOTS: usize = 512;
 /// The camera or the figure moves this far before masses are judged again, in meters.
 const STRIDE: f32 = 0.2;
-/// While the view turns, what gave way waits this long before it comes back, in seconds. Seen from
-/// a few degrees further, a building may well be in the way again.
+/// Ground around the feet that stays clear however close the camera is, in meters.
+const CLOSE: f32 = 3.0;
+/// While the view turns or zooms, what gave way waits this long before it comes back, in seconds.
+/// Seen from a few degrees further, a building may well be in the way again.
 const PATIENCE: f32 = 0.4;
-/// The view has settled once it has not turned for this long, in seconds.
+/// Share of the usual time that a wall takes to leave the closest view. It passes in front of the
+/// figure that much sooner.
+const HASTE: f32 = 0.5;
+/// The view has settled once it has not changed for this long, in seconds.
 const SETTLED: f32 = 0.15;
 
 /// What a person can adjust while playing, besides the verdicts themselves.
@@ -93,6 +101,12 @@ struct Row {
     anchor: f32,
 }
 
+impl Row {
+    fn goal(&self) -> Stand {
+        if self.wanted { self.target } else { Stand::Whole }
+    }
+}
+
 /// What a row tells the shader.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Shown {
@@ -118,17 +132,31 @@ impl Shown {
     }
 }
 
-/// What every side is judged from while the figure rests and the view turns around it.
+/// Where the camera is, as far as decisions go: its side in degrees, and its zoom.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Side {
+    pub azimuth: f32,
+    pub zoom: f32,
+}
+
+/// Ground that masses may not hide from a view.
+pub fn reach(settings: &RevealSettings, curve: &Curve, zoom: f32) -> Reach {
+    let ground = settings.reach * curve.at(zoom).lens.distance / Lens::P1.distance;
+    Reach { ground: ground.max(CLOSE), doorway: settings.approach }
+}
+
+/// What every side is judged from while the figure rests and the view changes around it.
 ///
 /// Going on from one side to the next would leave traces: a building that gave way on the way
 /// would stay away longer than one that did not. Here each side only depends on this place, so
-/// turning back or all the way around ends with the same view.
+/// turning back, all the way around, or zooming in and out ends with the same view.
 #[derive(Clone, Debug, PartialEq)]
 struct Seat {
     footing: Footing,
     /// Point framed by the camera.
     framed: Vec3,
-    side: f32,
+    side: Side,
+    focus: Focus,
     verdicts: Verdicts,
 }
 
@@ -148,10 +176,13 @@ pub struct Reveal {
     planes: HashMap<(PartId, [u32; 3]), Vec3>,
     /// Where the figure was when it last moved, with what was decided there.
     seat: Option<Seat>,
-    /// Side of the camera in the last decision, in degrees.
-    side: f32,
-    /// Angle of the camera in the last frame, and seconds since it last turned.
-    turned: (f32, f32),
+    /// Side of the camera in the last decision.
+    side: Side,
+    /// The camera in the last frame, and seconds since it last turned or zoomed.
+    changed: (Side, f32),
+    foresight: Foresight,
+    /// Seconds since the figure last moved.
+    stood: f32,
     judged_with: InteriorWalls,
     /// Masses left whole because the table was full.
     pub overflow: usize,
@@ -179,40 +210,60 @@ impl Reveal {
         world: &'a LogicalWorld,
         masses: &'a Masses,
         settings: VerdictSettings,
-        lens: Lens,
+        curve: &Curve,
+    ) -> Option<(Scene<'a>, &'a Verdicts)> {
+        self.scene_from(self.side, world, masses, settings, curve)
+    }
+
+    /// The same place seen from another side, at the same zoom.
+    fn scene_from<'a>(
+        &'a self,
+        side: Side,
+        world: &'a LogicalWorld,
+        masses: &'a Masses,
+        settings: VerdictSettings,
+        curve: &Curve,
     ) -> Option<(Scene<'a>, &'a Verdicts)> {
         let seat = self.seat.as_ref()?;
-        let view = |at, side| player_view(at, lens, side).translation;
+        let neutral = curve.at(0.0);
+        let view = |at, side: Side| player_view(at, neutral, side.azimuth).translation;
+        let judging = curve.judging(side.zoom);
         let scene = Scene {
             map: &world.0.map,
             spaces: &world.0.spaces,
             masses,
             focus: &self.focus,
             footing: seat.footing,
-            eye: view(seat.framed, self.side),
-            offset: view(Vec3::ZERO, self.side),
+            eye: player_view(seat.framed, judging, side.azimuth).translation,
+            neutral: view(seat.framed, side),
+            offset: view(Vec3::ZERO, side),
             former: view(Vec3::ZERO, seat.side),
+            tilt: judging.lens.pitch - curve.at(seat.side.zoom).lens.pitch,
+            close: Closeup::of(curve, side.zoom, |look| {
+                player_view(Vec3::ZERO, look, side.azimuth).translation
+            }),
             settings,
             storeys: &self.storeys,
         };
         Some((scene, &seat.verdicts))
     }
 
-    /// Decides from the current side, going on from what the seat remembers.
+    /// Decides for a side, going on from what the seat remembers.
     fn judge(
         &self,
+        side: Side,
         world: &LogicalWorld,
         masses: &Masses,
         settings: VerdictSettings,
-        lens: Lens,
+        curve: &Curve,
     ) -> Verdicts {
-        let scene = self.scene(world, masses, settings, lens);
+        let scene = self.scene_from(side, world, masses, settings, curve);
         scene.map(|(scene, previous)| scene.decide(previous)).unwrap_or_default()
     }
 
-    /// Side of the camera in the last decision, in degrees.
+    /// Side of the camera in the last decision.
     #[cfg(test)]
-    pub fn side(&self) -> f32 {
+    pub fn side(&self) -> Side {
         self.side
     }
 
@@ -361,15 +412,26 @@ impl Reveal {
     }
 
     fn advance(&mut self, timing: &Timing, seconds: f32, cut: bool, ground: f32) {
-        for row in self.rows.values_mut() {
-            let target = if row.wanted { row.target } else { Stand::Whole };
+        let cohorts = self.cohorts.iter().filter(|_| !self.foresight.is_idle());
+        let cohorts = cohorts.filter(|(mass, _)| self.foresight.needs(**mass, false));
+        let cohorts: BTreeSet<u32> = cohorts.map(|(_, cohort)| *cohort).collect();
+        for (key, row) in &mut self.rows {
+            let needed = match key {
+                Key::Mass(mass, _) => self.foresight.needs(*mass, row.wanted),
+                Key::Cohort(cohort) => cohorts.contains(cohort),
+            };
+            let target = row.goal();
             if row.passage.rest().is_some() {
                 row.anchor = ground;
             }
             if cut {
                 row.passage = Passage::resting(target);
             } else {
-                row.passage.advance(target, row.pivot, timing, seconds);
+                // One that is on its way back already goes on.
+                let waits = needed && target != Stand::Gone && row.passage.is_left();
+                let delay = if waits { f32::INFINITY } else { timing.return_delay };
+                let timing = Timing { return_delay: delay, ..*timing };
+                row.passage.advance(target, row.pivot, &timing, seconds);
             }
         }
     }
@@ -434,11 +496,11 @@ fn index(
     costs.index = start.elapsed();
 }
 
-fn update(
+pub fn update(
     time: Res<Time>,
     world: Res<LogicalWorld>,
     (mode, masking, region): (Res<ViewMode>, Res<OcclusionSettings>, Res<Region>),
-    (settings, rules, framing): (Res<RevealSettings>, Res<VerdictSettings>, Res<Framing>),
+    (settings, rules, viewpoint): (Res<RevealSettings>, Res<VerdictSettings>, Viewpoint),
     masses: Res<Masses>,
     projection: Res<Projection>,
     explorer: Single<&Explorer>,
@@ -464,31 +526,36 @@ fn update(
     let footing = explorer.footing;
     let feet = footing.position;
     let framed = tracking.point().unwrap_or(feet);
-    // The camera turns by less than a sector without a new decision, and a decision never depends
-    // on the angle at which a turn happened to be caught.
-    let (lens, side) = (framing.lens(), azimuth.judged());
+    // The camera turns by less than a sector, or zooms by less than a step, without a new decision,
+    // and a decision never depends on where the camera happened to be caught on the way.
+    let (curve, zoom) = (viewpoint.curve(), viewpoint.zoom());
+    let side = Side { azimuth: azimuth.judged(), zoom: zoom.judged() };
     let moved = reveal.seat.as_ref().is_none_or(|seat| {
         seat.framed.distance(framed).max(seat.footing.position.distance(feet)) > STRIDE
     });
-    let changed =
-        world.is_changed() || settings.is_changed() || rules.is_changed() || framing.is_changed();
-    if cut || moved || changed {
-        let reach = Reach {
-            ground: settings.reach * lens.distance / Lens::P1.distance,
-            doorway: settings.approach,
-        };
-        let (map, spaces, structure) = (&world.0.map, &world.0.spaces, &world.0.structure);
+    let changed = world.is_changed()
+        || settings.is_changed()
+        || rules.is_changed()
+        || viewpoint.is_redefined();
+    let anew = cut || moved || changed;
+    let (map, spaces, structure) = (&world.0.map, &world.0.spaces, &world.0.structure);
+    let around = |storeys: &Storeys, zoom: f32, previous: &Focus| {
+        let away = |floor| masses.is_away(map, floor, storeys);
+        let closed = |floor| masses.is_closed(map, floor, storeys);
+        let level = |floor| masses.is_level(map, floor, storeys);
+        let site = Site { map, spaces, structure, away: &away, closed: &closed, level: &level };
+        Focus::around(site, footing, reach(&settings, &curve, zoom), previous)
+    };
+    reveal.stood = if anew { 0.0 } else { reveal.stood + time.delta_secs() };
+    let mut judged = anew;
+    if anew {
         if cut {
             // Nothing on screen to be consistent with.
             (reveal.focus, reveal.verdicts) = default();
         }
         let storeys = masses.storeys(feet, &reveal.verdicts);
-        let away = |floor| masses.is_away(map, floor, &storeys);
-        let closed = |floor| masses.is_closed(map, floor, &storeys);
-        let level = |floor| masses.is_level(map, floor, &storeys);
-        let site = Site { map, spaces, structure, away: &away, closed: &closed, level: &level };
-        reveal.focus = Focus::around(site, footing, reach, &reveal.focus);
-        reveal.storeys = storeys;
+        let focus = around(&storeys, side.zoom, &reveal.focus);
+        (reveal.focus, reveal.storeys) = (focus.clone(), storeys);
         // What one policy lowered says nothing about another. The view is judged as if the figure
         // had just been put there.
         if reveal.judged_with != rules.walls {
@@ -496,26 +563,58 @@ fn update(
             reveal.verdicts.clear();
         }
         let verdicts = std::mem::take(&mut reveal.verdicts);
-        reveal.seat = Some(Seat { footing, framed, side: reveal.side, verdicts });
+        let former = Seat { footing, framed, side: reveal.side, focus: focus.clone(), verdicts };
+        reveal.seat = Some(former);
         reveal.side = side;
-        reveal.verdicts = reveal.judge(&world, &masses, *rules, lens);
+        reveal.verdicts = reveal.judge(side, &world, &masses, *rules, &curve);
         let verdicts = reveal.verdicts.clone();
-        reveal.seat = Some(Seat { footing, framed, side, verdicts });
-        assign(&mut reveal, &world, &masses, &projection, lens, &mut sections);
+        reveal.seat = Some(Seat { footing, framed, side, focus, verdicts });
+        reveal.foresight.move_on();
+        assign(&mut reveal, &world, &masses, &projection, &curve, &mut sections);
     } else if reveal.side != side {
+        let zoomed = reveal.side.zoom != side.zoom;
         reveal.side = side;
-        let back = reveal.seat.as_ref().filter(|seat| seat.side == side);
-        let verdicts = back.map(|seat| seat.verdicts.clone());
-        reveal.verdicts = verdicts.unwrap_or_else(|| reveal.judge(&world, &masses, *rules, lens));
-        assign(&mut reveal, &world, &masses, &projection, lens, &mut sections);
+        if zoomed {
+            reveal.foresight.move_on();
+        }
+        let Some(seat) = &reveal.seat else { return };
+        if seat.side == side {
+            let (focus, verdicts) = (seat.focus.clone(), seat.verdicts.clone());
+            (reveal.focus, reveal.verdicts) = (focus, verdicts);
+        } else {
+            if zoomed {
+                reveal.focus = around(&reveal.storeys, side.zoom, &seat.focus);
+            }
+            let known = reveal.foresight.recall(side);
+            judged = known.is_none();
+            reveal.verdicts =
+                known.unwrap_or_else(|| reveal.judge(side, &world, &masses, *rules, &curve));
+        }
+        assign(&mut reveal, &world, &masses, &projection, &curve, &mut sections);
     }
-    let (angle, since) = reveal.turned;
-    let turns = !cut && angle != azimuth.degrees();
-    let since = if turns { 0.0 } else { since + time.delta_secs() };
-    reveal.turned = (azimuth.degrees(), if cut { SETTLED } else { since });
+    let (former, since) = reveal.changed;
+    let now = Side { azimuth: azimuth.degrees(), zoom: zoom.offset() };
+    let since = if !cut && former != now { 0.0 } else { since + time.delta_secs() };
+    reveal.changed = (now, if cut { SETTLED } else { since });
     let mut timing = settings.timing;
-    if reveal.turned.1 < SETTLED {
+    timing.fade_out *= 1.0.lerp(HASTE, curve.closeness(side.zoom));
+    if reveal.changed.1 < SETTLED {
         timing.return_delay = timing.return_delay.max(PATIENCE);
+    }
+    // From the framing and beyond, buildings pass slowly enough. On foot, what is foreseen from one
+    // place is lost at the next one, so it only uses the frames that decide nothing else.
+    let has_time = !judged || reveal.stood > SETTLED;
+    if cut || side.zoom >= 0.0 || reveal.changed.1 >= SETTLED {
+        reveal.foresight.forget();
+    } else {
+        reveal.foresight.follow(shortest(former.azimuth, now.azimuth), time.delta_secs());
+        if let Some(next) = reveal.foresight.next(side)
+            && has_time
+            && !reveal.foresight.knows(next)
+        {
+            let verdicts = reveal.judge(next, &world, &masses, *rules, &curve);
+            reveal.foresight.look(next, verdicts);
+        }
     }
     reveal.advance(&timing, time.delta_secs(), cut, feet.y);
     if reveal.release() {
@@ -536,16 +635,18 @@ fn assign(
     world: &LogicalWorld,
     masses: &Masses,
     projection: &Projection,
-    lens: Lens,
+    curve: &Curve,
     sections: &mut Query<(&Section, &mut Slot)>,
 ) {
     let map = &world.0.map;
     for row in reveal.rows.values_mut() {
         row.wanted = false;
     }
+    let on_screen: HashMap<u16, (Passage, f32)> =
+        reveal.rows.values().map(|row| (row.slot, (row.passage, row.anchor))).collect();
     let shown: Vec<SurfaceId> = reveal.focus.floors().collect();
     let framed = reveal.seat.as_ref().map_or(Vec3::ZERO, |seat| seat.framed);
-    let eye = player_view(framed, lens, reveal.side).translation;
+    let eye = player_view(framed, curve.at(0.0), reveal.side.azimuth).translation;
     let verdicts = std::mem::take(&mut reveal.verdicts);
     reveal.overflow = 0;
     let assembly = &masses.assembly;
@@ -611,6 +712,14 @@ fn assign(
                 reveal.overflow += 1;
                 continue;
             };
+            // A row left over from a moment ago has gone its own way since.
+            if row.slot != slot.0
+                && !row.wanted
+                && !matches!(departure, Some(Key::Cohort(_)))
+                && let Some(&(passage, anchor)) = on_screen.get(&slot.0)
+            {
+                (row.passage, row.anchor) = (passage, anchor);
+            }
             (row.wanted, row.verdict, row.pivot) = (true, verdict, pivot);
             row.target = match verdict.treatment {
                 Treatment::Hidden => Stand::Gone,
@@ -627,8 +736,8 @@ fn assign(
     let wanted: HashSet<u16> =
         reveal.rows.values().filter(|row| row.wanted).map(|row| row.slot).collect();
     for (section, mut slot) in sections.iter_mut().filter(|(_, slot)| wanted.contains(&slot.0)) {
-        if !verdicts.contains_key(&section.part)
-            && let Some(row) = reveal.back(Key::Mass(section.part, None), slot.0)
+        if !verdicts.contains_key(&section.mass)
+            && let Some(row) = reveal.back(Key::Mass(section.mass, None), slot.0)
         {
             *slot = Slot(row);
         }

@@ -15,13 +15,15 @@ use strate_core::surface::{Access, Footing};
 
 use crate::azimuth::Azimuth;
 use crate::camera::{Orbit, ViewMode};
+use crate::clearance::Clearance;
 use crate::display::DisplayMode;
 use crate::dissolve::Paint;
 use crate::occlusion::Masking;
 use crate::partitions::Policy;
 use crate::trail::Moment;
-use crate::tuning::{Dials, PARTITION_HEIGHT, TURNING};
+use crate::tuning::{Dials, PARTITION_HEIGHT, TURNING, ZOOMING};
 use crate::verdict::Verdicts;
+use crate::zoom::Zoom;
 
 /// First line of the file. The number changes when an older file can no longer be read.
 const TITLE: &str = "strate defect report 1";
@@ -36,6 +38,8 @@ pub struct Setting {
     pub mode: ViewMode,
     /// Side of the player camera, whichever camera is in use.
     pub azimuth: Azimuth,
+    /// How close it is. Its framing is among the dials.
+    pub zoom: Zoom,
     pub orbit: Orbit,
     pub masking: Masking,
     pub display: DisplayMode,
@@ -107,9 +111,14 @@ fn sides(azimuth: Azimuth) -> String {
     numbers(&[azimuth.degrees(), azimuth.judged()])
 }
 
+/// The offset of the camera, then the one from which it was decided what gives way.
+fn closeness(zoom: Zoom) -> String {
+    numbers(&[zoom.offset(), zoom.judged()])
+}
+
 fn moment_line(m: &Moment) -> String {
     format!(
-        "{} {} {} {:016x} {} {} {} {}",
+        "{} {} {} {:016x} {} {} {} {} {} {}",
         m.delta.as_nanos(),
         numbers(&m.direction.to_array()),
         u8::from(m.slow),
@@ -118,6 +127,8 @@ fn moment_line(m: &Moment) -> String {
         numbers(&m.heading.to_array()),
         numbers(&m.tracked.to_array()),
         sides(m.azimuth),
+        closeness(m.zoom),
+        numbers(&m.clearance.state()),
     )
 }
 
@@ -146,6 +157,7 @@ impl std::fmt::Display for Report {
         let inspecting = s.mode == ViewMode::Inspect;
         writeln!(f, "camera = {}", if inspecting { "inspection" } else { "player" })?;
         writeln!(f, "azimuth = {}", sides(s.azimuth))?;
+        writeln!(f, "zoom = {}", closeness(s.zoom))?;
         let o = s.orbit;
         let orbit = [o.focus.x, o.focus.y, o.focus.z, o.yaw, o.pitch, o.distance];
         writeln!(f, "orbit = {}", numbers(&orbit))?;
@@ -165,7 +177,8 @@ impl std::fmt::Display for Report {
         writeln!(
             f,
             "\n# Walk: nanoseconds, direction x z, slow, floor, feet x y z, heading x z, \
-             framed point x y z, azimuth of the camera and of the decisions"
+             framed point x y z, azimuth of the camera and of the decisions, zoom of both, \
+             lowest pitch, its speed, its goal, how long less would do, pitch asked for"
         )?;
         writeln!(f, "start = {}", moment_line(&self.start))?;
         for step in &self.steps {
@@ -210,6 +223,19 @@ impl Words<'_> {
         if known { Ok(azimuth) } else { Err(format!("{applied} {judged} is not an azimuth")) }
     }
 
+    fn zoom(&mut self) -> Result<Zoom, String> {
+        let [applied, judged] = [self.number()?, self.number()?];
+        Zoom::resuming(applied, judged).ok_or(format!("{applied} {judged} is not a zoom"))
+    }
+
+    fn clearance(&mut self) -> Result<Clearance, String> {
+        let mut state = [0.0; 5];
+        for value in &mut state {
+            *value = self.number()?;
+        }
+        Ok(Clearance::resuming(state))
+    }
+
     fn end(&mut self) -> Result<(), String> {
         self.0.next().map_or(Ok(()), |word| Err(format!("`{word}` was not expected")))
     }
@@ -226,10 +252,17 @@ fn whole<T>(text: &str, read: impl FnOnce(&mut Words) -> Result<T, String>) -> R
     words.end().map(|()| value)
 }
 
+/// What the player camera could do in the version that wrote a file.
+#[derive(Clone, Copy)]
+struct Moves {
+    turns: bool,
+    zooms: bool,
+}
+
 /// An identity from a file. Whether something has it is checked against the world.
 ///
-/// `turns` tells whether the player camera could turn when the file was written.
-fn moment_of(w: &mut Words, district: &District, turns: bool) -> Result<Moment, String> {
+/// `moves` tells what the player camera could do when the file was written.
+fn moment_of(w: &mut Words, district: &District, moves: Moves) -> Result<Moment, String> {
     let delta = Duration::from_nanos(w.next()?);
     let direction = w.vec2()?;
     let slow = w.next::<u8>()? != 0;
@@ -238,8 +271,10 @@ fn moment_of(w: &mut Words, district: &District, turns: bool) -> Result<Moment, 
     let surface: SurfaceId = surface.ok_or(format!("no floor {floor:016x} in this layout"))?.id;
     let footing = Footing { surface, position: w.vec3()? };
     let (heading, tracked) = (w.vec2()?, w.vec3()?);
-    let azimuth = if turns { w.azimuth()? } else { Azimuth::default() };
-    Ok(Moment { delta, direction, slow, footing, heading, tracked, azimuth })
+    let azimuth = if moves.turns { w.azimuth()? } else { Azimuth::default() };
+    let (zoom, clearance) =
+        if moves.zooms { (w.zoom()?, w.clearance()?) } else { Default::default() };
+    Ok(Moment { delta, direction, slow, footing, heading, tracked, azimuth, zoom, clearance })
 }
 
 fn one_of<T: Copy>(text: &str, known: impl IntoIterator<Item = (String, T)>) -> Result<T, String> {
@@ -312,11 +347,13 @@ impl Report {
         } else {
             dials.set_policy(Policy::Dynamic);
         }
-        // Earlier still, the camera always looked from its original side.
-        let turns = has("azimuth");
+        // Earlier still, the camera always looked from its original side, and from the distance of
+        // its framing until later.
+        let moves = Moves { turns: has("azimuth"), zooms: has("zoom") };
         for (label, _) in Dials::default().labelled() {
             let known = (label != PARTITION_HEIGHT || has("interior walls"))
-                && (!TURNING.contains(&label) || turns);
+                && (!TURNING.contains(&label) || moves.turns)
+                && (!ZOOMING.contains(&label) || moves.zooms);
             if !known {
                 continue;
             }
@@ -332,10 +369,15 @@ impl Report {
                 "inspection" => Ok(ViewMode::Inspect),
                 other => Err(format!("`{other}` is unknown")),
             })?,
-            azimuth: if turns {
+            azimuth: if moves.turns {
                 field(&entries, "azimuth", |v| whole(v, |w| w.azimuth()))?
             } else {
                 Azimuth::default()
+            },
+            zoom: if moves.zooms {
+                field(&entries, "zoom", |v| whole(v, |w| w.zoom()))?
+            } else {
+                Zoom::default()
             },
             orbit: field(&entries, "orbit", |v| {
                 whole(v, |w| {
@@ -364,7 +406,7 @@ impl Report {
             masses: field(&entries, "masses", |v| whole(v, |w| w.id()))?,
             eye: field(&entries, "eye", |v| whole(v, |w| w.vec3()))?,
         };
-        let moment = |v: &str| whole(v, |w| moment_of(w, &district, turns));
+        let moment = |v: &str| whole(v, |w| moment_of(w, &district, moves));
         let start = field(&entries, "start", moment)?;
         let end = field(&entries, "end", moment)?;
         let steps = entries.iter().filter(|(_, key, _)| *key == "step");
@@ -399,6 +441,8 @@ mod tests {
             heading: Vec2::new(0.1, -1.0 / 3.0),
             tracked: footing.position + Vec3::splat(1e-6),
             azimuth: Azimuth::default().at(359.9 + x),
+            zoom: Zoom::default().at(-1.3 - x),
+            clearance: Clearance::resuming([18.0 + x, -0.1, 17.0, 1.0 / 3.0, 14.2]),
         };
         let mut dials = Dials::default();
         dials.set("cut height", 1.1);
@@ -410,6 +454,7 @@ mod tests {
             closed: closed_passages(&district),
             mode: ViewMode::Inspect,
             azimuth: Azimuth::default().at(100.0 / 3.0),
+            zoom: Zoom::default().at(-4.0 / 3.0),
             orbit: Orbit {
                 focus: Vec3::new(1.5, -2.0, 0.1),
                 yaw: 31.7,
@@ -458,23 +503,46 @@ mod tests {
         assert!(Report::read(&missing).unwrap_err().contains("partition height"));
     }
 
-    /// The camera could not turn yet. Such a file has neither the line, nor the two last numbers
-    /// of each moment, nor the settings of the controls.
+    /// Takes away what a version added: a line, settings, and the last numbers of each moment.
+    fn without(text: &str, line: &str, dials: &[&str], numbers: usize) -> String {
+        let kept = text.lines().filter_map(|l| {
+            let added = l.starts_with(line) || dials.iter().any(|dial| l.contains(dial));
+            let moment = ["start =", "step =", "end ="].iter().any(|key| l.starts_with(key));
+            let shorter = || l.rsplitn(numbers + 1, ' ').nth(numbers).unwrap();
+            (!added).then(|| if moment { shorter() } else { l })
+        });
+        kept.collect::<Vec<_>>().join("\n")
+    }
+
+    /// The camera stayed at the distance of its framing.
+    #[test]
+    fn a_report_without_a_zoom_looks_from_the_framing() {
+        let (mut report, _) = report(Layout::Reference);
+        let text = report.to_string();
+        let older = without(&text, "zoom =", &ZOOMING, 7);
+        report.setting.zoom = Zoom::default();
+        let moments = [&mut report.start, &mut report.end].into_iter().chain(&mut report.steps);
+        for moment in moments {
+            (moment.zoom, moment.clearance) = Default::default();
+        }
+        assert_eq!(Report::read(&older).unwrap().0, report);
+        let missing = older.replace("orbit =", "zoom = 0 0\norbit =");
+        assert!(Report::read(&missing).is_err());
+        let wrong = text.replacen("zoom = ", "zoom = 4 ", 1);
+        assert!(Report::read(&wrong).unwrap_err().contains("zoom"));
+    }
+
+    /// The camera could not turn yet either.
     #[test]
     fn a_report_without_an_azimuth_looks_from_the_original_side() {
         let (mut report, _) = report(Layout::Scale);
-        let text = report.to_string();
-        let older = text.lines().filter_map(|line| {
-            let added =
-                line.starts_with("azimuth") || TURNING.iter().any(|dial| line.contains(dial));
-            let moment = ["start =", "step =", "end ="].iter().any(|key| line.starts_with(key));
-            let shorter = || line.rsplitn(3, ' ').nth(2).unwrap();
-            (!added).then(|| if moment { shorter() } else { line })
-        });
-        let older = older.collect::<Vec<_>>().join("\n");
-        report.setting.azimuth = Azimuth::default();
+        let text = without(&report.to_string(), "zoom =", &ZOOMING, 7);
+        let older = without(&text, "azimuth", &TURNING, 2);
+        (report.setting.azimuth, report.setting.zoom) = Default::default();
         let moments = [&mut report.start, &mut report.end].into_iter().chain(&mut report.steps);
-        moments.for_each(|moment| moment.azimuth = Azimuth::default());
+        for moment in moments {
+            (moment.azimuth, moment.zoom, moment.clearance) = Default::default();
+        }
         assert_eq!(Report::read(&older).unwrap().0, report);
         // A file that has the line has to have the rest as well.
         let missing = older.replace("orbit =", "azimuth = 45 45\norbit =");

@@ -1,23 +1,32 @@
-//! Three-quarter player camera that turns around the figure, and a free orbit for inspection.
+//! Three-quarter player camera that turns around the figure and comes closer, and a free orbit for
+//! inspection.
 
 use bevy::anti_alias::smaa::{Smaa, SmaaPreset};
 use bevy::core_pipeline::tonemapping::Tonemapping;
-use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll, MouseScrollUnit};
+use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
 use bevy::pbr::{DistanceFog, FogFalloff, ScreenSpaceAmbientOcclusion};
 use bevy::prelude::*;
 use bevy::render::view::NoIndirectDrawing;
 
 use crate::LogicalWorld;
 use crate::azimuth::Azimuth;
+use crate::clearance::Clearance;
 use crate::explorer::{Autopilot, Explorer};
 use crate::lighting::HAZE;
+use crate::reveal;
 use crate::scenes::Scene;
 use crate::schedule::Phase;
+use crate::zoom::{Viewpoint, notches};
 
 /// Vertical field of view of the inspection camera, in degrees.
 const FIELD_OF_VIEW: f32 = Lens::P1.field_of_view;
 /// The camera aims at the middle of the body.
-const AIM_HEIGHT: f32 = 0.9;
+pub const AIM_HEIGHT: f32 = 0.9;
+/// The camera draws nothing closer than this, in meters. A solid that reaches there is seen cut open.
+pub const NEAR: f32 = 0.5;
+/// Room around that place that has to be free, in meters. The corners of the near plane are that far
+/// from its middle.
+pub const ROOM: f32 = 0.26;
 /// Time constant of the tracking filter, in seconds.
 const TRACKING: f32 = 0.12;
 /// The camera has arrived once it is this close, in meters. Less than a hundredth of a pixel.
@@ -44,6 +53,25 @@ impl Lens {
 impl Default for Lens {
     fn default() -> Self {
         Self::P1
+    }
+}
+
+/// Middle of the near plane of a camera that looks at a point.
+pub fn near_plane(at: Vec3, eye: Vec3) -> Vec3 {
+    eye + (at - eye).normalize_or_zero() * NEAR
+}
+
+/// A lens, and how far above the middle of the body it aims, in meters. The figure stands lower on
+/// screen for it, and stays on the axis around which the view turns.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Look {
+    pub lens: Lens,
+    pub raise: f32,
+}
+
+impl From<Lens> for Look {
+    fn from(lens: Lens) -> Self {
+        Self { lens, raise: 0.0 }
     }
 }
 
@@ -94,7 +122,7 @@ impl FromWorld for Framing {
 
 /// The last custom framing, so that the preset key can come back to it.
 #[derive(Resource, Default)]
-struct LastCustom(Option<Lens>);
+pub struct LastCustom(Option<Lens>);
 
 #[derive(Resource, Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum ViewMode {
@@ -152,10 +180,12 @@ pub fn plugin(app: &mut App) {
         .add_systems(
             Update,
             (
-                choose_mode.in_set(Phase::Steer).run_if(not(resource_exists::<Autopilot>)),
-                (orbit.run_if(not(resource_exists::<Autopilot>)), choose_framing, frame)
+                (choose_mode.run_if(not(resource_exists::<Autopilot>)), choose_framing)
                     .chain()
-                    .in_set(Phase::Camera),
+                    .in_set(Phase::Steer),
+                (orbit.run_if(not(resource_exists::<Autopilot>)), track).in_set(Phase::Camera),
+                // What was just decided to stay may be in the way of the camera.
+                frame.after(reveal::update).before(Phase::Occlude),
             ),
         );
 }
@@ -173,8 +203,9 @@ pub fn plan_axes(azimuth: f32) -> (Vec2, Vec2) {
 }
 
 /// Exact player framing around a point between the feet, from an angle in degrees.
-pub fn player_view(feet: Vec3, lens: Lens, azimuth: f32) -> Transform {
-    let target = feet + Vec3::Y * AIM_HEIGHT;
+pub fn player_view(feet: Vec3, look: impl Into<Look>, azimuth: f32) -> Transform {
+    let Look { lens, raise } = look.into();
+    let target = feet + Vec3::Y * (AIM_HEIGHT + raise);
     Transform::from_translation(target + direction(azimuth, lens.pitch) * lens.distance)
         .looking_at(target, Vec3::Y)
 }
@@ -188,7 +219,7 @@ fn spawn(mut commands: Commands, any_order: Option<Res<AnyOrder>>) {
         Camera3d::default(),
         Projection::Perspective(PerspectiveProjection {
             fov: FIELD_OF_VIEW.to_radians(),
-            near: 0.5,
+            near: NEAR,
             far: 900.0,
             ..default()
         }),
@@ -230,8 +261,9 @@ pub fn choose_mode(
     }
 }
 
-/// Goes through the framings of the layout, then the custom one if there is any.
-fn choose_framing(
+/// Goes through the framings of the layout, then the custom one if there is any. A restart comes
+/// back to the first.
+pub fn choose_framing(
     keys: Res<ButtonInput<KeyCode>>,
     world: Res<LogicalWorld>,
     mut framing: ResMut<Framing>,
@@ -245,6 +277,9 @@ fn choose_framing(
         let custom = last.0.map(Framing::Custom);
         let mut cycle = presets.iter().copied().chain(custom);
         *framing = cycle.find(|f| f == &*framing).and(cycle.next()).unwrap_or(presets[0]);
+    }
+    if keys.just_pressed(KeyCode::Backspace) {
+        framing.set_if_neq(Scene::of(world.0.layout()).framings[0]);
     }
 }
 
@@ -265,11 +300,7 @@ fn orbit(
         next.yaw -= motion.delta.x * 0.25;
         next.pitch = (next.pitch + motion.delta.y * 0.2).clamp(-10.0, 88.0);
     }
-    let notches = match scroll.unit {
-        MouseScrollUnit::Line => scroll.delta.y,
-        MouseScrollUnit::Pixel => scroll.delta.y / 100.0,
-    };
-    next.distance = (next.distance * (-notches * 0.12).exp()).clamp(8.0, 420.0);
+    next.distance = (next.distance * (-notches(&scroll) * 0.12).exp()).clamp(8.0, 420.0);
     let held = |codes: [KeyCode; 2]| f32::from(keys.any_pressed(codes));
     let ahead = held([KeyCode::KeyW, KeyCode::ArrowUp]) - held([KeyCode::KeyS, KeyCode::ArrowDown]);
     let right =
@@ -292,17 +323,8 @@ fn approach(from: Vec3, to: Vec3, share: f32) -> Vec3 {
     if next.distance_squared(to) < ARRIVED * ARRIVED { to } else { next }
 }
 
-fn frame(
-    mode: Res<ViewMode>,
-    orbit: Res<Orbit>,
-    time: Res<Time>,
-    (framing, azimuth): (Res<Framing>, Res<Azimuth>),
-    explorer: Single<&Explorer>,
-    mut tracking: ResMut<Tracking>,
-    camera: Single<(&mut Transform, &mut Projection, &mut DistanceFog), With<Camera3d>>,
-) {
-    let (mut transform, mut projection, mut fog) = camera.into_inner();
-    let lens = framing.lens();
+/// Follows the figure with the point that the player camera turns around.
+pub fn track(time: Res<Time>, explorer: Single<&Explorer>, mut tracking: ResMut<Tracking>) {
     let feet = explorer.footing.position;
     let blend = 1.0 - (-time.delta_secs() / TRACKING).exp();
     // A jump between landmarks is a cut, not a pan across the district.
@@ -311,10 +333,23 @@ fn frame(
         _ => feet,
     };
     tracking.0 = Some(tracked);
+}
+
+/// Puts the camera where everything above says it is.
+pub fn frame(
+    mode: Res<ViewMode>,
+    orbit: Res<Orbit>,
+    (viewpoint, azimuth): (Viewpoint, Res<Azimuth>),
+    clearance: Res<Clearance>,
+    tracking: Res<Tracking>,
+    camera: Single<(&mut Transform, &mut Projection, &mut DistanceFog), With<Camera3d>>,
+) {
+    let (mut transform, mut projection, mut fog) = camera.into_inner();
     let (view, distance, field_of_view) = match *mode {
         ViewMode::Player => {
-            let view = player_view(tracked, lens, azimuth.degrees());
-            (view, lens.distance, lens.field_of_view)
+            let look = viewpoint.curve().lifted(viewpoint.zoom().offset(), clearance.lift());
+            let view = player_view(tracking.0.unwrap_or_default(), look, azimuth.degrees());
+            (view, look.lens.distance, look.lens.field_of_view)
         }
         ViewMode::Inspect => {
             let offset = direction(orbit.yaw, orbit.pitch) * orbit.distance;

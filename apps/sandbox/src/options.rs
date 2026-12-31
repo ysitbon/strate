@@ -12,7 +12,7 @@ use crate::transition::Pattern;
 const USAGE: &str = "usage: strate-sandbox [--layout LAYOUT] [--occlusion off|legacy|dissolve|hybrid] \
                      [--transition grain|patches|frayed] \
                      [--interior-walls dynamic|fixed|fixed-low] [--interior-wall-height METERS] \
-                     [--size WIDTHxHEIGHT] [--azimuth DEGREES] \
+                     [--size WIDTHxHEIGHT] [--azimuth DEGREES] [--zoom METERS] \
                      [--replay REPORT] [--everywhere] [--share N/M] [--any-order] [--clip NAME] \
                      [--capture DIR | --record DIR | --still DIR | --sweep DIR | --bench | --bench-walk]";
 
@@ -51,6 +51,8 @@ pub struct Options {
     pub walls: Option<InteriorWalls>,
     /// Side of the player camera at launch, in degrees. It replaces the original one.
     pub azimuth: Option<f32>,
+    /// Distance of the player camera at launch, in meters. It replaces that of the framing.
+    pub zoom: Option<f32>,
     /// Exact size in pixels, whatever the scale of the display.
     pub size: Option<[u32; 2]>,
     /// Defect report to start from: a file, or the folder that holds it. It sets the layout.
@@ -73,6 +75,7 @@ impl Options {
             pattern: Pattern::default(),
             walls: None,
             azimuth: None,
+            zoom: None,
             size: None,
             replay: None,
             tour: Tour::default(),
@@ -126,6 +129,12 @@ impl Options {
                     options.azimuth = Some(angle.ok_or(format!("--azimuth needs 135\n{USAGE}"))?);
                     continue;
                 }
+                "--zoom" => {
+                    let distance = args.next().and_then(|distance| distance.parse().ok());
+                    let distance = distance.filter(|d: &f32| d.is_finite() && *d > 0.0);
+                    options.zoom = Some(distance.ok_or(format!("--zoom needs 12.5\n{USAGE}"))?);
+                    continue;
+                }
                 "--size" => {
                     let size = args.next().and_then(|size| parse_size(&size));
                     options.size = Some(size.ok_or(format!("--size needs 1600x900\n{USAGE}"))?);
@@ -176,11 +185,12 @@ impl Options {
         if !options.clip.is_empty() && !matches!(options.run, Run::Record(_)) {
             return Err(format!("--clip chooses sequences for --record\n{USAGE}"));
         }
-        // The sequences and the measures turn by themselves, and a report has its own angle.
-        let turns = matches!(options.run, Run::Record(_) | Run::Bench { .. });
-        if options.azimuth.is_some() && (turns || options.replay.is_some()) {
+        // The sequences and the measures move the camera by themselves, and a report has its own.
+        let moves = matches!(options.run, Run::Record(_) | Run::Bench { .. });
+        let placed = options.azimuth.is_some() || options.zoom.is_some();
+        if placed && (moves || options.replay.is_some()) {
             return Err(format!(
-                "--azimuth is for playing, --capture, --still or --sweep\n{USAGE}"
+                "--azimuth and --zoom are for playing, --capture, --still or --sweep\n{USAGE}"
             ));
         }
         if options.replay.is_some() {
@@ -228,6 +238,7 @@ mod tests {
                 pattern,
                 walls: None,
                 azimuth: None,
+                zoom: None,
                 size,
                 replay,
                 tour,
@@ -245,6 +256,10 @@ mod tests {
         assert_eq!(parse("--capture out --azimuth -45.5").unwrap().azimuth, Some(-45.5));
         for wrong in ["", " north", " NaN", " 90 --bench", " 90 --record a", " 90 --replay a"] {
             assert!(parse(&format!("--azimuth{wrong}")).is_err(), "{wrong}");
+        }
+        assert_eq!(parse("--still out --zoom 6").unwrap().zoom, Some(6.0));
+        for wrong in ["", " near", " NaN", " -3", " 0", " 9 --bench", " 9 --replay a"] {
+            assert!(parse(&format!("--zoom{wrong}")).is_err(), "{wrong}");
         }
         assert_eq!(parse("--size 1600x1000").map(|o| o.size), Ok(Some([1600, 1000])));
         assert!(parse("--size 1600").is_err());

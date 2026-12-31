@@ -5,6 +5,7 @@ use bevy::prelude::*;
 use crate::LogicalWorld;
 use crate::azimuth::Azimuth;
 use crate::camera::{Framing, ViewMode};
+use crate::clearance::Clearance;
 use crate::cutaway::Cutaway;
 use crate::display::DisplayMode;
 use crate::dissolve::Paint;
@@ -15,6 +16,7 @@ use crate::reveal::Reveal;
 use crate::schedule::Phase;
 use crate::veil::Candidates;
 use crate::verdict::VerdictSettings;
+use crate::zoom::{Viewpoint, Zooming};
 
 #[derive(Component)]
 pub struct Readout;
@@ -43,6 +45,7 @@ fn spawn(mut commands: Commands) {
 fn refresh(
     world: Res<LogicalWorld>,
     (mode, framing, azimuth): (Res<ViewMode>, Res<Framing>, Res<Azimuth>),
+    (viewpoint, zooming, clearance): (Viewpoint, Res<Zooming>, Res<Clearance>),
     display: Res<DisplayMode>,
     cutaway: Res<Cutaway>,
     occlusion: Res<OcclusionSettings>,
@@ -85,6 +88,11 @@ fn refresh(
     }
     if occlusion.masking() == Masking::Hybrid {
         next.push_str(&format!("   interior walls (I): {}", rules.walls));
+    }
+    // The framing says it all as long as nobody zooms.
+    if !(zooming.is_neutral() && viewpoint.zoom().offset() == 0.0) {
+        next.push('\n');
+        next.push_str(&viewpoint.described(&zooming, clearance.lift()));
     }
     if *paint != Paint::Nothing {
         next.push_str(&format!("   showing: {:?}", *paint));
