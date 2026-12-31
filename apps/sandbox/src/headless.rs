@@ -224,11 +224,11 @@ fn keys_turn_the_camera_around_the_figure_and_bring_it_back() {
 }
 
 #[test]
-fn the_middle_button_turns_the_view_while_it_is_held() {
+fn the_right_button_turns_the_view_while_it_is_held() {
     let mut app = app();
     mouse(&mut app, 40.0);
     assert_eq!(azimuth(&app), ORIGINAL, "no button");
-    app.world_mut().resource_mut::<ButtonInput<MouseButton>>().press(MouseButton::Middle);
+    app.world_mut().resource_mut::<ButtonInput<MouseButton>>().press(MouseButton::Right);
     mouse(&mut app, 40.0);
     assert_eq!(azimuth(&app), ORIGINAL, "it moved before the press");
     mouse(&mut app, 40.0);
@@ -236,7 +236,7 @@ fn the_middle_button_turns_the_view_while_it_is_held() {
     agrees(&mut app);
     (0..60).for_each(|_| app.update());
     assert_eq!(azimuth(&app), 35.0, "it stays there, held or not");
-    app.world_mut().resource_mut::<ButtonInput<MouseButton>>().release(MouseButton::Middle);
+    app.world_mut().resource_mut::<ButtonInput<MouseButton>>().release(MouseButton::Right);
     mouse(&mut app, 40.0);
     (0..60).for_each(|_| app.update());
     assert_eq!(azimuth(&app), 35.0);
@@ -249,7 +249,7 @@ fn losing_the_focus_drops_the_drag() {
     let mut app = app();
     let window = app.world_mut().spawn((Window::default(), PrimaryWindow)).id();
     let press = |app: &mut App| {
-        app.world_mut().resource_mut::<ButtonInput<MouseButton>>().press(MouseButton::Middle);
+        app.world_mut().resource_mut::<ButtonInput<MouseButton>>().press(MouseButton::Right);
         mouse(app, 0.0);
     };
     let focus = |app: &mut App, focused: bool| {
@@ -280,10 +280,13 @@ fn an_inspection_keeps_the_side_of_the_player_camera() {
     for key in [KeyCode::KeyJ, KeyCode::KeyL, KeyCode::KeyL, KeyCode::KeyK] {
         press(&mut app, key);
     }
-    app.world_mut().resource_mut::<ButtonInput<MouseButton>>().press(MouseButton::Middle);
+    assert_eq!((azimuth(&app), *app.world().resource::<Orbit>()), (90.0, orbit));
+    // The same button turns the inspection, and only that.
+    app.world_mut().resource_mut::<ButtonInput<MouseButton>>().press(MouseButton::Right);
     mouse(&mut app, 0.0);
     mouse(&mut app, 80.0);
-    assert_eq!((azimuth(&app), *app.world().resource::<Orbit>()), (90.0, orbit));
+    let orbit = *app.world().resource::<Orbit>();
+    assert_eq!(azimuth(&app), 90.0);
     // Still held, but pressed during the inspection.
     hold(&mut app, KeyCode::F1, 1);
     assert_eq!(camera_view(&mut app), view);
@@ -349,7 +352,7 @@ fn walking_and_turning_at_once_agree_in_every_frame() {
     let mut app = app_with(Masking::Hybrid);
     place(&mut app, "lower-plaza", 20.0, 20.0);
     app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::KeyW);
-    app.world_mut().resource_mut::<ButtonInput<MouseButton>>().press(MouseButton::Middle);
+    app.world_mut().resource_mut::<ButtonInput<MouseButton>>().press(MouseButton::Right);
     app.update();
     let mut turned = 0.0;
     for update in 0..160_u32 {

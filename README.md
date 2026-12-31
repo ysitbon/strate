@@ -38,7 +38,7 @@ Both layouts share the engine, the controls, and the view.
 |---|---|
 | Physical WASD or arrows | Walk relative to the screen, from whichever side one looks |
 | J / L | Turn the player camera by 45°, one way or the other. Presses add up, and the opposite key turns back |
-| Middle mouse button and drag sideways | Turn the player camera freely |
+| Right mouse button and drag sideways | Turn the player camera freely |
 | K | Return smoothly to the original side, the shortest way |
 | Shift | Walk slowly |
 | F1 / F2 | Player view, from the side it was left on / inspection orbit, which turns on its own |

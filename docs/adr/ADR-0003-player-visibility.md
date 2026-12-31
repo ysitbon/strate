@@ -303,7 +303,7 @@ P1.6.2b lets the player turn the camera all the way around the figure. The pivot
 
 ```mermaid
 flowchart LR
-    Input["J, L, K, middle drag"] --> Steer["azimuth<br/>applied angle"]
+    Input["J, L, K, right drag"] --> Steer["azimuth<br/>applied angle"]
     Steer --> Move["explorer<br/>direction on screen"]
     Move --> Camera["camera<br/>pose around the figure"]
     Steer --> Camera

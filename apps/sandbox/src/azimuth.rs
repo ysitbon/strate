@@ -242,7 +242,7 @@ fn turn(
     }
     let mut asked = Asked::default();
     let playing = *mode == ViewMode::Player;
-    let held = playing && buttons.pressed(MouseButton::Middle);
+    let held = playing && buttons.pressed(MouseButton::Right);
     if playing {
         // What the mouse did in the frame of the press was partly done before it.
         asked.drag = if turning.held && held { motion.delta.x } else { 0.0 };
@@ -250,7 +250,7 @@ fn turn(
         asked.notches = pressed(KeyCode::KeyJ) - pressed(KeyCode::KeyL);
         asked.original = keys.just_pressed(KeyCode::KeyK);
     }
-    turning.held = held && (turning.held || buttons.just_pressed(MouseButton::Middle));
+    turning.held = held && (turning.held || buttons.just_pressed(MouseButton::Right));
     let next = turning.step(azimuth.degrees(), asked, &settings, time.delta_secs());
     let next = azimuth.at(next);
     azimuth.set_if_neq(next);
