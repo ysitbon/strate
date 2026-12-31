@@ -11,7 +11,8 @@ P1 is the playable reference. [Plan V5](docs/demo/plan-v5.md) defines the next e
 
 - **P1.6.1** looks for the flicker reported during play. It corrects three causes found by experiment, and lets a player [report a defect with F12](#report-a-defect). The project owner tested it by hand and no longer sees the flicker. See its [results](docs/demo/p1-6-1-results.md).
 - **P1.6.2** makes the view steady on stairs. A building shows the storey in use like a plan with walls, and hides what is above. Rooms, landings and terraces keep their boundaries. The project owner accepted the picture. See its [results](docs/demo/p1-6-2-results.md).
-- **P1.6.2b** lets the player turn the camera all the way around the figure. The controls follow the screen, and the city is judged from the side one looks from. It waits for a visual review. See its [results](docs/demo/p1-6-2b-results.md).
+- **P1.6.2b** lets the player turn the camera all the way around the figure. The controls follow the screen, and the city is judged from the side one looks from. The project owner accepted the picture and the feel. See its [results](docs/demo/p1-6-2b-results.md).
+- **P1.6.2c** lets the wheel bring the camera from 55 m down to 6 m, and lowers its angle on the way. Up close, walls and ceilings stand again and the city surrounds the figure. It waits for a visual review. See its [results](docs/demo/p1-6-2c-results.md).
 
 **Next — [P1.6.3](docs/demo/plan-v5.md#thin-solids).** Check that measured widths and movement agree at a doorway. The [delivery order](docs/demo/plan-v5.md#delivery-order) keeps camera visibility and collision checks apart. Then build a sloping street loop, show how the block changed over time and try alternative ways up before expanding the district.
 
@@ -39,9 +40,11 @@ Both layouts share the engine, the controls, and the view.
 | Physical WASD or arrows | Walk relative to the screen, from whichever side one looks |
 | J / L | Turn the player camera by 45°, one way or the other. Presses add up, and the opposite key turns back |
 | Right mouse button and drag sideways | Turn the player camera freely |
-| K | Return smoothly to the original side, the shortest way |
+| Wheel | Bring the player camera closer and lower, or further and higher |
+| Middle click | Return smoothly to the distance and angle of the framing, on the same side |
+| K | Return smoothly to the original side, the shortest way, at the same distance |
 | Shift | Walk slowly |
-| F1 / F2 | Player view, from the side it was left on / inspection orbit, which turns on its own |
+| F1 / F2 | Player view, from the side and distance it was left at / inspection orbit, which moves on its own |
 | Mouse drag, wheel, WASD, Q and E in inspection | Rotate, zoom, pan, lower and raise |
 | F3 | Cycle through gray, structure, surfaces, and portals |
 | F4 | Turn occlusion handling on or off |
@@ -49,8 +52,8 @@ Both layouts share the engine, the controls, and the view.
 | F5 | Toggle routes and surface IDs |
 | V | Cycle through diagnostic views: region to keep in view, mask, protected floor, candidate sections, targets, reasons, masses, spaces |
 | I | Cycle through three policies for the walls between rooms. They start [fixed and low](docs/demo/p1-6-2-interior-walls.md), then come dynamic and fixed |
-| C | Change the player framing: P1, raised, then the last custom one. In the scale layout: 40, 50, then 30.7 m |
-| T | Open or close the tuning panel, with the mouse sensitivity and the duration of a turn among others. `[` and `]` select, `-` and `=` adjust, R resets one value, Delete resets all |
+| C | Change the player framing, which is also where a middle click returns: P1, raised, then the last custom one. In the scale layout: 40, 50, then 30.7 m |
+| T | Open or close the tuning panel, with the mouse sensitivity, the step and the range of the zoom among others. `[` and `]` select, `-` and `=` adjust, R resets one value, Delete resets all |
 | F6 | Close or reopen the upper street stairs. In the scale layout: the door to the upper street |
 | F7 / F8 | Construction eras / foundry cutaway |
 | 1, 2, 3, 4 | Jump to the Lower Plaza, West Dock, Upper Nave, or East Dock. In the scale layout, 1 to 6 follow the walk |
@@ -60,7 +63,7 @@ Both layouts share the engine, the controls, and the view.
 
 Three routes lead from the Lower Plaza to the East Dock. [Results for P0 and P1](docs/demo/p1-results.md) include captures, a five-minute walkthrough, measurements, and known limitations.
 
-Scripted modes ignore live input, then exit. `--layout reference|scale`, `--occlusion off|legacy|dissolve|hybrid`, `--transition grain|patches|frayed`, `--interior-walls dynamic|fixed|fixed-low`, `--interior-wall-height 1.8`, and `--size 1600x900` apply to any mode. `--azimuth 135` starts from another side, in play and with `--capture`, `--still` and `--sweep`.
+Scripted modes ignore live input, then exit. `--layout reference|scale`, `--occlusion off|legacy|dissolve|hybrid`, `--transition grain|patches|frayed`, `--interior-walls dynamic|fixed|fixed-low`, `--interior-wall-height 1.8`, and `--size 1600x900` apply to any mode. `--azimuth 135` starts from another side and `--zoom 6` from another distance, in play and with `--capture`, `--still` and `--sweep`.
 
 ```sh
 cargo run --release -- --capture <directory>  # saves the reference views as PNG files
@@ -68,6 +71,8 @@ cargo run --release -- --record <directory>   # saves scripted walks as images, 
 cargo run --release -- --layout scale --record <directory> --clip walls   # only the walks whose name contains this
 cargo run --release -- --layout scale --record <directory> --clip turning # full turns around a figure that stands still
 cargo run --release -- --capture <directory> --azimuth 225                # the reference views from the opposite side
+cargo run --release -- --layout scale --capture <directory> --zoom 6      # the reference views from 6 m
+cargo run --release -- --layout scale --record <directory> --clip zooming # zooms at rest, on foot, on stairs and through doors
 cargo run --release -- --still <directory>    # finds pixels that change at rest, under 3 min
 cargo run --release -- --sweep <directory>    # finds pixels that shimmer while walking, stopping and turning back
 cargo run --release -- --bench                # prints frame and system times, about 90 s
@@ -84,7 +89,7 @@ cargo run --release -- --bench-walk           # the same, standing and walking o
 
 | File | Content |
 |---|---|
-| `report.txt` | Everything needed to come back: layout, stage, closed passages, camera, masking, tuning, window size, graphics card and driver, build, and the last 12 seconds of the walk and of the turns frame by frame |
+| `report.txt` | Everything needed to come back: layout, stage, closed passages, camera, masking, tuning, window size, graphics card and driver, build, and the last 12 seconds of the walk, the turns and the zoom frame by frame. The camera is given as asked for and as applied |
 | `view.png` | The view, as rendered |
 | `heat.png` | Pixels that changed over the next 60 images, on a dimmed view |
 | `changed.png` | The image that differs the most from the first one |
@@ -97,7 +102,7 @@ cargo run --release -- --replay captures/defects/defect-001 --still <directory> 
 cargo run --release -- --replay captures/defects/defect-001 --sweep <directory>  # compares the end of the walk with itself
 ```
 
-A replay plays the recorded frames with their exact durations. It then says whether the world, the walk, the camera and the masses that give way are those of the report. Reports made before the camera could turn are read as seen from 45°.
+A replay plays the recorded frames with their exact durations. It then says whether the world, the walk, the camera and the masses that give way are those of the report. Reports made before the camera could turn are read as seen from 45°, and those made before it could zoom as seen from the framing.
 
 The survey draws plans and sections of the scale layout from its model, and prints its areas and clearances.
 
@@ -125,6 +130,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 - [P1.6.1 results](docs/demo/p1-6-1-results.md) explain what flickered, how each cause was isolated, and what remains open.
 - [P1.6.2 results](docs/demo/p1-6-2-results.md) show the view of a storey, the stairs climbed along their walls, and the proposal that was rejected.
 - [P1.6.2b results](docs/demo/p1-6-2b-results.md) show the view from other sides, with its checks, its cost and a list to review it by hand.
+- [P1.6.2c results](docs/demo/p1-6-2c-results.md) show the same places from 6 to 40 m, what a close camera changes, and a list to review it by hand.
 - [Walls between rooms](docs/demo/p1-6-2-interior-walls.md) compares three policies for them, side by side, and records the choice: fixed, 1.8 m high.
 - [P1.6 results](docs/demo/p1-6-results.md) give the plans, areas, clearances, camera distances, and measurements of the scale layout.
 - [P1.5 results](docs/demo/p1-5-results.md) compare the P1 view, the local dissolve, and the hybrid view, in images, clips, and measurements.

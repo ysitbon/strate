@@ -2,7 +2,7 @@
 
 The player can now turn the camera all the way around the figure. The keys follow the screen, and the city gives way for the side one looks from.
 
-**Delivered for review.** Every figure below comes from scripts and tests on real frames or without a window. Nobody has played it by hand yet: the feel of the mouse and the picture in motion are [for the project owner to judge](#review-it-by-hand). P1.6.2 is the accepted baseline, and the first view is the same. No part, collision, route or identifier of the world changed.
+**Accepted.** The project owner played it by hand and accepted the turn and the picture. Every figure below comes from scripts and tests on real frames or without a window. The [review list](#review-it-by-hand) stays for later comparisons. P1.6.2 is the accepted baseline, and the first view is the same. No part, collision, route or identifier of the world changed.
 
 ```sh
 cargo run --release -- --layout scale   # the section at human scale

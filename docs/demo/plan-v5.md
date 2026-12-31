@@ -13,6 +13,7 @@
 | [P1.6.1](#render-stability) | Identify where and why the picture flickers | Replayable pose or walk, heat maps and controlled comparisons |
 | [P1.6.2](#camera-and-visibility) | Read the flight, landing and exit without losing the surrounding city | Matched clips, missed blockers and unnecessary cuts |
 | [P1.6.2b](#player-camera-orbit) | Look at the figure from any side without losing what P1.6.2 shows | Full turns at rest and in motion, in both layouts, that end with the view they began with |
+| [P1.6.2c](#adaptive-camera-zoom) | Go from the plan of the city to the height of a person in one movement | Matched views from 6 to 40 m, share of the figure in sight, zooms at rest and on foot in both layouts |
 | [P1.6.3](#thin-solids) | Trust the space available at a doorway | Measured clear width and real controller attempts on the same fixtures |
 | [P1.7A](#street-relief) | Climb through a winding street and return along another route | Route profile, crossing section and unaided walk |
 | [P1.7B](#building-history) | Recognize the original street after additions, mergers and demolition | Matched views, support paths, rejected edits and replay checks |
@@ -20,7 +21,7 @@
 | P1.8 | Navigate a second district with loops at several heights | Controller traces, closures, first-time player walkthrough |
 | P2 | Generate varied routes and histories with the same checks | Reproducible seeds, distinct topology and honest fallback counts |
 
-P1.5 and P1.6 are the baselines. P1.6.1 is [delivered](p1-6-1-results.md): the project owner tested it by hand and no longer sees the flicker. P1.6.2 is [accepted](p1-6-2-results.md) for its picture. P1.6.2b is [delivered for review](p1-6-2b-results.md). P1.6.3 comes next. Deliver each subsequent slice in a separate runnable PR. Keep P1 as the default and `--layout scale` reproducible. Preserve the reference tests, controls and scripted comparisons. Keep the study in plain gray so geometry and circulation carry the design. District examples and dimensions belong to the demo. They impose no names, floor grid or size limits on the engine.
+P1.5 and P1.6 are the baselines. P1.6.1 is [delivered](p1-6-1-results.md): the project owner tested it by hand and no longer sees the flicker. P1.6.2 is [accepted](p1-6-2-results.md) for its picture. P1.6.2b is [accepted](p1-6-2b-results.md) for its picture and its feel. P1.6.2c is [delivered for review](p1-6-2c-results.md). P1.6.3 comes next. Deliver each subsequent slice in a separate runnable PR. Keep P1 as the default and `--layout scale` reproducible. Preserve the reference tests, controls and scripted comparisons. Keep the study in plain gray so geometry and circulation carry the design. District examples and dimensions belong to the demo. They impose no names, floor grid or size limits on the engine.
 
 ## P1.5 — See where the next step lands
 
@@ -104,7 +105,7 @@ Use the [diagnostic protocol](../adr/ADR-0003-player-visibility.md#isolating-fli
 
 ## Player camera orbit
 
-**Delivered for review.** The [results](p1-6-2b-results.md) hold the checks and the list for the visual review.
+**Accepted.** The project owner played it and accepted it. The [results](p1-6-2b-results.md) hold the checks.
 
 **P1.6.2b** lets the player turn the camera around the figure, and changes nothing else about it: same pivot, pitch, lens and distances. The first view is the accepted one.
 
@@ -113,6 +114,19 @@ Use the [diagnostic protocol](../adr/ADR-0003-player-visibility.md#isolating-fli
 - Compare the start and the end of a full turn, both ways, at several speeds. Look at the wall between two flights from both sides.
 
 The orbit stays in the sandbox. It adds no zoom, no pitch, and no rule to the district.
+
+## Adaptive camera zoom
+
+**Delivered for review.** The [results](p1-6-2c-results.md) hold the comparisons, the checks and the list for the visual review.
+
+**P1.6.2c** lets the wheel bring the camera closer to the figure or away from it, and ties its pitch to its distance. Far away, the city reads like a model. Up close, it surrounds the figure.
+
+- Go through the framing of each layout without changing it: 30.7 m and 40° in P1, 40 m and 40° in the scale layout. A middle click returns there. The other framings each keep their own.
+- Move distance, pitch and the place of the figure on screen together, at the pace of the hand, while walking and turning.
+- Judge what gives way from the distance too. From the framing outward, keep what P1.6.2b shows. Closer, let walls, storeys and ceilings stand again one after the other, and remove what still hides the figure. Use [three states](../adr/ADR-0003-player-visibility.md#up-close) and no moving height.
+- Measure how much of the figure is really in sight, apart from its silhouette.
+
+The zoom stays in the sandbox. It adds no manual pitch, no panning, no zoom that follows the speed of the walk, and no rule to the district.
 
 ## Thin solids
 
