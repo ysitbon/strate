@@ -12,7 +12,7 @@ cargo run --release                     # the P1 district
 | Input | Action |
 |---|---|
 | J / L | Turn by 45°. Presses add up, and the opposite key turns back at once |
-| Middle mouse button and drag sideways | Turn freely, as fast as the hand |
+| Right mouse button and drag sideways | Turn freely, as fast as the hand |
 | K | Return to the original 45°, the shortest way |
 | Backspace | Return to the start and to the original camera |
 
@@ -109,7 +109,7 @@ About ten minutes, with `--layout scale`.
 
 1. **First view.** It should look like P1.6.2.
 2. **Keys.** In the lower street, press J eight times, then L eight times. Press J then L in the middle of a turn. Press K from several sides. The view should never jump, nor go past its end.
-3. **Mouse.** Hold the middle button and drag slowly, fast, then stop with the button held. The view should follow the hand and stay where it is left. Is 0.25° per pixel right for you?
+3. **Mouse.** Hold the right button and drag slowly, fast, then stop with the button held. The view should follow the hand and stay where it is left. Is 0.25° per pixel right for you?
 4. **Walk and turn at once**, with keys then with the mouse. Forward should stay the top of the screen.
 5. **Leave the window** with the button held, release it outside, and come back. The view should not follow the mouse.
 6. **Stairs of the works**, near +6.7 m and +14.8 m. Turn all the way around. The wall between the flights should be whole behind the figure and cut in front of it, with one change for each side.
