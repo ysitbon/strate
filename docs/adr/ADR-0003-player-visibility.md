@@ -1,6 +1,6 @@
 # ADR-0003 — Player visibility in layered spaces
 
-**Status** — Accepted. V1–V6 were implemented in P1.5. The project owner reviewed them by hand and accepted them for this iteration, so the hybrid view is the reference. Its known limits remain. P1.6 added [declared buildings](#declared-buildings), now part of the merged scale layout. P1.6.2 proposes [V7](#v7-one-storey-at-a-time), which makes that view steady on stairs. It waits for the visual acceptance of the project owner, with its [results](../demo/p1-6-2-results.md). The [follow-up studies](../demo/plan-v5.md#delivery-order) separate rendering stability from route visibility. See [Outcome](#outcome), the [P1.5 results](../demo/p1-5-results.md), and the [P1.6 results](../demo/p1-6-results.md). Extends A02, A04, A05 and A10 of [ADR-0001](ADR-0001-STRATE.md). Applies to the player camera in the sandbox. Inspection and explicit diagnostic cutaways have their own controls.
+**Status** — Accepted. V1–V6 were implemented in P1.5. The project owner reviewed them by hand and accepted them for this iteration, so the hybrid view is the reference. Its known limits remain. P1.6 added [declared buildings](#declared-buildings), now part of the merged scale layout. P1.6.2 added [V7](#v7-one-storey-at-a-time), which makes that view steady on stairs. The project owner accepted [its picture](../demo/p1-6-2-results.md). P1.6.2b proposes the same view [from any side](#any-side), and waits for a [visual review](../demo/p1-6-2b-results.md). The [follow-up studies](../demo/plan-v5.md#delivery-order) separate rendering stability from route visibility. See [Outcome](#outcome), the [P1.5 results](../demo/p1-5-results.md), and the [P1.6 results](../demo/p1-6-results.md). Extends A02, A04, A05 and A10 of [ADR-0001](ADR-0001-STRATE.md). Applies to the player camera in the sandbox. Inspection and explicit diagnostic cutaways have their own controls.
 
 ## Problem observed in P1
 
@@ -105,7 +105,7 @@ These are starting experiments. Keep the baseline available for the same pose an
 | Extra reach while walking | 3–5 m along reachable ground |
 | Fade out / fade in | 180–250 ms / 300–450 ms |
 | Return delay | 150 ms for ordinary obstructions, zero for active ground |
-| Camera | Keep 45° azimuth and 40° pitch initially. Compare framing only after V1–V3. |
+| Camera | Keep 45° azimuth and 40° pitch initially. Compare framing only after V1–V3. Since P1.6.2b, 45° is where the view starts and returns to. |
 
 If a wall sweeps across the player faster than it fades, anticipate its entry or accelerate the small inner opening. Keep peripheral changes gradual. Never delay restoration of active ground to smooth the image.
 
@@ -247,16 +247,7 @@ The shares come from 1330 places of the walkways, 1.5 m apart. A slender post co
 - **Flights and landings of the stair in use never give way**, and a beam leaves with the last floor that rests on it.
 - **No stair needs a lower cut.** A cut that is lower for good, taken from the geometry, was the fallback. Flights of the residence hide the figure less than ordinary rooms do, and its landings as much as those that were already at 1.8 m. [Figures](../demo/p1-6-2-results.md#what-a-stair-shows-at-18-m)
 
-**No side of the world is special.** The camera will turn around the figure one day. Every rule above compares parts with the direction from the feet to the eye, never with an axis of the world. `cuts.rs` turns the camera by eight angles around every place, and checks that nothing hangs in the air, that all that is cut on a storey ends at one height, and that door sides agree. `stairwell.rs` does the same for the walls of stairs. These parts still assume one direction, and will have to change with the controls:
-
-| Where | What is fixed |
-|---|---|
-| `camera::player_view` | The camera looks from 45° in plan |
-| `camera::plan_axes` | The movement keys follow the same 45° |
-| `reveal`, one decision for each 0.2 m of camera path | This is 0.4° of a turn at 40 m, so nearly every frame of a rotation. It will need a step and a slack in degrees. |
-| Tests of single places, clips and captures | Written for the present side |
-
-Turned by 90°, 180° and 270°, the figure is more than half hidden in 9.5, 11.5 and 11.3 % of the places. The rules hold, and the thresholds were tuned from one side only. Away from the present side, a building in front that hides two floors at different levels may still be measured from one or the other as the figure moves. This never happens today, and has to be settled with the controls.
+**No side of the world is special.** Every rule above compares parts with the direction from the feet to the eye, never with an axis of the world. Since P1.6.2b the camera turns around the figure, so this is now used and no longer only tested. See [the view from any side](#any-side).
 
 **No wall ends under its own floor.** The height of a cut comes from the floor it uncovers. A wall that stands on a higher floor also says where that floor ends, so it is cut above that one. On the way up to that floor, the figure is still below, and such a wall gives way like any other.
 
@@ -297,11 +288,63 @@ These facts come from the outlines, the slopes and the portals of floors. Nothin
 
 - A decision names one of three states: whole, cut at a plane, or gone. What two states share stays solid. The band in between fades in 0.25 s where it stands, and no cut ever travels. See [the comparison](#how-a-wall-leaves).
 - Turning back runs the same fade in reverse from where it stands. A third state waits for the end of the first fade, so one band at most is open.
-- Every wall comes back after 0.1 s. An earlier version waited 1.2 s to hide decisions that changed their mind, and walls then came back too late. The slack is now in the decision, in meters.
+- Every wall comes back after 0.1 s, or 0.4 s [while the view turns](#any-side). An earlier version waited 1.2 s to hide decisions that changed their mind, and walls then came back too late. The slack is now in the decision, in meters.
 - Windows and pillars continue from where their wall stands. They used to appear in one frame when a storey opened.
 - From a flight, the rooms around the landing ahead open together with the storey, not one step later.
 
 **The figure.** Its shape shows through whatever still hides it, such as a post in a street or a low wall beside a stair. One mesh and one transparent material compare its depth with the depth drawn before the main pass. It also shows on the grain of a wall that is fading, which that earlier pass leaves out. In the building in use, and for lone columns, this replaces the local dissolve, which left half-erased posts and walls. Only what belongs to no building still opens locally, such as a bridge or a dock, and only when it hides the body. It used to open for the way ahead as well, and left holes in roofs that hid nothing useful.
+
+<a id="any-side"></a>
+#### The view from any side
+
+P1.6.2b lets the player turn the camera all the way around the figure. The pivot, the pitch, the lens and the distance stay those of P1.6.2, and the first view is the same. See the [results](../demo/p1-6-2b-results.md).
+
+**One angle for each frame.** `azimuth` owns the side of the camera. It is settled once, before the figure moves. The movement keys, the camera, the decision and the shader then all read it, even halfway through a turn.
+
+```mermaid
+flowchart LR
+    Input["J, L, K, middle drag"] --> Steer["azimuth<br/>applied angle"]
+    Steer --> Move["explorer<br/>direction on screen"]
+    Move --> Camera["camera<br/>pose around the figure"]
+    Steer --> Camera
+    Steer -->|"judged angle"| Reveal["reveal<br/>what gives way"]
+    Camera --> Reveal
+    Reveal --> Veil["veil<br/>only writer of visibility"]
+```
+
+**Masses are judged from sectors of 1.5°.** The camera moves by any amount, and a decision for each hundredth of a degree would cost a lot and tremble with the hand. The judged angle follows the camera sector by sector, at most 1.13° behind. A sector holds a quarter of its width past its ends. Every multiple of 45° is the middle of a sector, so the views that the keys lead to are judged from exactly where the camera stands.
+
+**A side has one view.** The slack that keeps walls still while the figure walks makes a decision depend on the one before. Along a turn that would leave traces: after a full circle, hundreds of parts differed. Now the place where the figure stopped keeps its own decision, the *seat*. Each side is decided from the seat, never from the side before it.
+
+```mermaid
+flowchart TD
+    Walk["The figure moves, or the world changes"] --> Full["Decide from what is shown"]
+    Full --> Seat["Seat: place, side, decision"]
+    Turn["Only the camera turns"] --> Same{"Side of the seat?"}
+    Same -->|yes| Back["Decision of the seat, unchanged"]
+    Same -->|no| Judge["Decide this side from the seat"]
+    Seat -.-> Same
+    Seat -.-> Judge
+```
+
+So a turn back, or all the way around, ends with the very same view, whatever the speed, the way and the frame rate. *Example: the figure stands on the second flight of a stair. The wall behind it is whole. From the other side, the same wall hides that flight and is cut 1.8 m above its foot. Back on the first side it is whole again, at the same height.*
+
+**What was seen from another side says nothing.** A wall that was whole behind a flight is no reason to keep it once it stands in front. A former decision counts for a wall only when the camera sees the same face of it, and for a building in front only within 10° of the side it was decided from.
+
+**What comes back while the view turns waits 0.4 s**, instead of 0.1 s. A building that covers the figure for a few degrees only would otherwise leave, return and leave again within half a second. It never delays what has to leave.
+
+**Details end with what holds them, from any side.** Some sides cut buildings that the original one leaves whole. A part whose supports are all gone goes too, even if it was itself to be cut. A detail does not outlast the mass that owns it because a neighbor on another ground still touches it.
+
+**A detail that shared the transition of its wall leaves it when only the wall stays cut.** It used to keep reading the row of that wall until the wall came back.
+
+These parts still depend on the side, on purpose:
+
+- **Which facades are near, and which buildings are in front.** They change as the camera passes the corner of a building. Each one fades where it stands, and no cut travels.
+- **The wall between two flights**, once for each side of the wall. When the camera looks along it, both flights lie open.
+
+**Tests.** `cuts.rs` and `stairwell.rs` put the camera on eight sides of every place. `turntable.rs` turns it all the way around, at rest and frame by frame.
+
+**Kept out of the core.** `strate-core` and the districts know nothing of the angle. The decision receives two points and two directions.
 
 #### How a wall leaves
 

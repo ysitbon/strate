@@ -2,7 +2,7 @@
 
 A building now shows the storey in use like a plan with walls, and hides everything above it. The view stays steady on stairs, along the walls as well as in the middle of the flights.
 
-**Delivered for a new review.** The project owner played every version before this one. In the last one, stairs [stood open below the figure](#ninth-review-the-wall-behind-the-second-flight). In this one the wall between two flights closes them, up to the next storey. The owner decides after [playing it](#play-it). Every figure below comes from scripts and tests. The physical world did not change: no part, collision, support, route or identifier moved.
+**Accepted.** The project owner played every version, and accepted the picture of this one. [P1.6.2b](p1-6-2b-results.md) then let the camera turn. In the one before, stairs [stood open below the figure](#ninth-review-the-wall-behind-the-second-flight). Now the wall between two flights closes them, up to the next storey. The [list to play it](#play-it) stays as a reference. Every figure below comes from scripts and tests. The physical world did not change: no part, collision, support, route or identifier moved.
 
 ```sh
 cargo run --release -- --layout scale   # the section at human scale
@@ -755,7 +755,6 @@ Questions for the review: does a wall that fades distract you less than one that
 
 ## Limits
 
-- **Not accepted in play yet.**
 - **The figure is half hidden close to a near wall**, and only its silhouette shows there. A cut at 1.8 m also hides more ground than one at 0.8 m. See [what it costs](#what-it-costs).
 - **Two edges are open in the building itself**, behind the half landings and above the court. See [above](#missing-from-the-building-not-from-the-view).
 - **Walls inside a storey now hide a little more of the next rooms.** This is the choice of this review: the boundary comes first.
