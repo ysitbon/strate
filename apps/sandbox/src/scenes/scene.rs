@@ -75,6 +75,11 @@ pub enum Action {
     /// Turns the camera around the figure at a steady pace, by this many degrees in this many
     /// seconds.
     Turn(f32, f32),
+    /// Brings the camera to about this distance, in meters and seconds, with the motion of the
+    /// wheel. It arrives during the next action. Zero is the distance of the framing.
+    Zoom(f32, f32),
+    /// Several of these at once, until all of them are over.
+    Together(&'static [Action]),
 }
 
 pub struct Clip {
@@ -113,7 +118,14 @@ mod tests {
                         Action::Walk(..)
                         | Action::Along(_)
                         | Action::Wait(_)
-                        | Action::Turn(..) => {}
+                        | Action::Turn(..)
+                        | Action::Zoom(..) => {}
+                        Action::Together(all) => {
+                            let ways = |a: &&Action| {
+                                matches!(a, Action::Walk(..) | Action::Along(_) | Action::Follow(_))
+                            };
+                            assert!(all.iter().filter(ways).count() <= 1, "{}", clip.name);
+                        }
                     }
                 }
             }

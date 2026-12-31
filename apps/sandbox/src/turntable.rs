@@ -15,18 +15,20 @@ use strate_core::surface::{Access, Footing};
 
 use crate::LogicalWorld;
 use crate::azimuth::{Azimuth, ORIGINAL, SECTOR, shortest, wrapped};
-use crate::camera::{Framing, player_view};
+use crate::camera::player_view;
 use crate::climb::drawn;
 use crate::coherence::{Look, Place, gather};
 use crate::explorer::Autopilot;
-use crate::headless::{app_in, camera_view, face, flaw_of_active_floor, footing};
+use crate::exposure::view;
+use crate::headless::{app_in, camera_view, face, flaw_of_active_floor, footing, shown_look};
 use crate::measure::Costs;
 use crate::occlusion::{Masking, Sight};
-use crate::reveal::Reveal;
+use crate::reveal::{Reveal, Side};
 use crate::verdict::Verdicts;
+use crate::zoom::Zoom;
 
 /// Streets, rooms, stairs, halls, bridges and narrow passages.
-const PLACES: [(Layout, &str, [f32; 2]); 18] = [
+pub const PLACES: [(Layout, &str, [f32; 2]); 18] = [
     (Layout::Scale, "low/street", [-11.0, 3.0]),
     (Layout::Scale, "low/passage", [-16.5, -5.0]),
     (Layout::Scale, "residence/corridor", [3.4, -15.4]),
@@ -47,13 +49,13 @@ const PLACES: [(Layout, &str, [f32; 2]); 18] = [
     (Layout::Reference, "upper-nave", [-27.0, -18.0]),
 ];
 
-struct Table {
-    app: App,
-    seconds: f32,
+pub struct Table {
+    pub app: App,
+    pub seconds: f32,
 }
 
 impl Table {
-    fn at((layout, surface, at): (Layout, &str, [f32; 2]), rate: f32) -> Self {
+    pub fn at((layout, surface, at): (Layout, &str, [f32; 2]), rate: f32) -> Self {
         let mut app = app_in(layout, Masking::Hybrid);
         let seconds = 1.0 / rate;
         app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(seconds)));
@@ -64,7 +66,7 @@ impl Table {
         table
     }
 
-    fn rest(&mut self, seconds: f32, mut check: impl FnMut(&mut App)) {
+    pub fn rest(&mut self, seconds: f32, mut check: impl FnMut(&mut App)) {
         for _ in 0..(seconds / self.seconds).ceil() as usize {
             self.app.update();
             check(&mut self.app);
@@ -72,7 +74,7 @@ impl Table {
     }
 
     /// Turns by an angle at a speed, in degrees and degrees per second.
-    fn turn(&mut self, by: f32, speed: f32, mut check: impl FnMut(&mut App)) {
+    pub fn turn(&mut self, by: f32, speed: f32, mut check: impl FnMut(&mut App)) {
         let from = self.side().degrees();
         let frames = (by.abs() / speed / self.seconds).ceil() as usize;
         for i in 1..=frames {
@@ -83,29 +85,66 @@ impl Table {
         }
     }
 
-    fn side(&self) -> Azimuth {
+    pub fn side(&self) -> Azimuth {
         *self.app.world().resource::<Azimuth>()
     }
 }
 
 /// Everything the shader draws, piece by piece, in millimeters.
-fn picture(app: &mut App) -> BTreeMap<Entity, i32> {
+pub fn picture(app: &mut App) -> BTreeMap<Entity, i32> {
     drawn(app).into_iter().map(|p| (p.entity, (p.height * 1000.0).round() as i32)).collect()
 }
 
+/// Counts what comes back right after it left, over a number of frames.
+#[derive(Default)]
+pub struct Blinks {
+    /// Height, direction of the last move, and frame when it began.
+    last: HashMap<Entity, (f32, f32, u32)>,
+    frame: u32,
+    pub moves: usize,
+    pub blinks: usize,
+}
+
+impl Blinks {
+    /// Reads one frame out of sixty in a second.
+    pub fn read(&mut self, app: &mut App) {
+        self.frame += 1;
+        for piece in drawn(app) {
+            let known = self.last.entry(piece.entity).or_insert((piece.height, 0.0, 0));
+            let step = piece.height - known.0;
+            known.0 = piece.height;
+            if step.abs() < 1e-4 || step.signum() == known.1 {
+                continue;
+            }
+            self.moves += 1;
+            // Within 0.35 s: less than it takes to leave and come back.
+            self.blinks += usize::from(known.1 != 0.0 && self.frame - known.2 < 21);
+            (known.1, known.2) = (step.signum(), self.frame);
+        }
+    }
+}
+
+/// Asserts that no more than a share of the moves are blinks, among at least so many.
+pub fn hardly_blink(counts: &[Blinks], least: usize, share: f32) {
+    let moves: usize = counts.iter().map(|c| c.moves).sum();
+    let blinks: usize = counts.iter().map(|c| c.blinks).sum();
+    assert!(moves > least && (blinks as f32) < share * moves as f32, "{blinks} of {moves}");
+}
+
 /// What holds in every frame, whatever the view does.
-fn sound(app: &mut App, place: &str) {
+pub fn sound(app: &mut App, place: &str) {
     let azimuth = *app.world().resource::<Azimuth>();
-    let at = format!("{place} from {:.1}", azimuth.degrees());
-    let feet = footing(app).position;
-    let lens = app.world().resource::<Framing>().lens();
-    assert_eq!(camera_view(app), player_view(feet, lens, azimuth.degrees()), "{at}: camera");
+    let zoom = *app.world().resource::<Zoom>();
+    let at = format!("{place} from {:.1}, {:.2}", azimuth.degrees(), zoom.offset());
+    let expected = player_view(footing(app).position, shown_look(app), azimuth.degrees());
+    assert_eq!(camera_view(app), expected, "{at}: camera");
     let reveal = app.world().resource::<Reveal>();
-    assert_eq!((reveal.side(), reveal.overflow), (azimuth.judged(), 0), "{at}");
+    let side = Side { azimuth: azimuth.judged(), zoom: zoom.judged() };
+    assert_eq!((reveal.side(), reveal.overflow), (side, 0), "{at}");
     assert_eq!(flaw_of_active_floor(app), None, "{at}: the floor under the feet");
 }
 
-fn verdicts(app: &App) -> Verdicts {
+pub fn verdicts(app: &App) -> Verdicts {
     app.world().resource::<Reveal>().verdicts().clone()
 }
 
@@ -183,7 +222,7 @@ fn nothing_hangs_in_the_air_from_any_side() {
             let odd = (*n as f32 * 37.0 / SECTOR).round() * SECTOR;
             let mut out = Vec::new();
             for side in (0..24).map(|k| k as f32 * 15.0).chain([wrapped(odd)]) {
-                place.azimuth = side;
+                place.side.azimuth = side;
                 let found = place.judge(*spot, &seat, |scene, look| place.incoherent(scene, &look));
                 // A low kerb may stand on what is left of its wall. It hangs nowhere.
                 let loose = found.into_iter().filter(|what| !what.contains(" ends at "));
@@ -223,12 +262,12 @@ fn a_wall_between_two_flights_changes_with_its_side() {
         for at in floor.boundary.grid(0.8) {
             let spot = Footing { surface: floor.id, position: floor.at(at) };
             let climbed = spot.position.y - low;
-            place.azimuth = ORIGINAL;
+            place.side.azimuth = ORIGINAL;
             let seat = place.look(spot, &Look::default());
             let mut seen: BTreeMap<bool, Vec<Option<f32>>> = BTreeMap::new();
             // 45 degrees are a whole number of these steps.
             for n in 0..80 {
-                place.azimuth = n as f32 * 4.5;
+                place.side.azimuth = n as f32 * 4.5;
                 let toward = place.eye(Vec3::ZERO).xz().normalize().dot(across) * faces;
                 // Along the wall, both flights lie open.
                 if toward.abs() < 0.02 {
@@ -239,12 +278,12 @@ fn a_wall_between_two_flights_changes_with_its_side() {
                     place.judge(spot, &seat, |scene, look| place.top(scene, &look, i, middle));
                 seen.entry(behind).or_default().push(top);
                 if behind && climbed > 0.35 && spot.position.y < high - 0.35 {
-                    assert_eq!(top, Some(bounds.max.y), "{spot:?} from {}", place.azimuth);
+                    assert_eq!(top, Some(bounds.max.y), "{spot:?} from {}", place.side.azimuth);
                 }
                 if !behind && climbed > 0.0 && climbed < high - low - 0.6 {
                     let cut = top.unwrap();
                     let lowered = cut < ground + 7.0 && cut < bounds.max.y - 0.5;
-                    assert!(lowered, "{spot:?} from {}: {cut}", place.azimuth);
+                    assert!(lowered, "{spot:?} from {}: {cut}", place.side.azimuth);
                 }
             }
             // One height for each side, and no other on the way around.
@@ -274,7 +313,7 @@ fn the_walls_between_rooms_do_not_follow_the_view() {
         let seat = place.look(*spot, &Look::default());
         let mut ends: BTreeMap<PartId, Vec<i32>> = BTreeMap::new();
         for n in 0..48 {
-            place.azimuth = n as f32 * 7.5;
+            place.side.azimuth = n as f32 * 7.5;
             place.judge(*spot, &seat, |scene, look| {
                 for (i, part) in place.masses.assembly.parts().iter().enumerate() {
                     let building = place.masses.building(*part);
@@ -339,28 +378,11 @@ fn a_closed_doorway_turns_like_an_open_one() {
 fn few_things_come_back_right_after_they_left() {
     let counts = gather(&PLACES, |place| {
         let mut table = Table::at(*place, 60.0);
-        // Height, direction of the last move, and frame when it began.
-        let mut last: HashMap<Entity, (f32, f32, u32)> = HashMap::new();
-        let (mut frame, mut moves, mut blinks) = (0, 0, 0);
-        table.turn(360.0, 90.0, |app| {
-            frame += 1;
-            for piece in drawn(app) {
-                let known = last.entry(piece.entity).or_insert((piece.height, 0.0, 0));
-                let step = piece.height - known.0;
-                known.0 = piece.height;
-                if step.abs() < 1e-4 || step.signum() == known.1 {
-                    continue;
-                }
-                moves += 1;
-                // Within 0.35 s: less than it takes to leave and come back.
-                blinks += u32::from(known.1 != 0.0 && frame - known.2 < 21);
-                (known.1, known.2) = (step.signum(), frame);
-            }
-        });
-        vec![(moves, blinks)]
+        let mut blinks = Blinks::default();
+        table.turn(360.0, 90.0, |app| blinks.read(app));
+        vec![blinks]
     });
-    let (moves, blinks) = counts.iter().fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1));
-    assert!(moves > 10_000 && blinks * 100 < moves, "{blinks} of {moves}");
+    hardly_blink(&counts, 10_000, 0.01);
 }
 
 /// The flights of a hall, or a wall right behind the camera, cover the figure in a few places. That
@@ -398,10 +420,16 @@ fn no_side_hides_the_figure_more_than_the_original_one() {
 #[test]
 #[ignore = "prints times of this machine"]
 fn what_turning_costs() {
-    println!("| Place | Still, median us | Turning, median us | p95 | Max | New decisions |");
-    println!("|---|---|---|---|---|---|");
-    for place in PLACES {
+    println!(
+        "| Place | Distance | Still, median us | Turning, median us | p95 | Max | New decisions |"
+    );
+    println!("|---|---|---|---|---|---|---|");
+    for (place, close) in PLACES.iter().flat_map(|place| [(*place, false), (*place, true)]) {
         let mut table = Table::at(place, 60.0);
+        if close {
+            view(&mut table.app, ORIGINAL, 6.0);
+            table.rest(2.0, |_| ());
+        }
         let cost = |app: &App| app.world().resource::<Costs>().verdicts.as_secs_f64() * 1e6;
         let share = |values: &mut Vec<f64>, share: f64| {
             values.sort_by(f64::total_cmp);
@@ -417,9 +445,10 @@ fn what_turning_costs() {
             side = judged;
         });
         println!(
-            "| {:?}, `{}` | {:.0} | {:.0} | {:.0} | {:.0} | {decided} of {} |",
+            "| {:?}, `{}` | {} | {:.0} | {:.0} | {:.0} | {:.0} | {decided} of {} |",
             place.0,
             place.1,
+            if close { "nearest" } else { "framing" },
             share(&mut still, 0.5),
             share(&mut turning, 0.5),
             share(&mut turning, 0.95),

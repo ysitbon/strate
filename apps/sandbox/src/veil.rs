@@ -22,6 +22,7 @@ use crate::region::{Ease, Region, RegionSettings, depth_inside};
 use crate::reveal::Slot;
 use crate::schedule::Phase;
 use crate::verdict::Masses;
+use crate::zoom::Zoom;
 
 /// Room to spare beyond the distance walked while a section eases in, in meters.
 const EARLY: f32 = 0.25;
@@ -93,7 +94,7 @@ pub fn veil(
     mode: Res<ViewMode>,
     masking: Res<OcclusionSettings>,
     easing: Res<RegionSettings>,
-    shape: Res<DissolveSettings>,
+    (shape, zoom): (Res<DissolveSettings>, Res<Zoom>),
     region: Res<Region>,
     explorer: Single<&Explorer>,
     camera: Single<&Transform, With<Camera3d>>,
@@ -121,7 +122,7 @@ pub fn veil(
     }
     let removes = masking.masking() == Masking::Hybrid;
     let eye = camera.translation;
-    let [_, outer] = shape.radii();
+    let [_, outer] = shape.radii(zoom.opening());
     let lead = SPEED * easing.timing.fade_out + EARLY;
     let scope = region.scope(eye, outer + lead);
     let ground = Ground::under(&world.0.map, explorer.footing);

@@ -16,13 +16,15 @@ use strate_core::surface::Footing;
 
 use crate::LogicalWorld;
 use crate::azimuth::{Azimuth, ORIGINAL, swept};
-use crate::camera::Tracking;
+use crate::camera::{Framing, Tracking};
 use crate::explorer::{Autopilot, Explorer, Intent};
+use crate::glide::Glide;
 use crate::route::Route;
-use crate::scenes::Action::{Along, Follow, Place, Turn, Wait, Walk};
+use crate::scenes::Action::{self, Along, Follow, Place, Together, Turn, Wait, Walk};
 use crate::scenes::Scene;
 use crate::schedule::Phase;
 use crate::trace::{HEADER, Seen};
+use crate::zoom::{ARRIVED, Curve, Zoom, ZoomSettings};
 
 const STEP: Duration = Duration::from_nanos(1_000_000_000 / 30);
 /// Real time given to pipelines before the first image.
@@ -43,6 +45,10 @@ struct Recording {
     route: Option<Route>,
     /// Angle of the camera when the current action began.
     side: f32,
+    /// The distance of the camera, which goes on while other actions follow.
+    glide: Glide,
+    /// Offset it heads for, and the seconds that takes.
+    goal: [f32; 2],
     image: usize,
     /// Sequence and image of the frame being drawn, until it is traced.
     due: Option<(usize, usize)>,
@@ -63,6 +69,8 @@ pub fn plugin(directory: PathBuf, wanted: String) -> impl Fn(&mut App) {
                 clock: 0.0,
                 route: None,
                 side: ORIGINAL,
+                glide: Glide::default(),
+                goal: [0.0; 2],
                 image: 0,
                 due: None,
                 trace: HEADER.into(),
@@ -79,6 +87,7 @@ fn play(
     mut strategy: ResMut<TimeUpdateStrategy>,
     mut recording: ResMut<Recording>,
     (mut tracking, mut azimuth): (ResMut<Tracking>, ResMut<Azimuth>),
+    (framing, reach, mut zoom): (Res<Framing>, Res<ZoomSettings>, ResMut<Zoom>),
     mut intent: ResMut<Intent>,
     mut explorer: Single<&mut Explorer>,
     mut exit: MessageWriter<AppExit>,
@@ -111,29 +120,46 @@ fn play(
         tracking.snap();
         recording.action += 1;
     }
-    let done = match clip.actions.get(recording.action) {
-        Some(Walk(direction, seconds)) => {
-            intent.direction = *direction;
-            recording.clock >= *seconds
-        }
-        Some(Follow(surfaces)) => {
-            let route = recording.route.get_or_insert_with(|| Route::through(&world, surfaces));
-            intent.direction = route.direction(explorer.footing.position);
-            route.is_done()
-        }
-        Some(Along(places)) => {
-            let route = recording.route.get_or_insert_with(|| Route::along(places));
-            intent.direction = route.direction(explorer.footing.position);
-            route.is_done()
-        }
-        Some(Wait(seconds)) => recording.clock >= *seconds,
-        Some(Turn(by, seconds)) => {
-            let next = azimuth.at(swept(recording.side, *by, recording.clock / seconds));
-            azimuth.set_if_neq(next);
-            recording.clock >= *seconds
-        }
-        Some(Place(..)) | None => true,
+    let actions = match clip.actions.get(recording.action) {
+        Some(Together(actions)) => actions,
+        action => action.map_or(&[][..], std::slice::from_ref),
     };
+    let mut done = true;
+    for action in actions {
+        done &= match action {
+            Walk(direction, seconds) => {
+                intent.direction = *direction;
+                recording.clock >= *seconds
+            }
+            Follow(surfaces) => {
+                let route = recording.route.get_or_insert_with(|| Route::through(&world, surfaces));
+                intent.direction = route.direction(explorer.footing.position);
+                route.is_done()
+            }
+            Along(places) => {
+                let route = recording.route.get_or_insert_with(|| Route::along(places));
+                intent.direction = route.direction(explorer.footing.position);
+                route.is_done()
+            }
+            Wait(seconds) => recording.clock >= *seconds,
+            Turn(by, seconds) => {
+                let next = azimuth.at(swept(recording.side, *by, recording.clock / seconds));
+                azimuth.set_if_neq(next);
+                recording.clock >= *seconds
+            }
+            Action::Zoom(distance, seconds) => {
+                let curve = Curve::around(framing.lens(), &reach);
+                let to = if *distance > 0.0 { curve.offset_of(*distance) } else { 0.0 };
+                recording.goal = [to, *seconds];
+                recording.clock >= *seconds
+            }
+            Place(..) | Together(_) => true,
+        };
+    }
+    let [goal, duration] = recording.goal;
+    recording.glide.toward(goal, duration, ARRIVED, time.delta_secs());
+    let closer = zoom.at(recording.glide.at);
+    zoom.set_if_neq(closer);
     let path = recording.directory.join(clip.name).join(format!("{:04}.png", recording.image));
     recording.due = Some((recording.clip, recording.image));
     recording.image += 1;
@@ -145,8 +171,10 @@ fn play(
         if recording.action >= clip.actions.len() {
             info!("{}: {} images", clip.name, recording.image);
             (recording.clip, recording.action, recording.image) = (recording.clip + 1, 0, 0);
-            // Every sequence begins from the same side, whichever ones are saved.
+            // Every sequence begins from the same view, whichever ones are saved.
             (recording.side, *azimuth) = (ORIGINAL, Azimuth::default());
+            (recording.glide, recording.goal) = (Glide::default(), [0.0; 2]);
+            *zoom = Zoom::default();
         }
     }
 }

@@ -4,6 +4,7 @@ mod azimuth;
 mod bench;
 mod camera;
 mod capture;
+mod clearance;
 #[cfg(test)]
 mod climb;
 #[cfg(test)]
@@ -16,14 +17,20 @@ mod cuts;
 mod diagnostics;
 mod display;
 mod dissolve;
+#[cfg(test)]
+mod dolly;
 mod draws;
 mod edits;
 #[cfg(test)]
 mod enclosure;
 mod evidence;
 mod explorer;
+#[cfg(test)]
+mod exposure;
 mod focus;
+mod foresight;
 mod gates;
+mod glide;
 mod ground;
 #[cfg(test)]
 mod headless;
@@ -70,6 +77,7 @@ mod turntable;
 mod variants;
 mod veil;
 mod verdict;
+mod zoom;
 
 use std::time::Instant;
 
@@ -128,7 +136,8 @@ fn main() -> AppExit {
     .insert_resource(LogicalWorld(district))
     .add_plugins((schedule::plugin, measure::plugin, lighting::plugin, display::plugin))
     .add_plugins((dissolve::render_plugin, dissolve::plugin, veil::plugin, reveal::plugin))
-    .add_plugins((edits::plugin, explorer::plugin, azimuth::plugin, camera::plugin))
+    .add_plugins((edits::plugin, explorer::plugin))
+    .add_plugins((azimuth::plugin, zoom::plugin, camera::plugin, clearance::plugin))
     .add_plugins(occlusion::plugin)
     .add_plugins((projection::plugin, gates::plugin, cutaway::plugin, region::plugin))
     .add_plugins((
@@ -153,6 +162,9 @@ fn main() -> AppExit {
     }
     if let Some(degrees) = options.azimuth {
         app.insert_resource(azimuth::Azimuth::default().at(degrees));
+    }
+    if let Some(distance) = options.zoom {
+        zoom::start_at(&mut app, distance);
     }
     if let Some(walls) = options.walls {
         app.world_mut().resource_mut::<VerdictSettings>().walls = walls;

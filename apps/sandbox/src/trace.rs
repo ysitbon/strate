@@ -10,6 +10,7 @@ use strate_core::geometry::{Bounds, OrientedBox};
 use strate_core::solids::SolidIndex;
 
 use crate::LogicalWorld;
+use crate::clearance::Clearance;
 use crate::dissolve::{DissolveSettings, TIGHT};
 use crate::evidence::gap;
 use crate::explorer::Explorer;
@@ -19,9 +20,11 @@ use crate::projection::Section;
 use crate::region::{Lobe, Region, RegionSettings, Target, clearance, served};
 use crate::reveal::Slot;
 use crate::veil::Veil;
+use crate::zoom::Viewpoint;
 
 pub const HEADER: &str = "frame,time,feet_x,feet_y,feet_z,predicted_x,predicted_y,predicted_z,\
-    shown_x,shown_y,shown_z,room,former,part,target,clearance,gap,removal\n";
+    shown_x,shown_y,shown_z,room,former,part,target,clearance,gap,removal,\
+    distance,pitch,lift\n";
 
 /// The part that the shader opens the most, and why.
 #[derive(Clone, Debug)]
@@ -121,6 +124,7 @@ pub fn line(
     observer: &Observer,
     settings: &RegionSettings,
     opened: Option<&Opened>,
+    [distance, pitch, lift]: [f32; 3],
 ) -> String {
     let world = &observer.world.0;
     let solids = world.structure.solids();
@@ -135,7 +139,8 @@ pub fn line(
         format!("{},{:?},{:.3},{:.3},{:.3}", o.part, o.target, o.clearance, o.gap, o.removal)
     });
     format!(
-        "{frame},{time:.3},{},{},{},{:.3},{former:.3},{opened}\n",
+        "{frame},{time:.3},{},{},{},{:.3},{former:.3},{opened},\
+         {distance:.3},{pitch:.3},{lift:.3}\n",
         at(explorer.footing.position),
         at(predicted),
         at(shown),
@@ -150,6 +155,8 @@ pub struct Seen<'w, 's> {
     settings: Res<'w, RegionSettings>,
     shape: Res<'w, DissolveSettings>,
     camera: Single<'w, 's, &'static Transform, With<Camera3d>>,
+    viewpoint: Viewpoint<'w>,
+    clearance: Res<'w, Clearance>,
     sections: Query<'w, 's, (&'static Section, &'static Veil, &'static Slot)>,
 }
 
@@ -163,8 +170,15 @@ impl Seen<'_, '_> {
         time: f32,
     ) -> String {
         let eye = self.camera.translation;
-        let observer = Observer { world, region: &self.region, radii: self.shape.radii(), eye };
+        let observer = Observer {
+            world,
+            region: &self.region,
+            radii: self.shape.radii(self.viewpoint.zoom().opening()),
+            eye,
+        };
         let opened = observer.widest(self.sections.iter());
-        line(frame, time, explorer, &observer, &self.settings, opened.as_ref())
+        let (asked, lift) = (self.viewpoint.asked().lens, self.clearance.lift());
+        let view = [asked.distance, asked.pitch + lift, lift];
+        line(frame, time, explorer, &observer, &self.settings, opened.as_ref(), view)
     }
 }

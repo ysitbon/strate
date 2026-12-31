@@ -215,7 +215,7 @@ pub fn plugin(app: &mut App) {
 }
 
 /// A button released over another window is never reported. It would stay down for good.
-fn let_go(
+pub fn let_go(
     window: Query<&Window, (With<PrimaryWindow>, Changed<Window>)>,
     mut buttons: ResMut<ButtonInput<MouseButton>>,
 ) {

@@ -10,7 +10,9 @@ use crate::occlusion::OcclusionSettings;
 use crate::partitions::{InteriorWalls, Policy};
 use crate::region::RegionSettings;
 use crate::reveal::RevealSettings;
+use crate::schedule::Phase;
 use crate::verdict::VerdictSettings;
+use crate::zoom::{Curve, ZoomSettings};
 
 /// Seconds a key is held before it repeats, then between two repeats.
 const HOLD: f32 = 0.35;
@@ -25,6 +27,7 @@ pub struct Dials {
     rules: VerdictSettings,
     pub lens: Lens,
     turns: TurnSettings,
+    zooms: ZoomSettings,
 }
 
 impl Dials {
@@ -59,6 +62,7 @@ pub struct Settings<'w> {
     framing: Res<'w, Framing>,
     masking: Res<'w, OcclusionSettings>,
     turns: Res<'w, TurnSettings>,
+    zooms: Res<'w, ZoomSettings>,
 }
 
 impl Settings<'_> {
@@ -66,8 +70,8 @@ impl Settings<'_> {
         *self.rules
     }
 
-    pub fn lens(&self) -> Lens {
-        self.framing.lens()
+    pub fn curve(&self) -> Curve {
+        Curve::around(self.framing.lens(), &self.zooms)
     }
 
     pub fn dials(&self) -> Dials {
@@ -78,6 +82,7 @@ impl Settings<'_> {
             rules: *self.rules,
             lens: self.framing.lens(),
             turns: *self.turns,
+            zooms: *self.zooms,
         }
     }
 
@@ -88,6 +93,7 @@ impl Settings<'_> {
             || self.reveal.is_changed()
             || self.rules.is_changed()
             || self.framing.is_changed()
+            || self.zooms.is_changed()
             || self.masking.is_changed()
     }
 }
@@ -100,12 +106,16 @@ pub fn restore(commands: &mut Commands, dials: &Dials) {
     commands.insert_resource(dials.rules);
     commands.insert_resource(Framing::of(dials.lens));
     commands.insert_resource(dials.turns);
+    commands.insert_resource(dials.zooms);
 }
 
 /// Height of the walls between rooms while they all end at one.
 pub const PARTITION_HEIGHT: &str = "partition height";
 /// How the controls turn the player camera.
 pub const TURNING: [&str; 2] = ["mouse turn", "key turn"];
+/// How they bring it closer, and how far.
+pub const ZOOMING: [&str; 5] =
+    ["wheel zoom", "zoom time", "nearest zoom", "farthest zoom", "figure lowered"];
 
 struct Dial {
     label: &'static str,
@@ -125,7 +135,7 @@ const fn dial(
     Dial { label, unit, step, range, value }
 }
 
-const DIALS: [Dial; 21] = [
+const DIALS: [Dial; 26] = [
     dial("inner radius", "m", 0.1, [0.3, 6.0], |d| &mut d.shape.inner_radius),
     dial("outer radius", "m", 0.1, [0.4, 10.0], |d| &mut d.shape.outer_radius),
     dial("anticipation", "m", 0.25, [0.0, 10.0], |d| &mut d.region.anticipation),
@@ -147,6 +157,11 @@ const DIALS: [Dial; 21] = [
     dial("field of view", "deg", 1.0, [15.0, 60.0], |d| &mut d.lens.field_of_view),
     dial(TURNING[0], "deg/px", 0.05, [0.05, 1.0], |d| &mut d.turns.sensitivity),
     dial(TURNING[1], "s", 0.05, [0.0, 1.5], |d| &mut d.turns.duration),
+    dial(ZOOMING[0], "ln", 0.02, [0.02, 0.4], |d| &mut d.zooms.step),
+    dial(ZOOMING[1], "s", 0.05, [0.0, 1.5], |d| &mut d.zooms.duration),
+    dial(ZOOMING[2], "m", 0.5, [4.0, 14.0], |d| &mut d.zooms.nearest),
+    dial(ZOOMING[3], "m", 5.0, [30.0, 100.0], |d| &mut d.zooms.farthest),
+    dial(ZOOMING[4], "", 0.01, [0.0, 0.2], |d| &mut d.zooms.lowered),
 ];
 
 impl Dial {
@@ -180,7 +195,8 @@ pub struct Board;
 pub fn plugin(app: &mut App) {
     app.init_resource::<Panel>()
         .add_systems(Startup, spawn)
-        .add_systems(Update, (adjust, refresh).chain());
+        // The camera of this frame already follows a dial turned in it.
+        .add_systems(Update, (adjust.before(Phase::Steer), refresh).chain());
 }
 
 fn spawn(mut commands: Commands) {
@@ -210,7 +226,7 @@ fn adjust(
     mut reveal: ResMut<RevealSettings>,
     mut rules: ResMut<VerdictSettings>,
     mut framing: ResMut<Framing>,
-    mut turns: ResMut<TurnSettings>,
+    (mut turns, mut zooms): (ResMut<TurnSettings>, ResMut<ZoomSettings>),
 ) {
     let before = Dials {
         shape: *shape,
@@ -219,6 +235,7 @@ fn adjust(
         rules: *rules,
         lens: framing.lens(),
         turns: *turns,
+        zooms: *zooms,
     };
     if keys.just_pressed(KeyCode::KeyT) {
         panel.open = !panel.open;
@@ -265,6 +282,7 @@ fn adjust(
     reveal.set_if_neq(next.reveal);
     rules.set_if_neq(next.rules);
     turns.set_if_neq(next.turns);
+    zooms.set_if_neq(next.zooms);
     if next.lens != before.lens {
         *framing = Framing::Custom(next.lens);
     }
@@ -276,7 +294,7 @@ fn refresh(
     region: Res<RegionSettings>,
     reveal: Res<RevealSettings>,
     rules: Res<VerdictSettings>,
-    (framing, turns): (Res<Framing>, Res<TurnSettings>),
+    (framing, turns, zooms): (Res<Framing>, Res<TurnSettings>, Res<ZoomSettings>),
     board: Single<(&mut Text, &mut Visibility), With<Board>>,
 ) {
     let (mut text, mut visibility) = board.into_inner();
@@ -291,6 +309,7 @@ fn refresh(
         rules: *rules,
         lens: framing.lens(),
         turns: *turns,
+        zooms: *zooms,
     };
     let mut next = format!("camera: {}\n", framing.name());
     for (i, dial) in DIALS.iter().enumerate() {

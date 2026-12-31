@@ -21,6 +21,10 @@ use crate::focus::{Claim, Focus, Patch, Sample, WAIST, climbs};
 use crate::interior::{Divider, Interior, Partition, Stretch, level_axes};
 use crate::partitions::InteriorWalls;
 
+mod closeup;
+
+pub use closeup::Closeup;
+
 /// Why a mass gives way, by decreasing priority.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Reason {
@@ -53,6 +57,10 @@ pub struct Verdict {
 }
 
 impl Verdict {
+    pub fn is_gone(&self) -> bool {
+        self.treatment == Treatment::Hidden
+    }
+
     /// Whether it applies rather than another one for the same mass: by reason, then the lower
     /// cut.
     fn outranks(&self, other: &Self) -> bool {
@@ -76,11 +84,13 @@ pub struct VerdictSettings {
     /// Share of an area that one building must hide before it gives way.
     pub obstruction: f32,
     pub walls: InteriorWalls,
+    /// Whether a camera closer than the framing changes what stands, see `closeup.rs`.
+    pub up_close: bool,
 }
 
 impl Default for VerdictSettings {
     fn default() -> Self {
-        Self { cut_height: 0.8, obstruction: 0.06, walls: InteriorWalls::default() }
+        Self { cut_height: 0.8, obstruction: 0.06, walls: InteriorWalls::default(), up_close: true }
     }
 }
 
@@ -166,6 +176,10 @@ const EDGE_ON: f32 = 0.01;
 /// Cosine of the turn, about ten degrees, after which what hid some ground before says nothing
 /// about what hides it now.
 const TURNED: f32 = 0.985;
+/// The same for a view that looks lower or higher, in degrees.
+const TILTED: f32 = 10.0;
+/// Distance between the places where a line of sight is looked at inside a building, in meters.
+const STRIDE: f32 = 0.25;
 /// Reach of a guardrail above its floor, and beside it, in meters.
 const RAIL: f32 = 1.2;
 const EDGE: f32 = 0.2;
@@ -198,6 +212,8 @@ struct Mass {
     partition: Option<Partition>,
     /// Whether it is a wall with a flight of stairs on both sides.
     parts_flights: bool,
+    /// Wall that it is a part of, see `closeup.rs`. Anything else has a number of its own.
+    panel: usize,
 }
 
 /// A stretch of a declared building with everything on top of it. A long or an angled building
@@ -285,6 +301,7 @@ impl Masses {
                 edges: Vec::new(),
                 partition: None,
                 parts_flights: false,
+                panel: 0,
             }
         };
         let assembly = Assembly::of(structure);
@@ -305,6 +322,7 @@ impl Masses {
         }
         let plates = (0..buildings.len()).map(|b| plates(&assembly, &masses, b)).collect();
         let wings = wings(buildings, &mut masses);
+        closeup::panels(&assembly, &mut masses);
         Self {
             structure: structure.clone(),
             source: structure.parts().map(|p| (p.id, p.shape)).collect(),
@@ -483,6 +501,20 @@ impl Masses {
         structure.parts().map(|p| (p.id, p.shape)).eq(self.source.iter().copied())
     }
 
+    /// Number of the wall that a part belongs to.
+    #[cfg(test)]
+    pub fn panel(&self, part: PartId) -> Option<usize> {
+        Some(self.masses[self.assembly.index(part)?].panel)
+    }
+
+    /// Whether a part edges a floor: a guardrail, or anything else fixed to one.
+    #[cfg(test)]
+    pub fn is_edging(&self, part: PartId) -> bool {
+        let Some(i) = self.assembly.index(part) else { return false };
+        let host = self.assembly.host(i);
+        !self.masses[i].edges.is_empty() || (host != i && self.masses[host].surface.is_some())
+    }
+
     /// Whether this is one of the pieces of a wall judged in several.
     #[cfg(test)]
     pub fn is_piece(&self, part: PartId) -> bool {
@@ -647,11 +679,18 @@ pub struct Scene<'a> {
     pub focus: &'a Focus,
     pub footing: Footing,
     pub eye: Vec3,
-    /// Way from the feet to the camera once it is at rest. While walking, the eye trails a little
+    /// The same from the chosen framing, however close the camera is. Tells the near side of a wall
+    /// from its far side: a camera that comes closer than the wall does not change that.
+    pub neutral: Vec3,
+    /// Way from the feet to the chosen framing once it is at rest. While walking, the eye trails a little
     /// behind it, and what never follows the figure may not follow that either.
     pub offset: Vec3,
     /// The same for the decision that this one may go on from. The view may have turned since.
     pub former: Vec3,
+    /// How much further down the camera looks than for that decision, in degrees.
+    pub tilt: f32,
+    /// How close the camera is, for the walls that then stand again or leave.
+    pub close: Closeup,
     pub settings: VerdictSettings,
     /// Storeys of the buildings around the feet, see [`Masses::storeys`].
     pub storeys: &'a Storeys,
@@ -893,7 +932,8 @@ impl Scene<'_> {
             }
         }
         // What is left has to hold together. Every step has the last word on the parts it changes.
-        let steps: [(&'static str, Step); 5] = [
+        let steps: [(&'static str, Step); 6] = [
+            ("up close", &|chosen| self.come_closer(previous, chosen)),
             ("above a flight", &|chosen| {
                 if !shared {
                     self.continue_walls(&climbs, chosen);
@@ -927,7 +967,7 @@ impl Scene<'_> {
     /// expected to stay in front.
     fn has_turned(&self) -> bool {
         let [now, then] = [self.offset, self.former].map(|way| way.xz().normalize_or_zero());
-        now.dot(then) < TURNED
+        now.dot(then) < TURNED || self.tilt.abs() > TILTED
     }
 
     /// How a mass already gave way for what it hides.
@@ -1441,7 +1481,7 @@ impl Scene<'_> {
             return true;
         }
         let at = mass.solid.center.xz();
-        let floor = floor_behind(self.map, self.focus.floors(), at, self.eye);
+        let floor = floor_behind(self.map, self.focus.floors(), at, self.neutral);
         let level = floor.filter(|f| f.boundary.distance(at) < BESIDE).map(|f| level_at(f, at));
         level.is_some_and(|y| mass.bounds.max.y <= y + WAIST && mass.bounds.max.y > y)
     }
@@ -1627,10 +1667,10 @@ impl Scene<'_> {
         let (min, max) = space.outline.bounds();
         let levels = patch.samples.iter().map(|s| s.at.y);
         let lowest = levels.fold(f32::MAX, f32::min) + space.height - 0.1;
-        let above = Bounds {
-            min: Vec3::new(min.x, lowest, min.y),
-            max: Vec3::new(max.x, lowest.max(self.eye.y), max.y),
-        };
+        // A camera that comes down does not put a roof back over the figure.
+        let highest = lowest.max(self.eye.y).max(self.neutral.y);
+        let above =
+            Bounds { min: Vec3::new(min.x, lowest, min.y), max: Vec3::new(max.x, highest, max.y) };
         let covers = |i: &usize| {
             let mass = self.mass(*i);
             let center = mass.bounds.min.midpoint(mass.bounds.max).xz();
@@ -1746,7 +1786,10 @@ impl Scene<'_> {
             }
         }
         wings.retain(|_, (mask, gone)| passes(share(*mask), BOUNDARY_SHARE, *gone));
-        let wings: BTreeSet<usize> = wings.into_keys().collect();
+        let mut wings: BTreeSet<usize> = wings.into_keys().collect();
+        if patch.claim == Claim::Place {
+            wings.extend(self.looked_through(previous));
+        }
         for (i, mask, gone) in hits {
             let beside = self.is_beside(patch, i);
             let passes = if self.is_partition(i) {
@@ -1786,6 +1829,33 @@ impl Scene<'_> {
             out.extend(verdict.map(|verdict| (i, verdict)));
         }
         Front { wings, parts: out }
+    }
+
+    /// Wings that a camera looks through because it came down to them. Nothing but thin parts may
+    /// be in its way at the height of a shop window, and yet it stands inside the shop. From the
+    /// chosen framing one looks at the walls above, which are judged like any other mass.
+    fn looked_through(&self, previous: &Verdicts) -> Vec<usize> {
+        if self.eye.y >= self.neutral.y {
+            return Vec::new();
+        }
+        let body = self.footing.position + Vec3::Y * WAIST;
+        let steps = (body.distance(self.eye) / STRIDE).ceil();
+        let inside = |wing: &Wing, building: usize, margin: f32| {
+            let mut points = (0..=steps as u32).map(|k| body.lerp(self.eye, k as f32 / steps));
+            points.any(|at| {
+                self.masses.buildings[building].holds(at.xz(), at.y, margin)
+                    && wing.outlines.iter().any(|o| o.distance(at.xz()) <= margin)
+            })
+        };
+        let wings = self.masses.wings.iter().enumerate();
+        let away = wings.filter_map(|(k, wing)| {
+            let building = self.mass(*wing.members.first()?).building?;
+            let gone =
+                |i: &usize| self.already(*i, previous).is_some_and(|v| v.reason != Reason::Storey);
+            let margin = if wing.members.iter().any(gone) { BESIDE } else { 0.0 };
+            (!self.storeys.contains_key(&building) && inside(wing, building, margin)).then_some(k)
+        });
+        away.collect()
     }
 
     /// How a single mass further in front gives way: like a wall beside the ground, as long as
@@ -1883,7 +1953,7 @@ impl Scene<'_> {
             if inward.dot(floor.boundary.center() - a) < 0.0 {
                 inward = -inward;
             }
-            let faces_eye = inward.dot(self.eye.xz() - a) > 0.0;
+            let faces_eye = inward.dot(self.neutral.xz() - a) > 0.0;
             let leads = |p: &Vec2| (*p - a).dot(inward).abs() < 0.1;
             if !counts(faces_eye) || ways.iter().any(leads) {
                 return false;
@@ -1922,7 +1992,7 @@ impl Scene<'_> {
             Treatment::Hidden => f32::NEG_INFINITY,
             Treatment::CutAt(level) => level,
             Treatment::CutAlongFloors(height) => {
-                let floor = floor_behind(self.map, self.focus.floors(), p, self.eye);
+                let floor = floor_behind(self.map, self.focus.floors(), p, self.neutral);
                 floor.map_or(f32::INFINITY, |s| level_at(s, p) + height)
             }
         }
@@ -2288,8 +2358,11 @@ mod tests {
                 focus,
                 footing,
                 eye,
+                neutral: eye,
                 offset,
                 former: offset,
+                tilt: 0.0,
+                close: Closeup::default(),
                 settings,
                 storeys,
             }
@@ -2406,8 +2479,11 @@ mod tests {
             focus: &focus,
             footing: floor("hall", Vec2::splat(5.0)),
             eye: player_view(Vec3::new(5.0, 0.0, 5.0), Lens::P1, ORIGINAL).translation,
+            neutral: player_view(Vec3::new(5.0, 0.0, 5.0), Lens::P1, ORIGINAL).translation,
             offset: player_view(Vec3::ZERO, Lens::P1, ORIGINAL).translation,
             former: player_view(Vec3::ZERO, Lens::P1, ORIGINAL).translation,
+            tilt: 0.0,
+            close: Closeup::default(),
             settings: VerdictSettings::default(),
             storeys: &Storeys::new(),
         };
@@ -2441,8 +2517,11 @@ mod tests {
                 focus: &focus,
                 footing,
                 eye: player_view(footing.position, Lens::P1, ORIGINAL).translation,
+                neutral: player_view(footing.position, Lens::P1, ORIGINAL).translation,
                 offset: player_view(Vec3::ZERO, Lens::P1, ORIGINAL).translation,
                 former: player_view(Vec3::ZERO, Lens::P1, ORIGINAL).translation,
+                tilt: 0.0,
+                close: Closeup::default(),
                 settings: VerdictSettings { obstruction, ..default() },
                 storeys: &Storeys::new(),
             };
@@ -2510,8 +2589,11 @@ mod tests {
             focus,
             footing,
             eye,
+            neutral: eye,
             offset,
             former: offset,
+            tilt: 0.0,
+            close: Closeup::default(),
             settings,
             storeys,
         };

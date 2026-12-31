@@ -109,6 +109,11 @@ impl Passage {
         (self.low == self.high).then_some(self.low)
     }
 
+    /// Whether nothing of what lies above its lower state has come back yet.
+    pub fn is_left(&self) -> bool {
+        self.rest().map_or(self.band.is_open(), |rest| rest != Stand::Whole)
+    }
+
     pub fn planes(&self) -> [Vec3; 2] {
         [self.low.plane(), self.high.plane()]
     }
@@ -162,6 +167,21 @@ mod tests {
         for _ in 0..(seconds * 100.0).round() as usize {
             passage.advance(target, Vec2::ZERO, &TIMING, 0.01);
         }
+    }
+
+    /// What will be needed out of the way again waits without end, and then no longer than it has.
+    #[test]
+    fn a_wait_can_be_drawn_out() {
+        let mut wall = Passage::resting(Stand::Gone);
+        let drawn_out = Timing { return_delay: f32::INFINITY, ..TIMING };
+        for _ in 0..300 {
+            assert!(wall.is_left());
+            wall.advance(Stand::Whole, Vec2::ZERO, &drawn_out, 0.01);
+        }
+        go(&mut wall, Stand::Whole, 0.01);
+        assert!(!wall.is_left() && wall.gone() < 1.0);
+        go(&mut wall, Stand::Whole, 0.25);
+        assert_eq!((wall.rest(), wall.is_left()), (Some(Stand::Whole), false));
     }
 
     #[test]

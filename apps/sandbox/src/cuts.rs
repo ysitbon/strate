@@ -121,7 +121,7 @@ fn all_around(read: impl Fn(&Place, Vec3, &Scene, &Look) -> Vec<String> + Sync) 
     let mut place = Place::of(Layout::Scale);
     let spots = place.spots(4.0);
     for k in 0..TURNS {
-        place.azimuth = wrapped(ORIGINAL + 360.0 * k as f32 / TURNS as f32);
+        place.side.azimuth = wrapped(ORIGINAL + 360.0 * k as f32 / TURNS as f32);
         let found = gather(&spots, |spot| {
             place.judge(*spot, &Look::default(), |scene, look| {
                 let found = read(&place, spot.position, scene, &look);

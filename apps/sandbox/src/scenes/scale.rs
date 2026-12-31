@@ -5,7 +5,7 @@ use std::f32::consts::FRAC_1_SQRT_2;
 use bevy::prelude::*;
 use district_demo::SCALE_OWNERS;
 
-use super::scene::Action::{Along, Follow, Place, Turn, Wait, Walk};
+use super::scene::Action::{Along, Follow, Place, Together, Turn, Wait, Walk, Zoom};
 use super::scene::{Clip, Cut, Scene, Shot, View, shot, walk};
 use crate::camera::{Framing, Orbit};
 
@@ -86,6 +86,15 @@ const SHOTS: &[Shot] = &[
     shot("works-before-the-wall", &[], walk("works/stairs/0/on", -37.7, -2.5, SOUTH)),
     // The gallery stands above the way to the stairs.
     shot("hall-to-the-stairs", &[], walk("residence/hall", 4.6, -10.6, NORTH)),
+    // Places where a wall is close, to compare from one distance to the next.
+    shot("behind-a-wall", &[], walk("residence/hall", 4.6, -3.0, NORTH)),
+    shot("beside-a-wall", &[], walk("low/street", -6.0, 0.5, WEST)),
+    shot("corridor", &[], walk("residence/corridor", 0.0, -14.9, WEST)),
+    shot("corner-of-a-room", &[], walk("residence/flat/living", -7.6, -7.2, WEST)),
+    shot("doorway", &[], walk("residence/flat/hall", -2.6, -12.6, NORTH)),
+    shot("half-landing-of-the-works", &[], walk("works/stairs/1/half", -37.7, -8.6, NORTH)),
+    shot("works-upper-exit", &[], walk("works/stairs/1/on", -37.7, -3.3, SOUTH)),
+    shot("alley", &[], walk("low/passage", -16.5, -5.0, NORTH)),
     shot("section", &[KeyCode::F6, KeyCode::F7, KeyCode::F8], View::Orbit(SECTION)),
 ];
 
@@ -244,6 +253,110 @@ const CLIPS: &[Clip] = &[
     Clip {
         name: "turning-in-the-nave",
         actions: &[Place("works/floor", -27.0, 1.0), Wait(0.4), Turn(360.0, 8.0), Wait(0.8)],
+    },
+    // All the way in, all the way out, and back to the framing.
+    Clip {
+        name: "zooming-in-the-street",
+        actions: &[
+            Place("low/street", 4.0, 3.4),
+            Wait(0.4),
+            Zoom(6.0, 5.0),
+            Wait(1.0),
+            Zoom(55.0, 6.0),
+            Wait(1.0),
+            Zoom(0.0, 2.5),
+            Wait(1.0),
+        ],
+    },
+    // Each change comes before the one before it is over.
+    Clip {
+        name: "zooming-back-and-forth",
+        actions: &[
+            Place("low/street", -11.0, 3.0),
+            Wait(0.4),
+            Zoom(10.0, 0.4),
+            Zoom(30.0, 0.3),
+            Zoom(8.0, 0.4),
+            Zoom(20.0, 0.2),
+            Zoom(6.0, 0.5),
+            Zoom(0.0, 0.5),
+            Wait(1.0),
+        ],
+    },
+    Clip {
+        name: "zooming-then-turning",
+        actions: &[
+            Place("low/street", -11.0, 3.0),
+            Zoom(6.0, 1.5),
+            Turn(360.0, 8.0),
+            Place("residence/corridor", 3.4, -15.4),
+            Wait(0.6),
+            Turn(-360.0, 8.0),
+            Place("works/floor", -27.0, 1.0),
+            Wait(0.6),
+            Turn(360.0, 8.0),
+            Zoom(0.0, 1.5),
+            Wait(0.6),
+        ],
+    },
+    // Into a building, up close, and out again.
+    Clip {
+        name: "zooming-into-the-residence",
+        actions: &[
+            Place("low/street", 9.0, 3.2),
+            Wait(0.4),
+            Together(&[
+                Follow(&["low/street", "residence/porch", "residence/hall"]),
+                Zoom(6.0, 3.0),
+            ]),
+            Wait(0.8),
+            Follow(&["residence/hall", "residence/porch", "low/street"]),
+            Together(&[Along(&[[-10.0, 3.4]]), Zoom(0.0, 2.0)]),
+            Wait(0.6),
+        ],
+    },
+    Clip {
+        name: "zooming-on-the-stairs-of-the-works",
+        actions: &[
+            Place("works/aisle", -40.2, 1.2),
+            Together(&[Along(&[[-40.2, -7.8], [-37.7, -7.8], [-37.7, -2.66]]), Zoom(6.0, 4.0)]),
+            Wait(0.8),
+            Together(&[
+                Along(&[[-37.7, 1.3], [-40.2, 1.3], [-40.2, -7.8], [-37.7, -7.8]]),
+                Zoom(20.0, 3.0),
+            ]),
+            Together(&[Along(&[[-37.7, -3.29]]), Zoom(6.0, 2.0)]),
+            Wait(0.8),
+            Zoom(0.0, 2.0),
+            Wait(0.8),
+        ],
+    },
+    // Out of the nave and under the viaduct, all at once.
+    Clip {
+        name: "zooming-while-walking-and-turning",
+        actions: &[
+            Place("works/floor", -25.6, 3.0),
+            Wait(0.4),
+            Together(&[
+                Along(&[[-22.7, 3.0], [-19.6, 1.6], [-16.8, 1.2], [-12.4, 2.6], [-2.0, 3.4]]),
+                Zoom(7.0, 3.0),
+                Turn(180.0, 6.0),
+            ]),
+            Together(&[Along(&[[-10.0, 3.4]]), Zoom(0.0, 2.0), Turn(-180.0, 3.0)]),
+            Wait(0.6),
+        ],
+    },
+    Clip {
+        name: "zooming-on-the-catwalk",
+        actions: &[
+            Place("works/catwalk", -30.0, 1.4),
+            Zoom(6.0, 1.5),
+            Turn(360.0, 6.0),
+            Walk(EAST, 1.5),
+            Walk(WEST, 1.5),
+            Zoom(0.0, 1.5),
+            Wait(0.6),
+        ],
     },
     // Stops where the wall between two flights is behind the figure, 6.7 and 14.8 m up.
     Clip {

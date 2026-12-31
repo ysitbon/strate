@@ -15,6 +15,8 @@ pub struct Costs {
     pub occlusion: Duration,
     /// Judging the masses in front of the camera and moving them.
     pub verdicts: Duration,
+    /// Finding from where the camera sees over what stays.
+    pub clearance: Duration,
     /// Rebuilding what the verdicts know about the structure.
     pub index: Duration,
     /// Logical parts whose entities were rebuilt.

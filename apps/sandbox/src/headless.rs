@@ -19,7 +19,8 @@ use strate_core::geometry::OrientedBox;
 use strate_core::id::GroupId;
 
 use crate::azimuth::{Azimuth, NOTCH, ORIGINAL, shortest, wrapped};
-use crate::camera::{Framing, Lens, Orbit, Tracking, ViewMode, plan_axes, player_view};
+use crate::camera::{Framing, Lens, Look, Orbit, Tracking, ViewMode, plan_axes, player_view};
+use crate::clearance::Clearance;
 use crate::display::Opacity;
 use crate::dissolve::{DissolveSettings, SectionMaterial, TIGHT};
 use crate::explorer::{Autopilot, Explorer, Intent};
@@ -42,9 +43,10 @@ use crate::spots::Tour;
 use crate::trace::{room, skin};
 use crate::transition::Stand;
 use crate::veil::{SLOT_SHIFT, Veil};
+use crate::zoom::{Curve, Zoom, ZoomSettings};
 use crate::{
-    LogicalWorld, azimuth, camera, cutaway, display, dissolve, edits, explorer, gates, measure,
-    occlusion, partitions, projection, region, reveal, schedule, trail, veil,
+    LogicalWorld, azimuth, camera, clearance, cutaway, display, dissolve, edits, explorer, gates,
+    measure, occlusion, partitions, projection, region, reveal, schedule, trail, veil, zoom,
 };
 
 fn app() -> App {
@@ -83,7 +85,7 @@ pub fn app_in(layout: Layout, masking: Masking) -> App {
             projection::plugin,
             display::plugin,
             explorer::plugin,
-            (azimuth::plugin, camera::plugin),
+            (azimuth::plugin, camera::plugin, zoom::plugin, clearance::plugin),
             region::plugin,
             occlusion::plugin,
             dissolve::plugin,
@@ -113,7 +115,7 @@ pub fn footing(app: &mut App) -> strate_core::surface::Footing {
     query.single(app.world()).unwrap().footing
 }
 
-fn place(app: &mut App, surface: &str, x: f32, z: f32) {
+pub fn place(app: &mut App, surface: &str, x: f32, z: f32) {
     let footing = {
         let map = &app.world().resource::<LogicalWorld>().0.map;
         let surface = map.surface_named(surface).unwrap();
@@ -170,17 +172,17 @@ fn inspection_leaves_the_figure_alone_and_f1_restores_the_framing() {
     assert_eq!(*app.world().resource::<Orbit>(), Scene::of(Layout::Reference).overview);
 }
 
-fn azimuth(app: &App) -> f32 {
+pub fn azimuth(app: &App) -> f32 {
     app.world().resource::<Azimuth>().degrees()
 }
 
 /// Presses a key, then lets the view settle.
-fn press(app: &mut App, key: KeyCode) {
+pub fn press(app: &mut App, key: KeyCode) {
     hold(app, key, 1);
     (0..40).for_each(|_| app.update());
 }
 
-fn mouse(app: &mut App, right: f32) {
+pub fn mouse(app: &mut App, right: f32) {
     let mut motion = app.world_mut().resource_mut::<AccumulatedMouseMotion>();
     motion.delta = Vec2::new(right, 3.0);
     app.update();
@@ -188,12 +190,20 @@ fn mouse(app: &mut App, right: f32) {
     app.world_mut().resource_mut::<ButtonInput<MouseButton>>().clear();
 }
 
-/// The camera of this frame stands where the azimuth of this frame says, around the same point.
-fn agrees(app: &mut App) {
+/// The camera of this frame stands where the azimuth and the zoom of this frame say, around the
+/// same point.
+pub fn agrees(app: &mut App) {
     let framed = app.world().resource::<Tracking>().point().unwrap();
-    let lens = app.world().resource::<Framing>().lens();
-    let expected = player_view(framed, lens, azimuth(app));
+    let expected = player_view(framed, shown_look(app), azimuth(app));
     assert_eq!(camera_view(app), expected);
+}
+
+/// The view that the framing, the zoom and the obstacles of this frame lead to.
+pub fn shown_look(app: &App) -> Look {
+    let lens = app.world().resource::<Framing>().lens();
+    let curve = Curve::around(lens, app.world().resource::<ZoomSettings>());
+    let lift = app.world().resource::<Clearance>().lift();
+    curve.lifted(app.world().resource::<Zoom>().offset(), lift)
 }
 
 #[test]
@@ -378,7 +388,7 @@ fn walking_and_turning_at_once_agree_in_every_frame() {
         // Nothing in the way, or a slide along it.
         assert!(moved.dot(ahead) > -1e-5, "update {update}: {moved} for {ahead}");
         let judged = app.world().resource::<Azimuth>().judged();
-        assert_eq!(app.world().resource::<Reveal>().side(), judged, "update {update}");
+        assert_eq!(app.world().resource::<Reveal>().side().azimuth, judged, "update {update}");
     }
     assert!(turned > 300.0, "{turned}");
     // Turning alone never moves the figure, nor what it faces.
@@ -969,7 +979,7 @@ fn solid(app: &App, section: &Section) -> Option<OrientedBox> {
 
 /// The largest share the shader would remove from a section, before its own strength.
 fn opening(app: &App, eye: Vec3, section: &Section, veil: &Veil) -> f32 {
-    let radii = app.world().resource::<DissolveSettings>().radii();
+    let radii = app.world().resource::<DissolveSettings>().radii(1.0);
     let radii = radii.map(|r| r * (1.0 + (TIGHT - 1.0) * veil.tightness()));
     let lobes: Vec<_> = app.world().resource::<Region>().lobes().collect();
     let points = skin(&section.bounds);
@@ -1084,7 +1094,7 @@ fn assert_the_body_is_in_sight(mut app: App) {
         let eye = camera_view(&mut app).translation;
         let explorer = app.world_mut().query::<&Explorer>().single(app.world()).unwrap();
         let target = sight_targets(explorer)[1];
-        let radii = app.world().resource::<DissolveSettings>().radii();
+        let radii = app.world().resource::<DissolveSettings>().radii(1.0);
         let lobes: Vec<_> = app.world().resource::<Region>().lobes().collect();
         let mut query = app.world_mut().query::<(&Section, &Veil, &Slot)>();
         for (section, veil, slot) in query.iter(app.world()) {
@@ -1133,7 +1143,7 @@ fn a_slender_parapet_never_opens_for_the_way_ahead() {
     let parapet = |s: &Section| {
         world.structure.part(s.part).unwrap().name.starts_with("great-bridge/near/top")
     };
-    let radii = app.world().resource::<DissolveSettings>().radii().map(|r| r * TIGHT);
+    let radii = app.world().resource::<DissolveSettings>().radii(1.0).map(|r| r * TIGHT);
     let mut ahead: f32 = 0.0;
     for (section, veil) in query.iter(app.world()).filter(|(s, _)| parapet(s)) {
         let reached = |lobe: &Lobe| {
@@ -1409,7 +1419,7 @@ struct Openings {
 
 fn openings(app: &mut App) -> Openings {
     let eye = camera_view(app).translation;
-    let radii = app.world().resource::<DissolveSettings>().radii();
+    let radii = app.world().resource::<DissolveSettings>().radii(1.0);
     let lobes: Vec<Lobe> = app.world().resource::<Region>().lobes().collect();
     let targets: Vec<Vec3> = lobes
         .iter()
@@ -1630,17 +1640,29 @@ fn a_report_brings_back_the_walk_the_view_and_the_masses() {
         };
         let start = footing(&mut app).position;
         // Turns while it walks, then on the spot, then back and forth. The last side is no diagonal.
-        for (leg, (sign, turn)) in
-            [(1.0, 0.0), (-1.0, 1.3), (0.0, -2.9), (1.0, 4.1), (0.0, 0.7)].into_iter().enumerate()
+        for (leg, (sign, turn, closer)) in [
+            (1.0, 0.0, 0.0),
+            (-1.0, 1.3, 0.04),
+            (0.0, -2.9, 0.0),
+            (1.0, 4.1, -0.02),
+            (0.0, 0.7, 0.021),
+        ]
+        .into_iter()
+        .enumerate()
         {
             app.world_mut().resource_mut::<Intent>().direction = direction * sign;
             for update in 0..40 {
                 let mut azimuth = app.world_mut().resource_mut::<Azimuth>();
                 let next = azimuth.at(azimuth.degrees() + turn);
                 azimuth.set_if_neq(next);
+                let mut zoom = app.world_mut().resource_mut::<Zoom>();
+                let next = zoom.at(zoom.offset() - closer);
+                zoom.set_if_neq(next);
                 pace(&mut app, leg as u32 * 40 + update);
             }
         }
+        let zoom = *app.world().resource::<Zoom>();
+        assert!(zoom.offset() < -1.5, "{zoom:?}");
         let side = *app.world().resource::<Azimuth>();
         assert!((side.degrees() - 173.0).abs() < 0.01, "{side:?}");
         assert!(footing(&mut app).position.distance(start) > 0.5, "{surface}: it walks");
@@ -1659,6 +1681,7 @@ fn a_report_brings_back_the_walk_the_view_and_the_masses() {
                 again.update();
             }
             assert_eq!(*again.world().resource::<Azimuth>(), side);
+            assert_eq!(*again.world().resource::<Zoom>(), zoom);
             let mut replay = again.world_mut().resource_mut::<Replay>();
             let outcome = replay.outcome().expect("it ends");
             assert!(outcome.is_faithful(), "{surface}, pass {pass}: {outcome}");

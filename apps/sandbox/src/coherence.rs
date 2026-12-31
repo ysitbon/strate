@@ -17,16 +17,20 @@ use strate_core::structure::Role;
 use strate_core::surface::Footing;
 
 use crate::azimuth::ORIGINAL;
-use crate::camera::{Lens, player_view};
+use crate::camera::player_view;
 use crate::climb::drawn;
 use crate::comparison::DYNAMIC;
-use crate::focus::{Focus, Reach, Site};
+use crate::focus::{Focus, Site};
 use crate::headless::footing;
 use crate::partitions::InteriorWalls;
 use crate::reasons;
-use crate::reveal::Reveal;
+use crate::reveal::{Reveal, RevealSettings, Side, reach};
+use crate::scenes;
 use crate::steady::{Moves, RATES, Walk, name};
-use crate::verdict::{Masses, Proposal, Scene, Storeys, Treatment, VerdictSettings, Verdicts};
+use crate::verdict::{
+    Closeup, Masses, Proposal, Scene, Storeys, Treatment, VerdictSettings, Verdicts,
+};
+use crate::zoom::{Curve, ZoomSettings};
 
 /// Parts closer than this in elevation touch, in meters.
 const TOUCHES: f32 = 0.06;
@@ -39,9 +43,10 @@ pub struct Place {
     pub district: District,
     pub masses: Masses,
     pub walls: InteriorWalls,
-    lens: Lens,
-    /// Side of the camera, in degrees.
-    pub azimuth: f32,
+    /// Whether a close camera has rules of its own.
+    pub up_close: bool,
+    pub curve: Curve,
+    pub side: Side,
 }
 
 /// One decision, with what it was taken from.
@@ -50,8 +55,8 @@ pub struct Look {
     pub focus: Focus,
     pub verdicts: Verdicts,
     pub storeys: Storeys,
-    /// Side it was taken from, in degrees.
-    azimuth: f32,
+    /// Side it was taken from.
+    side: Side,
     log: Vec<Proposal>,
 }
 
@@ -60,8 +65,10 @@ impl Place {
         let district = District::of(layout);
         let masses = Masses::of(&district.structure, &district.program.envelopes);
         let masses = masses.with_partitions(&district.map, &district.spaces);
-        let lens = if layout == Layout::Scale { Lens::DISTANT } else { Lens::P1 };
-        Self { district, masses, walls: InteriorWalls::default(), lens, azimuth: ORIGINAL }
+        let lens = scenes::Scene::of(layout).framings[0].lens();
+        let curve = Curve::around(lens, &ZoomSettings::default());
+        let side = Side { azimuth: ORIGINAL, zoom: 0.0 };
+        Self { district, masses, walls: InteriorWalls::default(), up_close: true, curve, side }
     }
 
     /// The same place under another policy for the walls between rooms.
@@ -86,7 +93,12 @@ impl Place {
     }
 
     pub fn eye(&self, feet: Vec3) -> Vec3 {
-        player_view(feet, self.lens, self.azimuth).translation
+        self.from(feet, self.side)
+    }
+
+    /// The camera of the chosen framing on one side.
+    fn from(&self, feet: Vec3, side: Side) -> Vec3 {
+        player_view(feet, self.curve.at(0.0), side.azimuth).translation
     }
 
     /// Runs a decision and reads the result. The log is only kept when asked for.
@@ -103,7 +115,8 @@ impl Place {
         let closed = |floor| masses.is_closed(map, floor, &storeys);
         let level = |floor| masses.is_level(map, floor, &storeys);
         let site = Site { map, spaces, structure, away: &away, closed: &closed, level: &level };
-        let reach = Reach { ground: 8.0 * self.lens.distance / Lens::P1.distance, doorway: 3.5 };
+        let reach = reach(&RevealSettings::default(), &self.curve, self.side.zoom);
+        let judging = self.curve.judging(self.side.zoom);
         let focus = Focus::around(site, footing, reach, &previous.focus);
         let scene = Scene {
             map,
@@ -111,20 +124,20 @@ impl Place {
             masses,
             focus: &focus,
             footing,
-            eye: self.eye(footing.position),
+            eye: player_view(footing.position, judging, self.side.azimuth).translation,
+            neutral: self.eye(footing.position),
             offset: self.eye(Vec3::ZERO),
-            former: player_view(Vec3::ZERO, self.lens, previous.azimuth).translation,
-            settings: VerdictSettings { walls: self.walls, ..default() },
+            former: self.from(Vec3::ZERO, previous.side),
+            tilt: judging.lens.pitch - self.curve.at(previous.side.zoom).lens.pitch,
+            close: Closeup::of(&self.curve, self.side.zoom, |look| {
+                player_view(Vec3::ZERO, look, self.side.azimuth).translation
+            }),
+            settings: VerdictSettings { walls: self.walls, up_close: self.up_close, ..default() },
             storeys: &storeys,
         };
         let (verdicts, log) = scene.explain(&previous.verdicts);
-        let look = Look {
-            focus: focus.clone(),
-            verdicts,
-            storeys: storeys.clone(),
-            azimuth: self.azimuth,
-            log,
-        };
+        let look =
+            Look { focus: focus.clone(), verdicts, storeys: storeys.clone(), side: self.side, log };
         read(&scene, look)
     }
 

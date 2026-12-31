@@ -405,6 +405,12 @@ impl OrientedBox {
     /// Whether the segment meets the box after growing it by `inflate` on every side.
     #[must_use]
     pub fn meets_segment(&self, from: Vec3, to: Vec3, inflate: f32) -> bool {
+        self.crossing(from, to, inflate).is_some()
+    }
+
+    /// The shares of a segment between which it runs through the box, grown the same way.
+    #[must_use]
+    pub fn crossing(&self, from: Vec3, to: Vec3, inflate: f32) -> Option<[f32; 2]> {
         let inverse = self.rotation.inverse();
         let start = inverse * (from - self.center);
         let delta = inverse * (to - from);
@@ -413,7 +419,7 @@ impl OrientedBox {
         for i in 0..3 {
             if delta[i].abs() < 1e-7 {
                 if start[i].abs() > half[i] {
-                    return false;
+                    return None;
                 }
                 continue;
             }
@@ -422,10 +428,10 @@ impl OrientedBox {
             enter = enter.max(t0.min(t1));
             exit = exit.min(t0.max(t1));
             if enter > exit {
-                return false;
+                return None;
             }
         }
-        true
+        Some([enter, exit])
     }
 
     /// Plan outline of the part of the box lying between two elevations.
@@ -519,6 +525,28 @@ mod tests {
 
     fn cube(center: Vec3) -> OrientedBox {
         OrientedBox { center, half: Vec3::splat(0.5), rotation: Quat::IDENTITY }
+    }
+
+    #[test]
+    fn a_line_enters_and_leaves_a_turned_box() {
+        let wall = OrientedBox {
+            half: Vec3::new(2.0, 1.0, 0.5),
+            rotation: Quat::from_rotation_y(std::f32::consts::FRAC_PI_2),
+            ..cube(Vec3::new(5.0, 0.0, 0.0))
+        };
+        let line = |y: f32| [Vec3::new(0.0, y, 0.0), Vec3::new(10.0, y, 0.0)];
+        let through = |y: f32, inflate: f32| {
+            let [from, to] = line(y);
+            wall.crossing(from, to, inflate)
+        };
+        let close = |found: Option<[f32; 2]>, [a, b]: [f32; 2]| {
+            found.is_some_and(|[enter, exit]| (enter - a).abs() < 1e-5 && (exit - b).abs() < 1e-5)
+        };
+        assert!(close(through(0.0, 0.0), [0.45, 0.55]));
+        assert!(close(through(1.2, 0.5), [0.4, 0.6]));
+        assert_eq!(through(1.2, 0.0), None);
+        // A line that starts inside is in from its start.
+        assert!(close(wall.crossing(wall.center, line(0.0)[1], 0.0), [0.0, 0.1]));
     }
 
     #[test]
