@@ -1,6 +1,6 @@
 # ADR-0003 — Player visibility in layered spaces
 
-**Status** — Accepted. V1–V6 were implemented in P1.5. The project owner reviewed them by hand and accepted them for this iteration, so the hybrid view is the reference. Its known limits remain. P1.6 added [declared buildings](#declared-buildings), now part of the merged scale layout. P1.6.2 added [V7](#v7-one-storey-at-a-time), which makes that view steady on stairs. The project owner accepted [its picture](../demo/p1-6-2-results.md). P1.6.2b proposes the same view [from any side](#any-side), and waits for a [visual review](../demo/p1-6-2b-results.md). The [follow-up studies](../demo/plan-v5.md#delivery-order) separate rendering stability from route visibility. See [Outcome](#outcome), the [P1.5 results](../demo/p1-5-results.md), and the [P1.6 results](../demo/p1-6-results.md). Extends A02, A04, A05 and A10 of [ADR-0001](ADR-0001-STRATE.md). Applies to the player camera in the sandbox. Inspection and explicit diagnostic cutaways have their own controls.
+**Status** — Accepted. V1–V6 were implemented in P1.5. The project owner reviewed them by hand and accepted them for this iteration, so the hybrid view is the reference. Its known limits remain. P1.6 added [declared buildings](#declared-buildings), now part of the merged scale layout. P1.6.2 added [V7](#v7-one-storey-at-a-time), which makes that view steady on stairs. The project owner accepted [its picture](../demo/p1-6-2-results.md). P1.6.2b shows the same view [from any side](#any-side), and was [accepted](../demo/p1-6-2b-results.md) too. P1.6.2c proposes a view [from any distance](#any-distance), and waits for a [visual review](../demo/p1-6-2c-results.md). The [follow-up studies](../demo/plan-v5.md#delivery-order) separate rendering stability from route visibility. See [Outcome](#outcome), the [P1.5 results](../demo/p1-5-results.md), and the [P1.6 results](../demo/p1-6-results.md). Extends A02, A04, A05 and A10 of [ADR-0001](ADR-0001-STRATE.md). Applies to the player camera in the sandbox. Inspection and explicit diagnostic cutaways have their own controls.
 
 ## Problem observed in P1
 
@@ -105,7 +105,7 @@ These are starting experiments. Keep the baseline available for the same pose an
 | Extra reach while walking | 3–5 m along reachable ground |
 | Fade out / fade in | 180–250 ms / 300–450 ms |
 | Return delay | 150 ms for ordinary obstructions, zero for active ground |
-| Camera | Keep 45° azimuth and 40° pitch initially. Compare framing only after V1–V3. Since P1.6.2b, 45° is where the view starts and returns to. |
+| Camera | Keep 45° azimuth and 40° pitch initially. Compare framing only after V1–V3. Since P1.6.2b, 45° is where the view starts and returns to. Since P1.6.2c, 40° is the pitch of the framing only. |
 
 If a wall sweeps across the player faster than it fades, anticipate its entry or accelerate the small inner opening. Keep peripheral changes gradual. Never delay restoration of active ground to smooth the image.
 
@@ -346,6 +346,55 @@ These parts still depend on the side, on purpose:
 
 **Kept out of the core.** `strate-core` and the districts know nothing of the angle. The decision receives two points and two directions.
 
+<a id="any-distance"></a>
+#### The view from any distance
+
+P1.6.2c lets the player go from 55 m to 6 m. See the [results](../demo/p1-6-2c-results.md).
+
+**One number for the whole view.** `zoom` owns the *offset*: the logarithm of the distance over the one of the framing. A single curve gives the distance, the pitch and the place of the figure on screen, so they cannot drift apart. At zero it returns the framing itself, to the last digit.
+
+**What is asked for and what is applied are kept apart.** `zoom` holds what the hand wants. `clearance` may look over an obstacle from higher up, never closer nor higher than the framing. `camera` applies the sum. Decisions about masses read the view that was asked for, never the correction, so the two cannot push one another back and forth.
+
+```mermaid
+flowchart LR
+    Input["Wheel, middle click"] --> Zoom["zoom<br/>offset asked for"]
+    Zoom --> Curve["curve<br/>distance, pitch, composition"]
+    Curve --> Reveal["reveal<br/>what gives way"]
+    Reveal --> Clearance["clearance<br/>looks over what stays"]
+    Curve --> Clearance
+    Clearance --> Camera["camera<br/>applied pose"]
+    Reveal --> Veil["veil<br/>only writer of visibility"]
+```
+
+**Masses are judged from steps of 4 % of the distance**, for the same reasons as the sectors of a turn. Each step is decided from the seat, so zooming in and out ends with the very same view.
+
+<a id="up-close"></a>
+#### Up close
+
+The rules of V7 open the city like a model seen from above. Three things they take for granted stop being true near the ground:
+
+| Assumed | At 40° | At 12° |
+|---|---|---|
+| A wall cut at 1.8 m hides little | It hides 2 m of ground | It hides 8 m, and the legs of the figure |
+| What is above the storey in use hides it | True | A ceiling above the camera hides nothing |
+| Posts, sills and low walls are thin | They are, on screen | A post 0.7 m wide covers the figure |
+
+`verdict/closeup.rs` corrects the decision for a camera closer than the framing. Every wall, storey and building ends in one of three states:
+
+- **Whole**, when nothing that has to be seen is behind it.
+- **Cut**, exactly as V7 says.
+- **Gone**, when what V7 leaves of it still hides the figure.
+
+What has to be seen shrinks as the camera comes closer, from the whole room down to the figure and the ground at its feet. The walls furthest from the figure stand again first. No distance is special, so there is no threshold at which the scene changes. From the framing outward the rule does not exist.
+
+- **A wall is one thing.** Parts that touch in one plane form a panel, and it leaves with its posts, sills, lintels and details. A building in front leaves by whole wings. There is no hole that follows the figure.
+- **Floors, flights, railings and bridges are left alone.** They keep what V7 decides.
+- **A wall that has left needs more to come back** than it needed to leave, and on a stair it answers to the whole flight, not to each step.
+- **Foresight.** While a close view turns, the sides it is about to reach are judged as well, and what one of them needs gone stays gone. A delay cannot do that: any delay brings some building back right before it has to leave again. It only ever delays a return.
+- **Walls leave in half the time up close.** They cross the figure sooner.
+
+**Tests.** `exposure.rs` measures the share of the figure that walls hide in what the shader receives, without the silhouette. `dolly.rs` zooms at rest and on foot.
+
 #### How a wall leaves
 
 The decision says which state to reach. `transition` holds the way there, and the shader draws it. The look can change without touching the decision. Four were filmed on the same walks:
@@ -373,6 +422,7 @@ The band opens along the line of sight. A point is gone or not according to the 
 - On a flight and on the landing at its foot, the landing ahead shows alone before its storey opens.
 - Each part has one height, but for a wall [cut in pieces](#walls-between-rooms) beside a stair. A facade 30 m long is lowered as a whole, also where only one end of it is in the way.
 - The view cannot show a boundary that the building does not have.
+- Up close, railings and flights in front of the figure stay, and its silhouette shows through them.
 
 ## Regression protocol
 
