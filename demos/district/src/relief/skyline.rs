@@ -62,8 +62,10 @@ const BLOCKS: &[Block] = &[
 ];
 
 pub fn build(draft: &mut Draft) {
-    // This house faced the old edge of the section. Above its third storey it now stands back from
-    // the lane, whose camera would otherwise skim its roof.
+    // A workaround for the view, not a rule of the architecture. Above its third storey, this house
+    // stands back by 3.2 m from the lane, because the player camera passes through its wall. P1.7D
+    // has to make the former house work, then give it back: without these lines down to the corner
+    // house, `no_house_passes_right_in_front_of_the_camera_of_the_lane` fails.
     draft.withdraw("north-house/mass");
     draft
         .owner("north-house", 1)

@@ -1,12 +1,14 @@
 //! Acceptance tests for the streets on relief. No renderer is involved.
 
+use std::collections::BTreeSet;
+
 use crate::checks;
 use crate::explorer::Explorer;
-use district_demo::{BODY, District, Layout, STAIRS};
+use district_demo::{BODY, CLEARANCE, District, Layout, STAIRS};
 use glam::{Vec2, Vec3Swizzles};
 use strate_core::contract::{Drift, StairFault, StairRule, drifts, flights, stair_faults};
-use strate_core::geometry::{Bounds, OrientedBox};
-use strate_core::id::{PassageId, SurfaceId};
+use strate_core::geometry::{Bounds, ConvexPolygon, OrientedBox};
+use strate_core::id::{PartId, PassageId, SurfaceId};
 use strate_core::routes::{reachable, shortest_route};
 use strate_core::structure::{Era, Part, Role, Structure};
 use strate_core::surface::{Access, Footing};
@@ -199,6 +201,83 @@ fn a_rebuild_keeps_every_threshold_and_the_closed_gate() {
     assert_eq!(forgotten, [Drift::Access(gate, Some(Access::Open))]);
     after.map.adopt_access(&before.map);
     assert_eq!(drifts(&before.map, &after.map, 0.0), []);
+}
+
+/// Parts made for a street by what it rests on, each with the name of that street.
+fn ground_parts(district: &District) -> Vec<(&str, &str, &Part)> {
+    let parts: Vec<_> = district
+        .structure
+        .parts()
+        .filter_map(|part| {
+            let (kind, rest) = part.name.split_once('/')?;
+            let street = if kind == "plate" { rest } else { rest.rsplit_once('/')?.0 };
+            ["plate", "bed", "curb"].contains(&kind).then_some((kind, street, part))
+        })
+        .collect();
+    let bedded: BTreeSet<&str> = parts.iter().filter(|p| p.0 == "bed").map(|p| p.1).collect();
+    parts.into_iter().filter(|(_, street, _)| bedded.contains(street)).collect()
+}
+
+/// Every corner counts, those of the underside too.
+#[test]
+fn the_plate_and_the_ground_of_a_street_stay_under_it() {
+    let district = district();
+    let mut sloping = 0;
+    for (kind, street, part) in ground_parts(&district) {
+        let surface = district.map.surface_named(street).unwrap();
+        if kind == "curb" {
+            continue;
+        }
+        sloping += u32::from(kind == "plate" && !surface.is_flat());
+        for corner in part.shape.corners() {
+            let out = -surface.boundary.inside_distance(corner.xz());
+            assert!(out <= 1e-3, "`{}` reaches {out} m out of its street", part.name);
+        }
+    }
+    assert!(sloping > 20, "{sloping} sloping plates");
+}
+
+/// A joint is where a plate or a curb goes on into a floor that its own floor is linked to.
+/// Anywhere else, it would stand in someone else's place.
+#[test]
+fn what_carries_a_street_only_reaches_into_its_joints() {
+    let district = district();
+    let map = &district.map;
+    let parts = ground_parts(&district);
+    let plates = map.surfaces().iter().filter_map(|surface| {
+        let id = PartId::from_name(&format!("plate/{}", surface.name));
+        Some((surface, district.structure.part(id)?, 5e-3))
+    });
+    // Two curbs that meet at a sharp corner cross there. Each ends just past the other.
+    let curbs = parts.iter().filter(|(kind, ..)| *kind == "curb");
+    let curbs = curbs.map(|(_, street, part)| (map.surface_named(street).unwrap(), *part, 1.2e-2));
+    for (surface, part, tolerated) in plates.chain(curbs) {
+        let mut out = part.shape.footprint().unwrap().without(&surface.boundary);
+        for portal in map.exits(surface.id) {
+            let floor = map.surface(portal.other(surface.id)).unwrap();
+            out = out.iter().flat_map(|piece| piece.without(&floor.boundary)).collect();
+        }
+        let area: f32 = out.iter().map(ConvexPolygon::area).sum();
+        assert!(area < tolerated, "`{}` stands over {area} m² that it does not join", part.name);
+    }
+    // Nothing that carries a street comes up through any floor, its own or another.
+    for (_, _, part) in parts {
+        let Some(plan) = part.shape.footprint() else { continue };
+        for floor in map.surfaces() {
+            let Some(shared) = plan.intersection(&floor.boundary) else { continue };
+            for p in shared.points().iter().map(|p| p.lerp(shared.center(), 1e-3)) {
+                let Some((low, high)) = part.shape.span_over(p) else { continue };
+                let paving = floor.height_at(p);
+                assert!(
+                    high <= paving + 2e-3 || low >= paving + CLEARANCE.headroom,
+                    "`{}` stands {} m over `{}`",
+                    part.name,
+                    high - paving,
+                    floor.name,
+                );
+            }
+        }
+    }
 }
 
 /// The same district with one more solid, the way a later transformation could add it.

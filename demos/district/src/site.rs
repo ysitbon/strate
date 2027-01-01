@@ -402,6 +402,9 @@ fn slices(surface: &Surface, longest: f32) -> Vec<Slice> {
 ///
 /// Chamfered outlines use their bounding rectangle, which is accurate enough for contacts.
 /// Visible geometry comes from the surface outline.
+///
+/// The plate may reach past the outline into the floors that it joins: by the underside of a slope
+/// at its uphill end, and by the corners of a slanted outline. [`ground`] makes plates that do not.
 pub fn plate(surface: &Surface, thickness: f32) -> Part {
     let points = surface.boundary.points();
     let shape = if surface.is_flat() && (is_aligned(surface) || points.len() > 4) {
