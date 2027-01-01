@@ -129,7 +129,15 @@ Relief contains the whole scale section. It takes back what closed it to the nor
 Only what the streets needed, in `strate-core`:
 
 - **`Surface::sloped`** makes a floor from its corners, sloping in any direction. It refuses corners out of one plane: a warped stretch of street is split in two along a diagonal. Two such floors meet by the rules that existed before. There are no fake slopes made of tiny steps.
-- **`ConvexPolygon::inscribed_rect`** finds a large rectangle inside an outline. The plate under a street of any shape then stays under that street. Its bounding box would stand over whatever lies beside and lower.
+- **`ConvexPolygon::inscribed_rect`** finds a large rectangle inside an outline, not always the largest. Its size is finite and positive, and its corners stay inside up to rounding. It returns nothing for an axis without direction, or for an outline so thin that rounding hides its inside.
+
+Under a street, the plate and the ground stay inside its outline, down to their lowest corners. Their bounding box, or the underside of a sloping plate, would stand in whatever lies beside and lower. Joints are the exception, and a test tells them from intrusions:
+
+| Solid | May leave its street | How far |
+|---|---|---|
+| Plate and ground of a street | No | Less than 1 mm |
+| Curb | Past its two square ends, always under the paving: into the floor it joins, or past the next curb at a sharp corner | Up to 27 cm. Past a curb, 1 dm² at most |
+| Plate of any other walkway, such as the crossing | Only into floors that it is linked to | Up to 37 cm, at the corners of the crossing |
 
 Everything else belongs to the demo: streets in `relief/streets.rs`, elevations in `relief/levels.rs`, the ground under a street and its curbs in `ground.rs`. Movement, portals, access and contracts are unchanged.
 
@@ -156,14 +164,14 @@ Each of these mistakes is built on purpose, and has to be found:
 
 And these are walked by the real controller: the loop both ways, every link both ways, the loop with the gate closed, and pushes against every edge. None leaves a walkway, enters a solid or changes level without a portal.
 
-`cargo test --workspace`, `cargo fmt --all --check` and `cargo clippy --workspace --all-targets -- -D warnings` pass: 502 tests, 24 of them new, and 3 ignored as before. The sandbox judges the new layout from its walkways, all around and at every distance: nothing floats, no shown floor gives way, and every guardrail belongs to a floor.
+`cargo test --workspace`, `cargo fmt --all --check` and `cargo clippy --workspace --all-targets -- -D warnings` pass: 511 tests, 33 of them new, and 3 ignored as before. The sandbox judges the new layout from its walkways, all around and at every distance: nothing floats, no shown floor gives way, and every guardrail belongs to a floor.
 
 ## The view
 
-The camera and its rules are unchanged. What did not read well was corrected in the architecture.
+The camera and its rules are unchanged. Two things that did not read well were worked around in the architecture.
 
 - **The crossing used to rest on two houses.** A mass that carries a visible walkway is never cut, so both stood in front of the lane. The flume got abutments of its own.
-- **A house used to sweep across the picture in the lane.** The camera stands where the scale section has the upper floors of `north-house`, and passed through their wall. It filled the image for about a third of a second. Those floors now stand back by 3.2 m. A test fails on the former shape.
+- **A house used to sweep across the picture in the lane.** Its upper floors now stand back by 3.2 m. This is a [workaround for P1.7D](#the-house-that-moved-for-the-camera), not an example to follow.
 
 ![The same places from three other sides, and from 6 m](captures/p1-7a/other-sides-and-close.jpg)
 
@@ -178,6 +186,28 @@ Rows: lane, gully, passage, court, mill stairs, crossing, service landing. Colum
 | `sight defects` also counts places where the camera stands inside a tower, which is then not drawn. The figure is in plain view there | `--record <directory> --clip the-loop`, roof crossing |
 
 All with `--layout relief`.
+
+### The house that moved for the camera
+
+`north-house` belongs to the scale section and stands between the lane and the courtyard. In the lane, the player camera passes through the wall of its upper floors. Relief moves that wall from z = −60.0 to −56.8 m above +12.1 m. Nothing in the history of the house explains the setback.
+
+P1.7D takes this as a regression scenario:
+
+1. In `demos/district/src/relief/skyline.rs`, delete the lines that withdraw `north-house/mass` and build it again. The house of the scale layout returns.
+2. Run `cargo test -p strate-sandbox no_house_passes_right_in_front_of_the_camera_of_the_lane`. It walks the lane from x = −12 m westward, 0.75 m at a time, seen from the original side.
+3. To see it, run `cargo run --release -- --layout relief --record <directory> --clip the-loop`.
+
+| Position on `lane/narrow`, x | Image filled by something nearer than 8 m, former house |
+|---|---|
+| −13.5 m | 3 % |
+| −18.0 m | 15 % |
+| −20.25 m | 33 % |
+| −21.0 m | 62 % |
+| −21.75 m and beyond | 0 % |
+
+The test allows 2 %. It has to pass with the former house, through the camera or its rules and with no rule for this one house. The setback then goes away. The other sides and distances have to be tried as well: the test covers one side only.
+
+Until then, this is the only house of relief whose walls were moved for the view, and no other should follow. The abutments of the crossing were added for the view too, but a flume has its own reasons to stand on them. [Later architecture](plan-v5.md#camera-and-rendering-stability) does not depend on where the camera stands.
 
 No pixel changes at rest in 24 places of the walk, seen from the original side, in any of the variants of `--still`. Other sides and distances were not scanned, and neither was the picture in motion.
 
@@ -195,6 +225,34 @@ Core i7-12700K, RTX 4080 SUPER, default window, `--bench-walk`, three passes, on
 - **The display held passes 2 and 3 near 60 Hz**, so they show that relief fits, not how much room is left. Pass 1 ran free and is left out: 14.1 ms in the median on the walk in scale, 14.8 ms in relief.
 - **Movement** reads 18 nearby solids in the median, against 19 in scale.
 - **Building the layout** takes 126 ms, against 83 ms for scale and 150 ms for the P1 district, as the median of nine runs.
+
+## Corrected after the code review
+
+The review of the first version found two faults in the geometry. Each was reproduced by a failing test first.
+
+| Fault | Measured before | Now |
+|---|---|---|
+| `inscribed_rect` only compared seventeen slices across the outline. A strip that leans has nothing in common between two of them | 1.00 × 0.00 m, in a strip 16 m long | A rectangle around the middle of the outline competes with the slices. Every candidate is checked against every edge |
+| The underside of a sloping plate lies uphill of its top, out of the rectangle it was built on | 6.1 cm out for `lane/narrow`, 24 to 27 cm for the flights | 0. The top stops short by the same length |
+
+378,043 random outlines, from 3 mm to 100 m, all gave a valid rectangle, except 35 threads about 0.1 mm wide, which gave none.
+
+What the corrections changed, from a listing of every walkway, threshold and part by both versions:
+
+- **25 plates are shorter** at their uphill end, and nothing else moved by more than 0.1 mm. No part, walkway or threshold came or went. Scale and the P1 district are identical.
+- **Two views differ.** Seen from the [covered passage](captures/p1-7a/covered-passage.png) and the [upper court](captures/p1-7a/upper-court.png), one flight is now drawn that used to give way. It is the first of the conduit in the passage. The clips show the former version.
+- **Two sections were drawn again.** In the one through the crossing, three blocks of ground are gone: their face lies exactly on the plane of the section, and rounding decides.
+
+| Relief, two passes of `--bench-walk` each, in turn | Before | After |
+|---|---|---|
+| Frame on the walk, median | 16.6 to 16.8 ms | 16.4 to 16.8 ms |
+| Frame on the walk, p95 | 19.4 to 19.8 ms | 19.3 to 19.7 ms |
+| GPU on the walk, median | 3.5 to 4.5 ms | 3.1 to 4.5 ms |
+| View decision, p95 | 2.20 to 2.26 ms | 2.23 to 2.26 ms |
+| Movement, median | 4.4 to 4.5 µs | 4.5 to 4.6 µs |
+| Building the layout | 108 to 119 ms | 109 to 124 ms |
+
+Every range overlaps or nearly so: no cost shows. The display held 60 Hz at 2800 × 1575, so these GPU times compare with each other and not with those above.
 
 ## Review it by hand
 
