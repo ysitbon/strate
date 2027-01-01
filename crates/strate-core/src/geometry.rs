@@ -318,9 +318,19 @@ impl OrientedBox {
         [self.rotation * Vec3::X, self.rotation * Vec3::Y, self.rotation * Vec3::Z]
     }
 
+    /// Whether the box leans by less than 1.4 mm per meter. Close enough to draw it or to measure an
+    /// area, and not to tell which part of it lies between two elevations.
     #[must_use]
     pub fn is_upright(&self) -> bool {
         (self.rotation * Vec3::Y).y > 0.999_999
+    }
+
+    /// Whether every face is level or plumb, so that the box has the same outline at any height.
+    ///
+    /// This is exact. However little a box leans, heights vary along its faces by that much times
+    /// their length, which may be more than its thickness. Those boxes have to be cut.
+    fn turns_about_vertical(&self) -> bool {
+        self.rotation.x == 0.0 && self.rotation.z == 0.0
     }
 
     #[must_use]
@@ -447,14 +457,11 @@ impl OrientedBox {
     /// `None` only when no part of it is there. Touching either elevation does not count.
     #[must_use]
     pub fn outline_between(&self, low: f32, high: f32) -> Option<Outline> {
-        /// A box that leans by less than this from base to top is upright, in meters.
-        const PLUMB: f32 = 1e-5;
         let bounds = self.bounds();
         if bounds.max.y <= low || bounds.min.y >= high {
             return None;
         }
-        let up = self.rotation * Vec3::Y;
-        if up.y > 0.0 && up.xz().length() * self.half.y * 2.0 <= PLUMB {
+        if self.turns_about_vertical() {
             let corners = self.corners();
             return Some(Outline::of_box([0, 1, 5, 4].map(|i: usize| corners[i].xz())));
         }
