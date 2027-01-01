@@ -178,15 +178,25 @@ fn walking() {
     }
 
     // Shelves on both sides: 30 boards within reach at any time, most of them at body height.
-    let shelves = (0..1200).map(|i| {
+    let shelf = |i: i32| {
         let (bay, rest) = (i / 30, i % 30);
-        let (side, board) = (if rest < 15 { -0.6 } else { 0.6 }, (rest % 15) as f32);
-        let center = Vec2::new(bay as f32 * 0.9 - 18.0, side);
-        OrientedBox::upright(center, Vec2::new(0.88, 0.4), 0.2 * board, 0.2 * board + 0.02, 0.0)
+        let side = if rest < 15 { -0.6 } else { 0.6 };
+        Vec3::new(bay as f32 * 0.9 - 18.0, 0.2 * (rest % 15) as f32, side)
+    };
+    let level = (0..1200)
+        .map(shelf)
+        .map(|at| OrientedBox::upright(at.xz(), Vec2::new(0.88, 0.4), at.y, at.y + 0.02, 0.0));
+    // As thin as they lean, 4 mm from end to end. Each has to be cut.
+    let leaning = (0..1200).map(shelf).map(|at| {
+        let end = Vec3::new(0.44, 0.002, 0.0);
+        OrientedBox::beam(at - end, at + end, 0.4, 0.001)
     });
-    let shelves = structure(shelves);
-    let bench = Bench { map: &map, solids: shelves.solids(), start: on(-15.0, 0.0) };
+    let (level, leaning) = (structure(level), structure(leaning));
+    let bench = Bench { map: &map, solids: level.solids(), start: on(-15.0, 0.0) };
     bench.run("Dense shelves on both sides", line);
+    bench.run("Sliding along dense shelves", || shuttle(0.03));
+    let bench = Bench { solids: leaning.solids(), ..bench };
+    bench.run("The same, thin and leaning by 4 mm", || shuttle(0.03));
 }
 
 /// The longest route of the section, there and back, steered like a player would.
