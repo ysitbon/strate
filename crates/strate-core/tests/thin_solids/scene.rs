@@ -98,15 +98,19 @@ impl Place {
         1e-5 + self.at.abs().max_element() * f32::EPSILON * 4.0
     }
 
-    fn place(&self, p: Vec3) -> Vec3 {
-        Quat::from_rotation_y(self.yaw) * p + self.at
+    pub fn turn(&self, direction: Vec3) -> Vec3 {
+        Quat::from_rotation_y(self.yaw) * direction
+    }
+
+    pub fn place(&self, p: Vec3) -> Vec3 {
+        self.turn(p) + self.at
     }
 
     fn inside(&self, p: Vec3) -> DVec3 {
         DQuat::from_rotation_y(-f64::from(self.yaw)) * (p.as_dvec3() - self.at.as_dvec3())
     }
 
-    fn solid(&self, shape: &OrientedBox) -> OrientedBox {
+    pub fn solid(&self, shape: &OrientedBox) -> OrientedBox {
         let turn = Quat::from_rotation_y(self.yaw);
         // Keeps the exact identity, and with it the path of an upright box, where there is none.
         let rotation = if self.yaw == 0.0 { shape.rotation } else { turn * shape.rotation };
@@ -120,6 +124,8 @@ pub struct World {
     pub place: Place,
     /// Outlines of everything that stops the body, in the frame of the doorway.
     prints: Vec<Vec<DVec2>>,
+    /// How far rounding may move those outlines.
+    slack: f64,
 }
 
 impl World {
@@ -152,7 +158,18 @@ impl World {
         });
         let structure = Structure::new(parts).unwrap();
         let prints = all.filter(|b| !b.print.is_empty()).map(|b| b.print.clone()).collect();
-        Self { map: plan.build().unwrap(), structure, place, prints }
+        Self {
+            map: plan.build().unwrap(),
+            structure,
+            place,
+            prints,
+            slack: f64::from(place.rounding()) * 2.0,
+        }
+    }
+
+    /// For solids whose outline depends on more than the rounding of a position.
+    pub fn allowing(self, slack: f64) -> Self {
+        Self { slack: self.slack + slack, ..self }
     }
 
     /// What S2 finds at both sides of the doorway, for the height of the body.
@@ -211,8 +228,8 @@ impl World {
         if was.distance(is) > f64::from(step) * 2.0 + RESIDUAL {
             return Err(format!("jumped from {was} to {is}"));
         }
-        let (room, slack) = (self.room(is), f64::from(self.place.rounding()) * 2.0);
-        if room < f64::from(BODY.radius) - RESIDUAL - slack {
+        let room = self.room(is);
+        if room < f64::from(BODY.radius) - RESIDUAL - self.slack {
             return Err(format!("{room:.4} m from a solid at {is:.4}"));
         }
         let floor = self.map.surface(to.surface).unwrap();

@@ -4,6 +4,7 @@
 //! widths and the places that a body can reach are worked out by hand from the dimensions.
 
 mod cases;
+mod plates;
 mod scene;
 mod traversal;
 mod widths;
