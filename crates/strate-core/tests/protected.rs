@@ -234,3 +234,21 @@ fn trim_and_thin_rods_block_a_shaft_too() {
     let expected = ["duct", "rod", "tie"].map(PartId::from_name);
     assert_eq!(shaft_blockers(&structure, &shaft()), expected.into());
 }
+
+/// No part is too thin to cross a shaft. Contact along its edge is still a joint.
+#[test]
+fn a_rod_of_any_size_through_a_shaft_is_reported() {
+    for size in [0.001, 0.005, 0.02] {
+        let blocks = |rod: Part| shaft_blockers(&with([rod]), &well()).len();
+        let rod = |x: f32| part("rod", Role::Trim, [x, x + size], [3.0, 3.0 + size], [5.0, 8.0]);
+        assert_eq!(blocks(rod(1.0)), 1, "{size}");
+        let turn = Quat::from_rotation_z(0.3);
+        let leaning = |x: f32| {
+            turned("rod", Role::Trim, Vec3::new(x, 7.0, 3.0), Vec3::new(size, 2.0, size), turn)
+        };
+        assert_eq!(blocks(leaning(2.0)), 1, "{size}");
+        // 15 mm inside the edge is within the tolerance of a joint, 25 mm is not.
+        assert_eq!([blocks(rod(0.015 - size)), blocks(rod(0.025 - size))], [0, 1], "{size}");
+        assert_eq!(blocks(rod(-0.5)), 0, "{size}");
+    }
+}

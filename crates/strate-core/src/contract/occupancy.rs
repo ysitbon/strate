@@ -80,6 +80,5 @@ fn belongs(structure: &Structure, reserve: &Reserve, part: &Part) -> bool {
 }
 
 fn crosses(part: &Part, clear: &ConvexPolygon, (low, high): (f32, f32)) -> bool {
-    let footprint = part.shape.footprint_between(low, high);
-    footprint.is_some_and(|f| f.intersection(clear).is_some())
+    part.shape.outline_between(low, high).and_then(|o| o.within(clear)).is_some()
 }

@@ -71,7 +71,8 @@ impl SolidIndex {
         out
     }
 
-    /// Whether a vertical body standing at `p` between two elevations overlaps a solid.
+    /// Whether a vertical body standing at `p` between two elevations overlaps a solid, however
+    /// thin.
     #[must_use]
     pub fn blocks_body(&self, p: Vec2, radius: f32, low: f32, high: f32) -> bool {
         let request = Bounds {
@@ -80,11 +81,8 @@ impl SolidIndex {
         };
         let mut blocked = false;
         self.for_each_near(&request, 0.0, |solid| {
-            blocked = blocked
-                || solid
-                    .shape
-                    .footprint_between(low, high)
-                    .is_some_and(|f| f.push_out(p, radius).is_some());
+            let outline = || solid.shape.outline_between(low, high);
+            blocked = blocked || outline().is_some_and(|o| o.push_out(p, radius).is_some());
         });
         blocked
     }
@@ -114,5 +112,17 @@ mod tests {
         edited.remove(parts[1], &shape(0.2));
         edited.insert(parts[1], shape(0.2));
         assert_eq!(visits(&edited), visits(&build(&[0, 1, 2, 3])));
+    }
+
+    #[test]
+    fn a_body_is_blocked_by_a_post_of_any_size_at_its_height() {
+        for size in [1e-3, 5e-3, 0.011, 0.3] {
+            let mut index = SolidIndex::default();
+            let post = OrientedBox::upright(Vec2::ZERO, Vec2::splat(size), 0.0, 1.0, 0.3);
+            index.insert(PartId::from_name("post"), post);
+            let blocks = |x: f32, low: f32| index.blocks_body(Vec2::new(x, 0.0), 0.35, low, 2.0);
+            assert_eq!([blocks(0.34, 0.4), blocks(0.36 + size, 0.4)], [true, false], "{size}");
+            assert_eq!([blocks(0.0, 0.999), blocks(0.0, 1.0)], [true, false], "{size}");
+        }
     }
 }
