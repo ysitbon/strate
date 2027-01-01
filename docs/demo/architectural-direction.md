@@ -36,6 +36,23 @@ Use these overlapping orders of magnitude to sketch a future city. Each number d
 
 A single bay can suggest what lies beyond it. Show the top of a support disappearing into a deck, then let the player walk through the support. Use a door, a stair and the figure as independent measures of size. Record how far the camera actually sees. A distant silhouette contributes to the horizon only. Reserve real space and access for buildings intended for later entry.
 
+## What a district does
+
+A whole district can be **100% religious, industrial, commercial, bureaucratic, technocratic, scientific** or devoted to another activity. Others have a dominant use with independent neighbors, or mix several uses throughout. Allow all three across the city. Choose the extent on a plan and a section. A district can occupy a stack of decks, cross a ravine or follow a street through several buildings.
+
+In a fully specialized district every destination serves the same purpose. A cloister, a pilgrim dormitory and a repair room for the sanctuary all belong to a religious district. An independent public hotel inside that boundary would make religion the dominant use instead. A public crossing or a trunk pipe can pass through any district. Count destinations by what they serve, even when two of them share a building.
+
+| District | What shapes the walk | What changes behind the threshold |
+|---|---|---|
+| Religious | A processional stair widens into a forecourt. A quieter route follows the cloister. | A low gate opens into a nave. A side aisle reaches cells and a shrine. |
+| Industrial | A freight spine connects loading courts. A narrow maintenance walk crosses above it. | A deep assembly bay opens onto a repair pit and a gantry. |
+| Commercial | A stall on a landing leads past a row of shops to a stacked market square. | A shallow serving hatch, a deep resale shop and an exchange hall need different access for deliveries. |
+| Bureaucratic | A public concourse divides into waiting courts and counters. | Staff corridors link hearing rooms to deep archives behind the counters. |
+| Technocratic | A gallery overlooks the utility network that operators regulate from a central dispatch room. | Controlled bridges lead to switching chambers and redundant control posts. |
+| Scientific | A shared observation gallery branches toward isolated experiments. | Transfer lobbies separate sample preparation, test chambers and instrument wells. |
+
+These examples are open-ended. Choose the activity independently of the [architectural family](#eight-families-to-draw-from), age and elevation. An old industrial frame can house an entire market. Within one trade, vary plot depth, public access, span and construction history. Across districts, let a street, stair or viaduct continue through the change. A checkpoint can mark a sharp local threshold. Keep both sides physically connected wherever passage is allowed.
+
 ## Eight families to draw from
 
 A family describes how a structure occupies space. It can span several neighborhoods. Two families can share a wall. Avoid assigning one style to every building at an elevation.
@@ -69,7 +86,7 @@ Choose one repeated motif for a site. A thin slot may widen into a portal and re
 
 A bright disc or a distant spire may sit outside the ordinary player view. Carry its shape down to the entrance and into the floor plan. From above, the empty center of a ring, the approach stair and the route around the dais should still be legible. From the service side, expose supports and shafts that explain the shape seen from the street.
 
-Use the [sanctuary walk](architectural-grammar.md#sanctuary-walk) to test these relationships. Ask a first-time walker where they would stop, what they think the hall is for and which feature they recognized from outside. Record a reading of “factory” or “station” as useful feedback. Leave sacred places rare enough to orient by.
+Use the [sanctuary walk](architectural-grammar.md#sanctuary-walk) to test these relationships. Ask a first-time walker where they would stop, what they think the hall is for and which feature they recognized from outside. Record a reading of “factory” or “station” as useful feedback. In this mixed block the sanctuary is a rare landmark. In an entirely religious district, use the hierarchy of shrine, cloister and great nave to help people orient themselves. Other districts may have no sacred sites at all.
 
 ## Design the void alongside the structure
 
