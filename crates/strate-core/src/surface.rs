@@ -15,6 +15,10 @@ use crate::tolerance::JOINT_TOLERANCE;
 /// Narrowest shared edge accepted as a portal. A single shared vertex is never enough.
 pub const MIN_PORTAL_WIDTH: f32 = 0.8;
 
+/// Corners of a floor further than this from one plane are a mistake, in meters. Well below the
+/// tolerance of a joint, so that two such floors still meet.
+const COPLANAR: f32 = 2e-3;
+
 /// A convex floor whose elevation is an affine function of the plan position.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Surface {
@@ -41,6 +45,30 @@ impl Surface {
         let boundary = ConvexPolygon::new(outline).expect("a ramp needs a positive run and width");
         let gradient = run * (b.y - a.y) / run.length_squared();
         Self { level: a.y - gradient.dot(a.xz()), gradient, ..Self::flat(name, boundary, 0.0) }
+    }
+
+    /// A floor given by its corners, sloping in any direction. Streets need it where they bend,
+    /// narrow, or change grade around a corner.
+    ///
+    /// Returns `None` unless the corners lie in one plane and draw a convex outline in plan. Four
+    /// corners rarely do: a warped stretch has to be split along a diagonal.
+    #[must_use]
+    pub fn sloped(name: impl Into<String>, corners: &[Vec3]) -> Option<Self> {
+        let boundary = ConvexPolygon::new(corners.iter().map(|c| c.xz()).collect())?;
+        let first = *corners.first()?;
+        if corners.iter().all(|c| c.y == first.y) {
+            return Some(Self::flat(name, boundary, first.y));
+        }
+        // The widest triangle from the first corner suffers least from rounding.
+        let pairs = (1..corners.len()).flat_map(|i| (i + 1..corners.len()).map(move |j| (i, j)));
+        let arms = pairs.map(|(i, j)| (corners[i] - first, corners[j] - first));
+        let area = |(a, b): &(Vec3, Vec3)| a.xz().perp_dot(b.xz()).abs();
+        let (a, b) = arms.max_by(|p, q| area(p).total_cmp(&area(q)))?;
+        let twice = a.xz().perp_dot(b.xz());
+        let gradient = Vec2::new(a.y * b.z - b.y * a.z, a.x * b.y - b.x * a.y) / twice;
+        let level = first.y - gradient.dot(first.xz());
+        let floor = Self { level, gradient, ..Self::flat(name, boundary, 0.0) };
+        corners.iter().all(|c| (floor.height_at(c.xz()) - c.y).abs() <= COPLANAR).then_some(floor)
     }
 
     #[must_use]
@@ -561,6 +589,54 @@ mod tests {
             assert!((a.xz().distance(b.xz()) - 2.0).abs() < 1e-4);
         }
         assert!(shared_edge(&ramp, &floor("beside", (4.0, 10.0), (3.0, 5.0), 0.0)).is_none());
+    }
+
+    #[test]
+    fn a_street_slopes_through_any_outline() {
+        // Level at both ends, with sides that are not parallel.
+        let corners = [(0.0, 0.0, 0.0), (4.0, 0.0, 0.0), (3.0, -1.0, 8.0), (0.5, -1.0, 8.0)];
+        let corners = corners.map(|(x, y, z)| Vec3::new(x, y, z));
+        for turn in 0..4 {
+            let mut corners = corners;
+            corners.rotate_left(turn);
+            let street = Surface::sloped("street", &corners).expect("one plane");
+            assert!((street.gradient() - Vec2::new(0.0, -0.125)).length() < 1e-5);
+            assert!(corners.iter().all(|c| (street.at(c.xz()) - *c).length() < 1e-4));
+        }
+        let level = corners.map(|c| Vec3::new(c.x, 2.0, c.z));
+        let level = Surface::sloped("level", &level).unwrap();
+        assert!(level.is_flat() && level.height_at(Vec2::ONE) == 2.0);
+    }
+
+    #[test]
+    fn a_warped_stretch_has_to_be_split() {
+        let [a, b, c, d] = [
+            Vec3::new(0.0, 0.0, 0.0),
+            Vec3::new(4.0, 0.0, 0.0),
+            Vec3::new(6.0, -1.0, 7.0),
+            Vec3::new(1.0, -1.0, 9.0),
+        ];
+        assert!(Surface::sloped("whole", &[a, b, c, d]).is_none());
+        let first = Surface::sloped("first", &[a, b, c]).unwrap();
+        let second = Surface::sloped("second", &[a, c, d]).unwrap();
+        let [from, to] = shared_edge(&first, &second).expect("the diagonal joins both halves");
+        assert!((from.distance(to) - a.distance(c)).abs() < 1e-3);
+        // Neither half meets a floor that lies a little too low.
+        let beyond = |level: f32| {
+            let end = [c, d, Vec3::new(3.0, 0.0, 14.0)].map(|p| Vec3::new(p.x, level, p.z));
+            Surface::sloped("beyond", &end).unwrap()
+        };
+        assert!(shared_edge(&second, &beyond(-1.0)).is_some());
+        assert!(shared_edge(&second, &beyond(-1.05)).is_none());
+    }
+
+    #[test]
+    fn a_floor_needs_a_convex_outline_with_an_area() {
+        let at = |x: f32, z: f32| Vec3::new(x, 0.1 * x, z);
+        assert!(Surface::sloped("line", &[at(0.0, 0.0), at(1.0, 1.0), at(2.0, 2.0)]).is_none());
+        let dart = [at(0.0, 0.0), at(4.0, 0.0), at(1.0, 1.0), at(0.0, 4.0)];
+        assert!(Surface::sloped("dart", &dart).is_none());
+        assert!(Surface::sloped("none", &[]).is_none());
     }
 
     #[test]
