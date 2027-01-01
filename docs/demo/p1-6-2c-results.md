@@ -2,7 +2,7 @@
 
 The wheel brings the camera from the plan of the city down to the height of a person. Up close, walls and ceilings stand again, and the city surrounds the figure.
 
-**Delivered for review.** Every figure below comes from scripts and tests on real frames or without a window. Nobody has played it by hand yet: the feel of the wheel and the picture in motion are [for the project owner to judge](#review-it-by-hand). P1.6.2b is the accepted baseline, and the first view is the same. No part, collision, route or identifier of the world changed.
+**Visually accepted, with known limitations.** The project owner played it by hand and accepted the zoom and the overall camera experience for this prototype iteration. Two older issues [remain open](#open-issues). Apart from that [manual playtest](#manual-playtest), every figure below comes from scripts and tests on real frames or without a window. P1.6.2b is the accepted baseline, and the first view is the same. No part, collision, route or identifier of the world changed.
 
 ```sh
 cargo run --release -- --layout scale   # the section at human scale
@@ -142,9 +142,24 @@ Core i7-12700K, RTX 4080 SUPER, 1600 × 900, `--bench`, three passes of each bui
 
 `what_turning_costs` in `turntable.rs` prints the cost of a turn for another machine.
 
+## Manual playtest
+
+These are observations by the project owner, made by hand. They are not results of the tests above, and change none of them.
+
+**Accepted** for this prototype iteration: the behavior of the zoom and the overall camera experience.
+
+<a id="open-issues"></a>**Two issues remain open.** Both were seen before the adaptive zoom existed.
+
+| Observed in play | What the automated checks say, and do not say |
+|---|---|
+| **Walls are cut inconsistently** from certain camera angles | Decisions from the framing match P1.6.2b in all 1,245 views compared. This shows that the zoom did not change them, not that every cut is consistent. |
+| **Rare but persistent flicker** at specific places, even when standing still | `--still` found no changing pixel at 32 preset places from 6 m. It says nothing about other places, sides or distances. |
+
+Their root causes are not confirmed. This page holds no exact location and no F12 report for either. [P1.7D](plan-v5.md#camera-and-rendering-stability) will reproduce them first, then look for causes. Until then, pressing F12 where one shows saves what is needed to replay it.
+
 ## Review it by hand
 
-About ten minutes, with `--layout scale`.
+This list stays for later comparisons. About ten minutes, with `--layout scale`.
 
 1. **First view.** It should look like P1.6.2b.
 2. **Wheel.** One notch in, then one out. Then all the way in and out, slowly and fast. Reverse in the middle. Is the pace right? Does it tilt too much or too little?
@@ -161,9 +176,11 @@ About ten minutes, with `--layout scale`.
 
 Then the P1 district: plaza, bridge, gallery, toll house and nave.
 
-Questions for the review: is 6 m close enough, or too close? Do walls come back at the right distance between 18 and 10 m? Does the camera that looks over a flight disturb you?
+The acceptance covers the whole, and does not answer these questions one by one: is 6 m close enough, or too close? Do walls come back at the right distance between 18 and 10 m? Does the camera that looks over a flight disturb you?
 
 ## Limits
+
+These come from the design and the measures. The [issues seen in play](#open-issues) come on top.
 
 - **Railings and flights in front of the figure stay.** This is the accepted behavior of stairs. Up close they cover more of it, and the silhouette shows through.
 - **Two solids of the P1 undercroft hide the figure entirely from some sides**, the core of the east dock and the frame of the ramp to the nave. They carry the ground above, so they stay. This is 0.7 % of the views from the streets of P1 at 6 m.
@@ -173,4 +190,4 @@ Questions for the review: is 6 m close enough, or too close? Do walls come back 
 - **A few buildings change for a single step of the zoom** near a threshold, in the works and in the lane of P1. The rules of the framing already did.
 - **A fast flick of the mouse** can reach a side before a wall has left. It takes an eighth of a second.
 - **The front of the works comes back, then is cut**, a few steps before its door is reached on foot.
-- **Thresholds were tuned on pictures and measures.** Only playing tells whether they please.
+- **Thresholds were tuned on pictures and measures.** The playtest accepted the result as a whole, not each value.
