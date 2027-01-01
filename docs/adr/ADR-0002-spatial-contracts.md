@@ -75,13 +75,14 @@ A shape can be too small for a polygon operation and still block a body. Keep fi
 **Resolved in P1.6.3.** Until then, S2 and the [walking controller](../../crates/strate-core/src/walk.rs) both read a missing footprint as free space, so they agreed and were both wrong. The [results](../demo/p1-6-3-results.md) keep the reproduction.
 
 - **Ask for an outline to know what is in the way, and for a polygon to measure an area.** An [`Outline`](../../crates/strate-core/src/outline.rs) has no least size. `outline_between` returns nothing only when no part of the solid lies between the two elevations. A `ConvexPolygon` still refuses a shape without an area, and its absence proves nothing.
+- **Skip a cut only when it cannot matter.** A box keeps its whole outline at every height when it turns about the vertical and nothing else. Do not compare its lean with a limit: over the length of a thin plate, heights change by more than its thickness, and decide which part of it is in the way.
 - **Cuts follow the same rule.** Clipping an outline drops what only touches the line, and never looks at the area that is left. A thick crate may reach into a doorway by a corner of a few square millimeters, and that corner splits it.
 - **A clear width has no construction tolerance.** S2 reports what remains between solids within 0.34 m of the line of the portal. A lining of 5 mm on a jamb takes 5 mm. An entrance is refused when it lacks more than 1 mm, which is rounding.
 - **A width is not a route.** It describes one doorway. A screen behind it can still close the way, and a body may wind between solids that overlap in projection. Connectivity comes from the map, and passage from the controller.
 
 **Contact.** A body of radius 0.35 m fits an opening of 0.70 m. The controller stops correcting when less than 2 mm of overlap remains, so it may also pass an opening narrower by up to that much. S2 reports the exact width, and it is the stricter of the two.
 
-**Precision.** Positions are `f32`. Within 100 m of the origin, widths are within 0.1 mm of the calculation. At 900 m the tests allow 0.5 mm. Solids down to 1 mm are covered by tests in both places.
+**Precision.** Positions are `f32`. Within 100 m of the origin, widths are within 0.1 mm of the calculation. At 900 m the tests allow 0.5 mm. Where a height cuts a face that is almost level, the error of the height is divided by the slope: about 1 mm at 17 m of elevation for a slope of 0.5 %. Solids down to 1 mm are covered by tests in both places.
 
 **Worked example.** Put a solid 5 × 5 mm post at the center of a 1.20 m opening from floor to lintel. Its plan area is 25 mm². The clear width on either side is (1.20 − 0.005) / 2 = 0.5975 m. A body of radius 0.35 m needs at least 0.70 m. Even if both systems silently drop the post and agree, both are wrong. Test each against this calculation, never against the other.
 
