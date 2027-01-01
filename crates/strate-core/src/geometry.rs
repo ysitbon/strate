@@ -231,6 +231,9 @@ pub(crate) fn cut(points: &[Vec2], beyond: impl Fn(Vec2) -> f32) -> Vec<Vec2> {
 /// rounding are sorted by what rounding left, so they may run back and forth along their line. The
 /// far end of that line then turns by next to nothing, and is still a corner.
 fn hull_corners(mut points: Vec<Vec2>) -> Vec<Vec2> {
+    // Both zeros are the same place, and `total_cmp` puts one before the other. Adding zero makes
+    // them positive, and leaves any other number as it is.
+    points.iter_mut().for_each(|p| *p += Vec2::ZERO);
     points.sort_by(|a, b| a.x.total_cmp(&b.x).then(a.y.total_cmp(&b.y)));
     let mut hull: Vec<Vec2> = Vec::with_capacity(points.len() + 1);
     for pass in 0..2 {
@@ -699,6 +702,74 @@ mod tests {
         assert_eq!(ConvexPolygon::hull(bent).unwrap().points().len(), 5);
         assert_eq!(ConvexPolygon::hull(vec![Vec2::ZERO, Vec2::ONE, Vec2::splat(0.3)]), None);
         assert_eq!(ConvexPolygon::hull(vec![]), None);
+    }
+
+    /// A rectangle of 1 by 2 m against both axes, with a point in the middle of its left side.
+    const AGAINST_AXES: [Vec2; 5] = [
+        Vec2::new(-0.0, 1.0),
+        Vec2::new(0.0, 0.0),
+        Vec2::new(0.0, 2.0),
+        Vec2::new(1.0, 0.0),
+        Vec2::new(1.0, 2.0),
+    ];
+
+    #[test]
+    fn a_hull_reads_both_zeros_as_the_same_place() {
+        let hull = ConvexPolygon::hull(AGAINST_AXES.to_vec()).unwrap();
+        assert_eq!((hull.points().len(), hull.area()), (4, 2.0), "{hull:?}");
+    }
+
+    /// Every order of the points.
+    fn orders(points: &[Vec2]) -> Vec<Vec<Vec2>> {
+        let Some((&first, rest)) = points.split_first() else { return vec![vec![]] };
+        let insert = |order: Vec<Vec2>| {
+            (0..=order.len()).map(move |at| [&order[..at], &[first], &order[at..]].concat())
+        };
+        orders(rest).into_iter().flat_map(insert).collect()
+    }
+
+    #[test]
+    fn the_signs_of_zeros_and_the_order_of_points_change_no_hull() {
+        let bits = |points: &[Vec2]| -> Vec<[u32; 2]> {
+            points.iter().map(|p| p.to_array().map(f32::to_bits)).collect()
+        };
+        let orders = orders(&AGAINST_AXES);
+        assert_eq!(orders.len(), 120);
+        // Along either axis, and on either side of both.
+        for (swapped, x, y) in (0..8).map(|i| (i & 1 != 0, i & 2 != 0, i & 4 != 0)) {
+            let side = Vec2::new(if x { -1.0 } else { 1.0 }, if y { -1.0 } else { 1.0 });
+            let place = |p: Vec2| if swapped { Vec2::new(p.y, p.x) * side } else { p * side };
+            let mut expected = None;
+            // Each bit makes one of the five zeros negative.
+            for signs in 0..32_u32 {
+                let mut zeros = 0..;
+                let signed = AGAINST_AXES.map(|p| {
+                    Vec2::from(place(p).to_array().map(|v| {
+                        let negative = v == 0.0 && signs >> zeros.next().unwrap() & 1 == 1;
+                        if v != 0.0 {
+                            v
+                        } else if negative {
+                            -0.0
+                        } else {
+                            0.0
+                        }
+                    }))
+                });
+                for order in &orders {
+                    let points: Vec<Vec2> = order
+                        .iter()
+                        .map(|p| signed[AGAINST_AXES.iter().position(|q| q == p).unwrap()])
+                        .collect();
+                    // The corners of an outline, and those of an area.
+                    let corners = hull_corners(points.clone());
+                    let hull = ConvexPolygon::hull(points.clone()).unwrap();
+                    assert_eq!((hull.points().len(), hull.area()), (4, 2.0), "{points:?}");
+                    assert_eq!(bits(&corners), bits(hull.points()), "{points:?}");
+                    let first = expected.get_or_insert_with(|| bits(&corners));
+                    assert_eq!(*first, bits(&corners), "{points:?}");
+                }
+            }
+        }
     }
 
     #[test]
