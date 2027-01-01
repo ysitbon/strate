@@ -9,7 +9,7 @@ use crate::partitions::{InteriorWalls, Policy};
 use crate::spots::Tour;
 use crate::transition::Pattern;
 
-const USAGE: &str = "usage: strate-sandbox [--layout LAYOUT] [--occlusion off|legacy|dissolve|hybrid|removal|sphere|projection] \
+const USAGE: &str = "usage: strate-sandbox [--layout LAYOUT] [--occlusion off|legacy|dissolve|hybrid|removal|cone] \
                      [--transition grain|patches|frayed] \
                      [--interior-walls dynamic|fixed|fixed-low] [--interior-wall-height METERS] \
                      [--size WIDTHxHEIGHT] [--azimuth DEGREES] [--zoom METERS] \
@@ -104,8 +104,7 @@ impl Options {
                         Some("dissolve") => Masking::Dissolve,
                         Some("hybrid") => Masking::Hybrid,
                         Some("removal") => Masking::Removal,
-                        Some("sphere") => Masking::Sphere,
-                        Some("projection") => Masking::Projection,
+                        Some("cone") => Masking::Cone,
                         _ => return Err(format!("--occlusion needs a mode\n{USAGE}")),
                     };
                     continue;

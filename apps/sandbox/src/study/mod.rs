@@ -5,12 +5,13 @@
 //! these measures into steady decisions. `section` opens the room in use. `table` carries the
 //! result out, and `system` runs it all once per frame.
 //!
-//! The treatments only differ in what they do with a building close to the figure that hides both
-//! the figure and its route: see [`Treatment`].
+//! Treatment A removes what is in the way. Treatment B, in `cone`, removes nothing: it opens
+//! everything between the camera and the figure, except the floors that `floors` keeps.
 
 mod blocks;
+mod cone;
 mod controls;
-mod radial;
+mod floors;
 mod report;
 mod section;
 mod sightlines;
@@ -21,10 +22,10 @@ mod trials;
 mod watch;
 
 pub use blocks::Blocks;
-pub use controls::{Label, label_plugin};
+pub use cone::Cone;
 #[cfg(test)]
-pub use radial::{ABOVE, IN_FRONT, TORSO};
-pub use radial::{Radial, Variant};
+pub use cone::{ABOVE, IN_FRONT, TORSO};
+pub use controls::{Label, label_plugin};
 pub use report::{HEADER, line};
 pub use system::{Study, StudySettings, plugin};
 pub use watch::Treatment;

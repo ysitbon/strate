@@ -39,7 +39,7 @@ const IMAGES: usize = 24;
 const HYBRID: Variant = Variant::new("hybrid", Masking::Hybrid);
 const OFF: Variant = Variant::new("off", Masking::Off);
 
-const VARIANTS: [Variant; 16] = [
+const VARIANTS: [Variant; 15] = [
     HYBRID,
     Variant::new("hybrid-uneven", Masking::Hybrid).clock(Clock::Uneven),
     Variant::new("hybrid-no-shadows", Masking::Hybrid).without_shadows(),
@@ -54,12 +54,11 @@ const VARIANTS: [Variant; 16] = [
     Variant::new("no-prepass", Masking::Off).without_prepass(),
     Variant::new("unlit", Masking::Off).unlit(),
     Variant::new("removal", Masking::Removal),
-    Variant::new("sphere", Masking::Sphere),
-    Variant::new("projection", Masking::Projection),
+    Variant::new("cone", Masking::Cone),
 ];
 
 /// Enough to find a place that changes. The other variants then tell why.
-const SURVEY: [Variant; 6] = [HYBRID, VARIANTS[1], OFF, VARIANTS[13], VARIANTS[14], VARIANTS[15]];
+const SURVEY: [Variant; 5] = [HYBRID, VARIANTS[1], OFF, VARIANTS[13], VARIANTS[14]];
 /// A jump settles every opening at once. Only the figure still turns for a moment.
 const SURVEY_SETTLE: u32 = 75;
 

@@ -3,7 +3,7 @@
 //! The first one, from P1, hides whole sections that meet a line of sight. The second one
 //! opens them locally, see `veil` and `dissolve`. The third one also removes or cuts whole
 //! masses, see `verdict` and `reveal`. The older ones stay available for comparison. The last
-//! three are the treatments that ADR-0004 compares with it, see `study`. Only the view changes.
+//! two are the treatments that ADR-0004 compares with it, see `study`. Only the view changes.
 //! Floors, collisions, and routes are untouched.
 
 use std::time::Instant;
@@ -20,7 +20,7 @@ use crate::ground::Ground;
 use crate::measure::Costs;
 use crate::projection::Section;
 use crate::schedule::Phase;
-use crate::study::{Treatment, Variant};
+use crate::study::Treatment;
 use crate::veil;
 
 /// Seen by the sun but not by the camera, so hidden masses still cast their shadow.
@@ -65,10 +65,8 @@ pub enum Masking {
     Hybrid,
     /// Treatment A of ADR-0004: neighbors that hide the figure and its route leave.
     Removal,
-    /// Treatment B: they stay, and open in a sphere around the figure.
-    Sphere,
-    /// The same opening, measured across the line of sight.
-    Projection,
+    /// Treatment B: a cone from the camera to the figure goes through everything.
+    Cone,
 }
 
 impl Masking {
@@ -81,8 +79,7 @@ impl Masking {
     pub fn treatment(self) -> Option<Treatment> {
         match self {
             Self::Removal => Some(Treatment::Removal),
-            Self::Sphere => Some(Treatment::Reveal(Variant::Sphere)),
-            Self::Projection => Some(Treatment::Reveal(Variant::Projected)),
+            Self::Cone => Some(Treatment::Cone),
             _ => None,
         }
     }

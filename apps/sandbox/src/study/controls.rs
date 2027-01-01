@@ -8,28 +8,17 @@ use crate::camera::ViewMode;
 use crate::explorer::Autopilot;
 use crate::occlusion::{self, Masking, OcclusionSettings};
 use crate::schedule::Phase;
-use crate::study::radial::Variant;
 use crate::study::report::summary;
 use crate::study::system::Study;
 use crate::study::watch::Treatment;
 
-/// What the keys come back to.
+/// The treatment that the keys come back to.
 #[derive(Resource, Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Choice {
-    last: Masking,
-    variant: Variant,
-}
+pub struct Choice(Masking);
 
 impl Default for Choice {
     fn default() -> Self {
-        Self { last: Masking::Sphere, variant: Variant::Sphere }
-    }
-}
-
-fn reveal(variant: Variant) -> Masking {
-    match variant {
-        Variant::Sphere => Masking::Sphere,
-        Variant::Projected => Masking::Projection,
+        Self(Masking::Cone)
     }
 }
 
@@ -37,32 +26,20 @@ impl Choice {
     /// B goes from A to B and back. From any other view, it returns to the last of the two.
     fn swapped(self, now: Masking) -> Masking {
         match now.treatment() {
-            Some(Treatment::Removal) => reveal(self.variant),
-            Some(Treatment::Reveal(_)) => Masking::Removal,
-            None => self.last,
-        }
-    }
-
-    /// N shows B, then its other variant.
-    fn varied(self, now: Masking) -> Masking {
-        match now.treatment() {
-            Some(Treatment::Reveal(Variant::Sphere)) => Masking::Projection,
-            Some(Treatment::Reveal(Variant::Projected)) => Masking::Sphere,
-            _ => reveal(self.variant),
+            Some(Treatment::Removal) => Masking::Cone,
+            Some(Treatment::Cone) => Masking::Removal,
+            None => self.0,
         }
     }
 
     /// H goes to the hybrid view and back.
     fn based(self, now: Masking) -> Masking {
-        if now.treatment().is_some() { Masking::Hybrid } else { self.last }
+        if now.treatment().is_some() { Masking::Hybrid } else { self.0 }
     }
 
     fn remember(&mut self, now: Masking) {
-        if let Some(treatment) = now.treatment() {
-            self.last = now;
-            if let Treatment::Reveal(variant) = treatment {
-                self.variant = variant;
-            }
+        if now.treatment().is_some() {
+            self.0 = now;
         }
     }
 }
@@ -75,8 +52,7 @@ pub fn name(masking: Masking) -> &'static str {
         Masking::Dissolve => "dissolve",
         Masking::Hybrid => "HYBRID baseline",
         Masking::Removal => "A  architectural removal",
-        Masking::Sphere => "B  radial reveal, world sphere",
-        Masking::Projection => "B  radial reveal, projected",
+        Masking::Cone => "B  cone from the camera to the figure",
     }
 }
 
@@ -108,8 +84,6 @@ pub fn choose(
     next.remember(now);
     let asked = if keys.just_pressed(KeyCode::KeyB) {
         next.swapped(now)
-    } else if keys.just_pressed(KeyCode::KeyN) {
-        next.varied(now)
     } else if keys.just_pressed(KeyCode::KeyH) {
         next.based(now)
     } else {
@@ -145,10 +119,7 @@ fn refresh(
     (study, blocks): (Res<Study>, Res<crate::study::Blocks>),
     mut label: Single<&mut Text, With<Label>>,
 ) {
-    let mut next = format!(
-        "camera: {}\nB: A or B   N: sphere or projected   H: hybrid baseline",
-        name(settings.masking())
-    );
+    let mut next = format!("camera: {}\nB: A or B   H: hybrid baseline", name(settings.masking()));
     if *mode == ViewMode::Player && study.treatment().is_some() {
         next = format!("{next}\n{}", summary(&study, &blocks));
     }
@@ -162,7 +133,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn keys_go_back_and_forth_and_remember_the_variant() {
+    fn keys_go_back_and_forth() {
         let mut choice = Choice::default();
         let mut now = Masking::Hybrid;
         let mut press = |key: fn(Choice, Masking) -> Masking| {
@@ -171,14 +142,10 @@ mod tests {
             choice.remember(now);
             now
         };
-        assert_eq!(press(Choice::swapped), Masking::Sphere, "the preferred candidate comes first");
+        assert_eq!(press(Choice::swapped), Masking::Cone, "the preferred candidate comes first");
         assert_eq!(press(Choice::swapped), Masking::Removal);
         assert_eq!(press(Choice::based), Masking::Hybrid);
         assert_eq!(press(Choice::based), Masking::Removal);
-        assert_eq!(press(Choice::varied), Masking::Sphere);
-        assert_eq!(press(Choice::varied), Masking::Projection);
-        assert_eq!(press(Choice::swapped), Masking::Removal);
-        assert_eq!(press(Choice::swapped), Masking::Projection, "the variant is kept");
-        assert_eq!(press(Choice::varied), Masking::Sphere);
+        assert_eq!(press(Choice::swapped), Masking::Cone);
     }
 }

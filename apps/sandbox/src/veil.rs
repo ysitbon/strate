@@ -21,7 +21,7 @@ use crate::projection::Section;
 use crate::region::{Ease, Region, RegionSettings, depth_inside};
 use crate::reveal::Slot;
 use crate::schedule::Phase;
-use crate::study::Study;
+use crate::study::{Study, StudySettings};
 use crate::verdict::Masses;
 use crate::zoom::Zoom;
 
@@ -94,7 +94,8 @@ pub fn veil(
     mode: Res<ViewMode>,
     masking: Res<OcclusionSettings>,
     easing: Res<RegionSettings>,
-    (shape, zoom, study): (Res<DissolveSettings>, Res<Zoom>, Res<Study>),
+    (shape, zoom): (Res<DissolveSettings>, Res<Zoom>),
+    (study, trial): (Res<Study>, Res<StudySettings>),
     region: Res<Region>,
     explorer: Single<&Explorer>,
     camera: Single<&Transform, With<Camera3d>>,
@@ -105,15 +106,24 @@ pub fn veil(
 ) {
     let start = Instant::now();
     if *mode == ViewMode::Player && masking.masking().treatment().is_some() {
-        // The opening of a treatment only asks which parts it may go through. It applies at once:
-        // a section that is no blocker any more closes in the same frame.
+        // The cone goes through every part but the floors in use. Those fade when it reaches them.
         let ground = Ground::under(&world.0.map, explorer.footing);
         candidates.0 = 0;
         for (section, slot, mut veil, mut tag) in &mut sections {
             let protected = ground.holds(section);
             let open = !protected && study.opens(section.mass);
             candidates.0 += usize::from(open);
-            veil.set_if_neq(if open { Veil::OPEN } else { Veil::default() });
+            let mut next = *veil;
+            if study.is_at_once() || protected {
+                next = if open { Veil::OPEN } else { Veil::default() };
+            } else {
+                next.tight = Ease::default();
+                next.strength.advance(open, &trial.floors, time.delta_secs());
+                if next.strength.is_closed() {
+                    next = Veil::default();
+                }
+            }
+            veil.set_if_neq(next);
             let free = [NOT_A_BOX; 3];
             tag.set_if_neq(MeshTag::new(veil.tag(*slot, protected, Bulk::Massive, free)));
         }

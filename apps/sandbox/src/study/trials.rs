@@ -28,7 +28,7 @@ use crate::study::watch::Stuck;
 use crate::verdict::Masses;
 use crate::zoom::Zoom;
 
-const TRIAL: [Masking; 3] = [Masking::Removal, Masking::Sphere, Masking::Projection];
+const TRIAL: [Masking; 2] = [Masking::Removal, Masking::Cone];
 const STOREY: f32 = 3.2;
 /// Height of a street of its own. Slabs of the world below do not matter there.
 const STREET: f32 = 0.0;
@@ -138,7 +138,9 @@ fn a_low_wall_only_hides_the_figure() {
         walk(&mut app, Vec2::Y, 60);
         assert!(!study(&app).watch().is_severe());
         assert_eq!(altered(&mut app), set([]), "{masking:?}");
-        assert!(study(&app).radial().is_none(), "nothing opens around the figure");
+        let [left, _] = study(&app).outcome().after;
+        // Treatment A leaves it to the silhouette. The cone goes through the wall.
+        assert_eq!(left == 0.0, masking == Masking::Cone, "{masking:?} {left}");
     }
 }
 
@@ -166,11 +168,9 @@ fn an_alley_is_severe_from_three_to_twenty_storeys() {
                     assert_eq!(gone, set(["tower/body"]), "{case}");
                     assert!(after[0] == 0.0 && after[1] < 0.1, "{case}: {after:?}");
                 }
-                _ => assert_eq!(gone, set([]), "{case}: the radial reveal removes nothing"),
+                _ => assert_eq!(gone, set([]), "{case}: the cone removes nothing"),
             }
-            if masking == Masking::Projection {
-                assert!(after[0] == 0.0 && !study(&app).outcome().missed, "{case}: {after:?}");
-            }
+            assert_eq!(after[0], 0.0, "{case}");
         }
     }
 }
@@ -211,14 +211,17 @@ fn stacked_blockers_leave_the_background_alone() {
         let gone = altered(&mut app);
         let expected = match masking {
             Masking::Removal => set(["near/body", "second/body"]),
-            _ => set(["second/body"]),
+            _ => set([]),
         };
         assert_eq!(gone, expected, "{masking:?}");
         let masses = app.world().resource::<Masses>();
         let open = masses.structure.parts().filter(|p| study(&app).opens(p.id));
         let open: BTreeSet<String> = open.map(|p| p.name.clone()).collect();
-        let reveals = masking != Masking::Removal;
-        assert_eq!(open, if reveals { set(["near/body"]) } else { set([]) });
+        let all = ["facade/body", "ground/bed", "near/body", "rear/body", "second/body"];
+        let cone = masking == Masking::Cone;
+        assert_eq!(open, if cone { set(all) } else { set([]) }, "all but the street in use");
+        // Behind the figure the cone has nothing to open: see the tests of `cone`.
+        assert_eq!(study(&app).outcome().after[0], 0.0, "{masking:?}");
         // The same while walking, and once stopped again.
         walk(&mut app, Vec2::Y, 50);
         run(&mut app, 60);
@@ -229,7 +232,7 @@ fn stacked_blockers_leave_the_background_alone() {
 }
 
 #[test]
-fn a_facade_out_of_reach_escapes_the_sphere_and_not_the_projection() {
+fn the_cone_goes_through_a_facade_however_far() {
     // A low step brings the building next to the figure. Its facade stands nine meters away.
     let street = || {
         [
@@ -237,14 +240,12 @@ fn a_facade_out_of_reach_escapes_the_sphere_and_not_the_projection() {
             solid("mass/body", Role::Volume, [12.0, -0.5, -16.0], [15.0, 40.0, 26.0]),
         ]
     };
-    let missed = TRIAL.map(|masking| {
+    for masking in TRIAL {
         let mut app = town(masking, street());
         run(&mut app, 60);
         assert_eq!(blockers(&app), set(["mass"]), "{masking:?}");
-        let outcome = study(&app).outcome();
-        (outcome.missed, outcome.after[0])
-    });
-    assert_eq!(missed, [(false, 0.0), (true, 1.0), (false, 0.0)]);
+        assert_eq!(study(&app).outcome().after[0], 0.0, "{masking:?}");
+    }
 }
 
 #[test]
@@ -267,14 +268,8 @@ fn a_switch_changes_neither_the_figure_nor_the_camera() {
         let mut app = app_in(layout, Masking::Hybrid);
         run(&mut app, 60);
         let pose = (footing(&mut app), camera_view(&mut app));
-        let keys = [KeyCode::KeyB, KeyCode::KeyB, KeyCode::KeyN, KeyCode::KeyN, KeyCode::KeyH];
-        let shown = [
-            Masking::Sphere,
-            Masking::Removal,
-            Masking::Sphere,
-            Masking::Projection,
-            Masking::Hybrid,
-        ];
+        let keys = [KeyCode::KeyB, KeyCode::KeyB, KeyCode::KeyB, KeyCode::KeyH];
+        let shown = [Masking::Cone, Masking::Removal, Masking::Cone, Masking::Hybrid];
         for (key, masking) in keys.into_iter().zip(shown) {
             hold(&mut app, key, 1);
             assert_eq!(app.world().resource::<OcclusionSettings>().masking(), masking);
@@ -323,6 +318,8 @@ fn holds_together(app: &mut App) {
     let blocks = app.world().resource::<Blocks>();
     for &i in blocks.furnished(feet.surface) {
         assert_eq!(study.fate(i), None, "{:?}", masses.assembly.parts()[i]);
+    }
+    for &i in blocks.floor(feet.surface) {
         assert!(!study.opens(masses.assembly.parts()[i]));
     }
     let gone: Vec<usize> =
@@ -362,7 +359,7 @@ fn the_exterior_stairs_of_the_relief_hold_both_ways() {
                 let district = District::of(Layout::Relief);
                 let center = district.map.surface_named(way[0]).unwrap().center();
                 follow(Masking::Removal, (way[0], [center.x, center.z]), &way);
-                follow(Masking::Projection, (way[0], [center.x, center.z]), &way);
+                follow(Masking::Cone, (way[0], [center.x, center.z]), &way);
             });
         }
     });
@@ -404,7 +401,7 @@ fn a_full_turn_never_takes_the_footing_away() {
     std::thread::scope(|scope| {
         for (name, at) in places {
             scope.spawn(move || {
-                let mut app = app_in(Layout::Relief, Masking::Projection);
+                let mut app = app_in(Layout::Relief, Masking::Cone);
                 let map = &app.world().resource::<LogicalWorld>().0.map;
                 let center = map.surface_named(name).unwrap().center();
                 let at = if at == [0.0, 0.0] { [center.x, center.z] } else { at };
@@ -418,7 +415,7 @@ fn a_full_turn_never_takes_the_footing_away() {
                         turn(&mut app, ORIGINAL + step as f32 * 3.0);
                         holds_together(&mut app);
                     }
-                    switch(&mut app, Masking::Projection);
+                    switch(&mut app, Masking::Cone);
                 }
             });
         }
@@ -428,7 +425,7 @@ fn a_full_turn_never_takes_the_footing_away() {
 /// Rooms of the scale layout, with the level of their ceiling.
 #[test]
 fn a_room_opens_at_its_own_ceiling_whatever_the_camera_does() {
-    let mut app = app_in(Layout::Scale, Masking::Sphere);
+    let mut app = app_in(Layout::Scale, Masking::Cone);
     let rooms = [
         ("residence/hall", 6.4),
         ("residence/flat/living", 6.4),
@@ -455,7 +452,7 @@ fn a_room_opens_at_its_own_ceiling_whatever_the_camera_does() {
             turn(&mut app, step as f32 * 45.0);
             zoom(&mut app, [-0.8, 0.0, 0.8][step % 3]);
             assert_eq!(cuts(&app), first, "{name}, step {step}");
-            assert!(study(&app).radial().is_none() && blockers(&app).is_empty(), "{name}");
+            assert!(blockers(&app).is_empty(), "{name}");
             holds_together(&mut app);
         }
         zoom(&mut app, 0.0);
@@ -491,7 +488,7 @@ fn what_is_lower_than_the_ceiling_keeps_its_height() {
 
 #[test]
 fn a_climb_changes_storey_once_even_when_it_hesitates() {
-    let mut app = app_in(Layout::Scale, Masking::Projection);
+    let mut app = app_in(Layout::Scale, Masking::Cone);
     let map = &app.world().resource::<LogicalWorld>().0.map;
     let bottom = map.surface_named("residence/hall").unwrap().center();
     place(&mut app, "residence/hall", bottom.x, bottom.z);
@@ -518,7 +515,6 @@ fn a_climb_changes_storey_once_even_when_it_hesitates() {
             }
             ceilings.push(ceiling);
         }
-        assert!(study(&app).radial().is_none());
     }
     assert!(route.is_done(), "stopped at {:?}", footing(&mut app));
     assert!(ceilings.windows(2).all(|w| w[0] != w[1]) && ceilings.len() <= 4, "{ceilings:?}");
@@ -538,6 +534,41 @@ fn what_no_treatment_resolves_is_reported() {
     assert!(study(&app).outcome().after[0] > 0.9);
 }
 
+#[test]
+fn nothing_between_the_camera_and_the_figure_hides_it() {
+    const WORKERS: usize = 4;
+    let found = std::sync::Mutex::new(Vec::new());
+    std::thread::scope(|scope| {
+        for (layout, worker) in [Layout::Scale, Layout::Relief]
+            .into_iter()
+            .flat_map(|layout| (0..WORKERS).map(move |worker| (layout, worker)))
+        {
+            let found = &found;
+            scope.spawn(move || {
+                let mut app = app_in(layout, Masking::Cone);
+                let map = &app.world().resource::<LogicalWorld>().0.map;
+                let floors = map.surfaces().iter().skip(worker).step_by(WORKERS);
+                let floors: Vec<(String, Vec3)> =
+                    floors.map(|s| (s.name.clone(), s.center())).collect();
+                for (name, at) in floors {
+                    place(&mut app, &name, at.x, at.z);
+                    for side in 0..8 {
+                        turn(&mut app, ORIGINAL + side as f32 * 45.0);
+                        run(&mut app, 40);
+                        let [figure, _] = study(&app).outcome().after;
+                        if figure > 0.2 {
+                            let case = format!("{layout:?} {name} side {side}: {figure:.2}");
+                            found.lock().unwrap().push(case);
+                        }
+                    }
+                }
+            });
+        }
+    });
+    let found = found.into_inner().unwrap();
+    assert!(found.is_empty(), "{} views\n{}", found.len(), found.join("\n"));
+}
+
 /// Prints what stays hidden on every floor, from eight sides and at three distances.
 ///
 /// `cargo test --release -p strate-sandbox every_side -- --ignored --nocapture`
@@ -545,8 +576,8 @@ fn what_no_treatment_resolves_is_reported() {
 #[ignore = "a survey to read, not a check"]
 fn every_side_of_every_floor() {
     const SIDES: usize = 8;
-    println!("| Layout | Treatment | Views | Severe | Still hidden | No side helps | Missed |");
-    println!("|---|---|---|---|---|---|---|");
+    println!("| Layout | Treatment | Views | Severe | Still hidden | No side helps |");
+    println!("|---|---|---|---|---|---|");
     std::thread::scope(|scope| {
         for layout in [Layout::Scale, Layout::Relief] {
             for masking in TRIAL {
@@ -562,7 +593,7 @@ fn survey(layout: Layout, masking: Masking, sides: usize) {
     let map = &app.world().resource::<LogicalWorld>().0.map;
     let floors: Vec<(String, Vec3)> =
         map.surfaces().iter().map(|s| (s.name.clone(), s.center())).collect();
-    let [mut views, mut severe, mut hidden, mut missed, mut inside, mut shut] = [0; 6];
+    let [mut views, mut severe, mut hidden, mut inside, mut shut] = [0; 5];
     let mut causes: BTreeMap<String, usize> = BTreeMap::new();
     let mut lost = Vec::new();
     for (name, at) in &floors {
@@ -577,7 +608,6 @@ fn survey(layout: Layout, masking: Masking, sides: usize) {
                 let (watch, outcome) = (study(&app).watch(), study(&app).outcome());
                 views += 1;
                 severe += usize::from(watch.is_severe());
-                missed += usize::from(outcome.missed);
                 let still = outcome.after[0] > 0.6 && outcome.after[1] > 0.6;
                 blind += usize::from(still);
                 let indoors = study(&app).room().is_some();
@@ -603,11 +633,10 @@ fn survey(layout: Layout, masking: Masking, sides: usize) {
     }
     let percent = |n: usize| 100.0 * n as f32 / views as f32;
     println!(
-        "| {layout:?} | {masking:?} | {views} | {:.1}% | {:.1}% | {} | {:.1}% |\n{lost:?}\nindoors {shut}/{inside}, outdoors {}/{}\n{causes:?}",
+        "| {layout:?} | {masking:?} | {views} | {:.1}% | {:.1}% | {} |\n{lost:?}\nindoors {shut}/{inside}, outdoors {}/{}\n{causes:?}",
         percent(severe),
         percent(hidden),
         lost.len(),
-        percent(missed),
         hidden - shut,
         views - inside,
     );

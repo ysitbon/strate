@@ -16,7 +16,7 @@ use crate::occlusion::OcclusionSettings;
 use crate::region::{LOBES, Lobe, Region};
 use crate::reveal::{Reveal, SLOTS, Shown};
 use crate::schedule::Phase;
-use crate::study::{Radial, Study, Variant};
+use crate::study::{Cone, Study};
 use crate::transition::Pattern;
 use crate::zoom::Zoom;
 
@@ -194,7 +194,7 @@ fn upload(
     // Only one of them has rows at a time.
     let masses: Vec<Shown> = reveal.shown().chain(study.shown()).collect();
     let shade = if study.treatment().is_some() { STUDY_SHADE } else { SECTION_SHADE };
-    let radial = study.radial();
+    let cone = study.cone();
     if let Some(mut buffer) = buffers.get_mut(&shared.0.mask) {
         buffer.clear();
         buffer.extend_from_slice(&encode(
@@ -203,7 +203,7 @@ fn upload(
             &settings,
             zoom.opening(),
             *paint,
-            (radial, shade),
+            (cone, shade),
         ));
     }
 }
@@ -225,18 +225,18 @@ fn encode(
     settings: &DissolveSettings,
     opening: f32,
     paint: Paint,
-    (radial, shade): (Option<Radial>, f32),
+    (cone, shade): (Option<Cone>, f32),
 ) -> Vec<[f32; 4]> {
     let [inner, outer] = settings.radii(opening);
     let mut rows = Vec::with_capacity(ROWS);
     rows.push([inner, outer, TIGHT, lobes.len() as f32]);
     let softness = settings.pattern.softness();
     rows.push([settings.noise_intensity, settings.noise_scale, f32::from(paint as u8), softness]);
-    let (at, [clear, rim], weight, across) = radial.map_or((Vec3::ZERO, [0.0; 2], 0.0, 0.0), |r| {
-        (r.torso, r.radii, r.weight, f32::from(u8::from(r.variant == Variant::Projected)))
-    });
-    rows.push([at.x, at.y, at.z, weight]);
-    rows.push([clear, rim, across, shade]);
+    let on = f32::from(u8::from(cone.is_some()));
+    let Cone { torso, radii: [clear, rim] } =
+        cone.unwrap_or(Cone { torso: Vec3::ZERO, radii: [0.0; 2] });
+    rows.push([torso.x, torso.y, torso.z, on]);
+    rows.push([clear, rim, shade, 0.0]);
     for lobe in lobes {
         let [a, b] = lobe.ends;
         rows.push([a.x, a.y, a.z, lobe.scale[0]]);

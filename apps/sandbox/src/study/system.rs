@@ -1,6 +1,6 @@
 //! Runs the shared policy once per frame, then the treatment in use.
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::Instant;
 
 use bevy::ecs::system::SystemParam;
@@ -17,12 +17,13 @@ use crate::measure::Costs;
 use crate::occlusion::OcclusionSettings;
 use crate::preview::look_ahead;
 use crate::projection::{self, Projection, Section};
-use crate::region::{Ease, Region, Timing};
+use crate::region::{Region, Timing};
 use crate::reveal::{self, Shown, Slot};
 use crate::schedule::Phase;
 use crate::study::blocks::{BlockId, Blocks, Obstacle};
+use crate::study::cone::{Cone, TORSO};
 use crate::study::controls;
-use crate::study::radial::{Radial, TORSO};
+use crate::study::floors::Floors;
 use crate::study::section::{Fate, Room};
 use crate::study::sightlines::{Mask, Reading, Targets};
 use crate::study::table::Table;
@@ -35,12 +36,12 @@ const STRIDE: f32 = 0.05;
 /// A room just left only opens again after this many meters. Pausing on a threshold or turning
 /// back on a landing changes nothing.
 const TURN_BACK: f32 = 0.5;
-/// A blocker that opens this much on a line of sight no longer hides what is behind it.
+/// What opens this much on a line of sight no longer hides what is behind it.
 const CLEAR: f32 = 0.5;
 /// A camera this close to the inside of a face is in the solid, in meters.
 const INSIDE: f32 = 0.1;
 
-/// Starting values of the trial. The treatments share everything but the last two.
+/// Starting values of the trial.
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
 pub struct StudySettings {
     pub limits: Limits,
@@ -48,10 +49,10 @@ pub struct StudySettings {
     pub reach: f32,
     /// Pace of buildings that leave, and of storeys that open.
     pub timing: Timing,
-    /// Radii of the opening of treatment B, in meters: fully clear, then untouched.
+    /// Radii of the cone at the depth of the figure, in meters: fully clear, then untouched.
     pub radii: [f32; 2],
-    /// Pace of that opening.
-    pub opening: Timing,
+    /// Pace of a floor that the cone goes through once it hides the figure.
+    pub floors: Timing,
 }
 
 impl Default for StudySettings {
@@ -61,7 +62,7 @@ impl Default for StudySettings {
             reach: 7.0,
             timing: Timing { fade_out: 0.25, fade_in: 0.35, return_delay: 0.0 },
             radii: [4.0, 7.0],
-            opening: Timing { fade_out: 0.2, fade_in: 0.35, return_delay: 0.0 },
+            floors: Timing { fade_out: 0.2, fade_in: 0.35, return_delay: 0.0 },
         }
     }
 }
@@ -73,8 +74,6 @@ pub struct Outcome {
     pub before: [f32; 2],
     /// The same after the treatment in use.
     pub after: [f32; 2],
-    /// The opening leaves the figure hidden behind a confirmed blocker.
-    pub missed: bool,
 }
 
 /// What leaves with a block, as long as it has to.
@@ -103,9 +102,9 @@ pub struct Study {
     /// Room that the ceiling was last opened for.
     opened_for: Option<SpaceId>,
     table: Table,
-    /// Parts that the opening may go through.
-    open: HashSet<PartId>,
-    opening: Ease,
+    floors: Floors,
+    /// Whether this frame shows its result at once.
+    at_once: bool,
     torso: Vec3,
     radii: [f32; 2],
     stuck: BTreeMap<Stuck, Option<Obstacle>>,
@@ -140,25 +139,29 @@ impl Study {
         self.plan.len()
     }
 
-    /// Whether the opening may go through a part.
+    /// Whether the cone goes through a part.
     pub fn opens(&self, part: PartId) -> bool {
-        self.open.contains(&part)
+        self.treatment == Some(Treatment::Cone) && !self.floors.keeps(part)
+    }
+
+    /// Whether nothing has to fade in this frame: after a cut, or a switch.
+    pub fn is_at_once(&self) -> bool {
+        self.at_once
     }
 
     #[cfg(test)]
     pub fn is_settled(&self) -> bool {
-        self.table.is_settled() && (self.opening.is_open() || self.opening.is_closed())
+        self.table.is_settled()
     }
 
     pub fn shown(&self) -> impl Iterator<Item = Shown> + '_ {
         self.table.shown()
     }
 
-    /// The opening of treatment B, closed most of the time.
-    pub fn radial(&self) -> Option<Radial> {
-        let Some(Treatment::Reveal(variant)) = self.treatment else { return None };
-        let weight = self.opening.weight();
-        (weight > 0.0).then_some(Radial { variant, torso: self.torso, radii: self.radii, weight })
+    /// The cone of treatment B.
+    pub fn cone(&self) -> Option<Cone> {
+        let on = self.treatment == Some(Treatment::Cone);
+        on.then_some(Cone { torso: self.torso, radii: self.radii })
     }
 
     /// Requests that the table of transitions had no room for.
@@ -268,11 +271,15 @@ pub fn update(
         study.looked = Some([eye, feet]);
         study.look(&input, eye);
     }
+    let stepped = look || switched || study.floors.is_waiting();
+    if stepped {
+        study.floors.follow(&input.masses, seconds, cut || switched);
+    }
     let weighed = look || study.watch.is_waiting();
     if weighed {
         study.watch.follow(&input.settings.limits, &study.reading, seconds, cut);
     }
-    let decided = look || switched || (weighed && study.watch.is_changing());
+    let decided = stepped || (weighed && study.watch.is_changing());
     if decided {
         study.decide(&input, treatment);
     }
@@ -284,17 +291,9 @@ pub fn update(
         }
         (study.table, study.plan) = default();
     }
+    study.at_once = now;
     study.carry_out(&input, now, feet.y, &mut sections);
     study.table.advance(&input.settings.timing, if now { 0.0 } else { seconds });
-    let wanted = matches!(treatment, Treatment::Reveal(_)) && study.watch.is_severe();
-    if now {
-        study.opening = if wanted { Ease::OPEN } else { Ease::default() };
-    } else {
-        study.opening.advance(wanted, &input.settings.opening, seconds);
-    }
-    if study.opening.is_closed() {
-        study.open.clear();
-    }
     if study.table.is_loose() {
         study.table.tidy(sections.iter_mut().map(|(_, slot)| slot));
     }
@@ -369,10 +368,12 @@ impl Study {
             let next = next.filter(|(id, level)| Room::shows(level - feet.y, shown(*id)));
             floors.extend(next.map(|(id, _)| id));
         }
+        let own = footing.surface;
+        self.floors.look((masses, blocks), own, &floors, (&self.reading.targets, eye));
         self.kept = floors.iter().flat_map(|id| blocks.furnished(*id)).copied().collect();
     }
 
-    /// Chooses what every part does, and what the opening goes through.
+    /// Chooses what every part does. The cone removes nothing but the storeys above a room.
     fn decide(&mut self, input: &Input, treatment: Treatment) {
         let Input { masses, blocks, .. } = input;
         let level = self.reading.targets.lowest();
@@ -380,7 +381,7 @@ impl Study {
         let far: BTreeSet<BlockId> = self.watch.far().collect();
         let near: BTreeSet<BlockId> = self.watch.blockers().collect();
         let wanted: BTreeSet<BlockId> =
-            far.iter().copied().chain(near.iter().copied().filter(|_| removal)).collect();
+            far.iter().chain(&near).copied().filter(|_| removal).collect();
         self.leaving.retain(|id, _| wanted.contains(id));
         self.stuck.clear();
         let mut plan: BTreeMap<usize, (Fate, Reason)> = BTreeMap::new();
@@ -405,24 +406,6 @@ impl Study {
                 }
             }
             self.leaving.insert(id, Leaving { level });
-        }
-        if let Treatment::Reveal(_) = treatment {
-            let carriers = blocks.carriers(masses, &self.kept);
-            let ids = masses.assembly.parts();
-            if self.watch.is_severe() {
-                let parts = near.iter().flat_map(|id| &blocks.get(*id).parts);
-                let may = parts.filter(|i| !self.kept.contains(i) && !carriers.contains(i));
-                self.open = may.map(|i| ids[*i]).collect();
-            } else {
-                // While it closes, only what is still in the way keeps its opening.
-                let blocked = &self.reading.blocks;
-                self.open.retain(|part| {
-                    let block = masses.assembly.index(*part).and_then(|i| blocks.building(i));
-                    block.is_some_and(|block| blocked.contains_key(&block))
-                });
-            }
-        } else {
-            self.open.clear();
         }
         self.proposed = plan;
     }
@@ -475,15 +458,9 @@ impl Study {
     fn judge(&mut self, input: &Input, eye: Vec3) {
         let reading = &self.reading;
         let (masses, blocks) = (&input.masses, &input.blocks);
-        let opening = match self.treatment {
-            Some(Treatment::Reveal(variant)) if self.watch.is_severe() => {
-                Some(Radial { variant, torso: self.torso, radii: self.radii, weight: 1.0 })
-            }
-            _ => None,
-        };
+        let cone = self.cone();
         let ids = masses.assembly.parts();
-        let near: BTreeSet<BlockId> = self.watch.blockers().collect();
-        let (mut rest, mut closed): (Mask, Mask) = (0, 0);
+        let mut rest: Mask = 0;
         reading.targets.cross(
             masses,
             eye,
@@ -500,36 +477,32 @@ impl Study {
                 }
                 // A solid is seen by the face that the camera looks at, the last one on the way
                 // out. Its far side does not show.
-                let open = opening.is_some_and(|radial| {
-                    self.open.contains(&ids[i]) && radial.opening(eye, outer) > CLEAR
+                let open = cone.is_some_and(|cone| {
+                    !self.floors.keeps(ids[i]) && cone.opening(eye, outer) > CLEAR
                 });
                 if drawn && !open {
                     rest |= 1 << line;
-                    if blocks.building(i).is_some_and(|b| near.contains(&b)) {
-                        closed |= 1 << line;
-                    }
                 }
             },
         );
         let after = reading.shares(rest);
-        self.outcome = Outcome {
-            before: reading.shares(Watch::rest(reading, &BTreeSet::new())),
-            after,
-            missed: opening.is_some() && reading.shares(closed)[0] > CLEAR,
-        };
+        self.outcome =
+            Outcome { before: reading.shares(Watch::rest(reading, &BTreeSet::new())), after };
         let limits = &input.settings.limits;
         let hidden = |[body, route]: [f32; 2]| body > limits.body[0] && route > limits.route[0];
         self.stuck.remove(&Stuck::Ground);
         self.stuck.remove(&Stuck::Walls);
         self.stuck.remove(&Stuck::Remains);
-        if self.room.is_some() {
+        if cone.is_some() {
+            // It goes through walls and ground alike.
+        } else if self.room.is_some() {
             if hidden(after) {
                 self.stuck.insert(Stuck::Walls, None);
             }
         } else if hidden(reading.shares(reading.ground)) {
             self.stuck.insert(Stuck::Ground, None);
         }
-        let explained = !self.stuck.is_empty() || self.outcome.missed || self.watch.is_waiting();
+        let explained = !self.stuck.is_empty() || self.watch.is_waiting();
         if hidden(after) && !explained {
             self.stuck.insert(Stuck::Remains, None);
         }

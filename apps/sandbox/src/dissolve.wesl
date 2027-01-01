@@ -57,8 +57,8 @@ const SLOT_SHIFT: u32 = 23u;
 // A solid that leaves a target this far on the near side cannot hide it.
 const CLEAR: vec2<f32> = vec2(0.05, 0.3);
 
-// The opening of a treatment of ADR-0004, mirrored by `study/radial.rs`. Height of the torso, then
-// where the opening fades in: in front of the figure, and above the ground under its feet.
+// The cone of ADR-0004, mirrored by `study/cone.rs`. Height of the torso, then where the opening
+// fades in: in front of the figure, and above the ground under its feet.
 const TORSO: f32 = 1.1;
 const IN_FRONT: vec2<f32> = vec2(0.05, 0.25);
 const ABOVE: vec2<f32> = vec2(0.05, 0.25);
@@ -83,11 +83,10 @@ struct Mask {
     shape: vec4<f32>,
     // Noise intensity, pixels per noise cell, diagnostic view, softness of the band.
     grain: vec4<f32>,
-    // Torso of the figure, then how open the radial opening is.
+    // Torso of the figure, then 1 when a cone opens the way to it.
     torso: vec4<f32>,
-    // Its inner and outer radius, 1 when it is measured across the line of sight, then the shade of
-    // what a cut shows.
-    radial: vec4<f32>,
+    // Its inner and outer radius at the depth of the figure, then the shade of what a cut shows.
+    cone: vec4<f32>,
     lobes: array<Lobe, 20>,
     // Two rows for each mass: reason and share gone with the upper plane, then the level where
     // the pattern lies still with the lower plane.
@@ -362,18 +361,16 @@ fn opening(instance: u32, shape: vec4<f32>, lobe: Lobe, eye: vec3<f32>, ray: vec
     return open * (1.0 - smoothstep(CLEAR.x, CLEAR.y, clearance(instance, eye, target_point)));
 }
 
-// Share of a fragment that the radial opening takes, if its part may open at all.
+// Share of a fragment that the cone takes, if its part may open at all.
 @if(!PREPASS_PIPELINE || PREPASS_FRAGMENT)
-fn radial_opening(torso: vec4<f32>, shape: vec4<f32>, eye: vec3<f32>, ray: vec3<f32>, point: vec3<f32>) -> f32 {
+fn cone_opening(torso: vec4<f32>, shape: vec4<f32>, eye: vec3<f32>, ray: vec3<f32>, point: vec3<f32>) -> f32 {
     let toward = torso.xyz - eye;
-    let across = length(toward - ray * dot(toward, ray));
-    let distance = select(length(point - torso.xyz), across, shape.z > 0.5);
-    let cover = 1.0 - smoothstep(shape.x, shape.y, distance);
+    let cover = 1.0 - smoothstep(shape.x, shape.y, length(toward - ray * dot(toward, ray)));
     // Nothing at the depth of the figure or behind it, nor below its ground.
     let depth = length(toward) - dot(point - eye, normalize(toward));
     let flat_depth = dot(torso.xz - point.xz, normalize(ray.xz));
     let front = smoothstep(IN_FRONT.x, IN_FRONT.y, depth) * smoothstep(IN_FRONT.x, IN_FRONT.y, flat_depth);
-    return torso.w * cover * front * smoothstep(ABOVE.x, ABOVE.y, point.y - (torso.y - TORSO));
+    return cover * front * smoothstep(ABOVE.x, ABOVE.y, point.y - (torso.y - TORSO));
 }
 
 @if(!PREPASS_PIPELINE || PREPASS_FRAGMENT)
@@ -395,9 +392,9 @@ fn look(instance: u32, frag_coord: vec2<f32>, point: vec3<f32>) -> Look {
 @else
     let torso = mask.torso;
 @if(BINDLESS)
-    let radial = masks[index].radial;
+    let cone = masks[index].cone;
 @else
-    let radial = mask.radial;
+    let cone = mask.cone;
     var out = Look(0.0, false, false, point, true, u32(grain.z), 0u);
     let tag = get_tag(instance);
     let strength = f32(tag & 0xffu) / 255.0;
@@ -429,7 +426,7 @@ fn look(instance: u32, frag_coord: vec2<f32>, point: vec3<f32>) -> Look {
         }
     }
     if torso.w > 0.0 && strength > 0.0 {
-        out.removal = max(out.removal, radial_opening(torso, radial, eye, ray, point));
+        out.removal = max(out.removal, cone_opening(torso, cone, eye, ray, point));
     }
     let opened = out.removal * strength;
     let band = band_at(instance, mass, grain.w, point, ray);
@@ -477,9 +474,9 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
 @if(!PREPASS_PIPELINE)
 fn section_shade(instance: u32) -> f32 {
 @if(BINDLESS)
-    return masks[dissolve_indices[mesh[instance].material_and_lightmap_bind_group_slot & 0xffffu].mask].radial.w;
+    return masks[dissolve_indices[mesh[instance].material_and_lightmap_bind_group_slot & 0xffffu].mask].cone.z;
 @else
-    return mask.radial.w;
+    return mask.cone.z;
 }
 
 @if(!PREPASS_PIPELINE)

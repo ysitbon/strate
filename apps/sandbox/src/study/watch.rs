@@ -3,24 +3,22 @@
 //! A building further away than a neighbor leaves as soon as it is in the way for a moment. What
 //! remains is then measured alone. Neighbors only count as a severe obstruction when, together,
 //! they hide both the figure and the ground around it for long enough. Every threshold has a
-//! second value for the way back, and none of them depends on the treatment: A and B always agree
-//! on what the problem is.
+//! second value for the way back, and none of them depends on what has already left.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use bevy::prelude::*;
 
 use crate::study::blocks::BlockId;
-use crate::study::radial::Variant;
 use crate::study::sightlines::{Mask, Reading};
 
-/// What to do with the neighbors that hide the figure and its route.
+/// How the figure stays in sight.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Treatment {
-    /// A. They leave, each as a whole.
+    /// A. The buildings that hide it and its route leave, each as a whole.
     Removal,
-    /// B. They stay, and open around the torso of the figure.
-    Reveal(Variant),
+    /// B. They stay. A cone from the camera to the figure goes through everything.
+    Cone,
 }
 
 /// When to act. The first value of a pair enters a state, and the second one leaves it.
@@ -61,14 +59,22 @@ impl Default for Limits {
 
 /// A state that only changes once the opposite was asked for long enough.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-struct Steady {
+pub struct Steady {
     on: bool,
     /// Seconds since the other state was first asked for.
     against: f32,
 }
 
 impl Steady {
-    fn follow(&mut self, asked: bool, dwell: [f32; 2], seconds: f32, at_once: bool) {
+    pub fn is_on(self) -> bool {
+        self.on
+    }
+
+    pub fn is_waiting(self) -> bool {
+        self.against > 0.0
+    }
+
+    pub fn follow(&mut self, asked: bool, dwell: [f32; 2], seconds: f32, at_once: bool) {
         if asked == self.on {
             self.against = 0.0;
             return;
@@ -192,7 +198,7 @@ impl Watch {
 
     /// Whether a wait is running, so that the next frame may decide otherwise without any move.
     pub fn is_waiting(&self) -> bool {
-        let waits = |s: &Steady| s.against > 0.0;
+        let waits = |s: &Steady| s.is_waiting();
         waits(&self.severe) || self.far.values().any(waits) || self.blockers.values().any(waits)
     }
 
