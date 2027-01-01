@@ -22,7 +22,7 @@
 | P1.8 | Navigate a second district with loops at several heights | Controller traces, closures, first-time player walkthrough |
 | P2 | Generate varied routes and histories with the same checks | Reproducible seeds, distinct topology and honest fallback counts |
 
-P1.5 and P1.6 are the baselines. P1.6.1 is [delivered](p1-6-1-results.md): the project owner tested it by hand and no longer saw the flicker they had reported. P1.6.2 is [accepted](p1-6-2-results.md) for its picture. P1.6.2b is [accepted](p1-6-2b-results.md) for its picture and its feel. P1.6.2c is [visually accepted with known limitations](p1-6-2c-results.md). Two issues older than the zoom [remain open](p1-6-2c-results.md#open-issues) and wait for P1.7D. P1.6.3 comes next. Deliver each subsequent slice in a separate runnable PR. Keep P1 as the default and `--layout scale` reproducible. Preserve the reference tests, controls and scripted comparisons. Keep the study in plain gray so geometry and circulation carry the design. District examples and dimensions belong to the demo. They impose no names, floor grid or size limits on the engine.
+P1.5 and P1.6 are the baselines. P1.6.1 is [delivered](p1-6-1-results.md): the project owner tested it by hand and no longer saw the flicker they had reported. P1.6.2 is [accepted](p1-6-2-results.md) for its picture. P1.6.2b is [accepted](p1-6-2b-results.md) for its picture and its feel. P1.6.2c is [visually accepted with known limitations](p1-6-2c-results.md). Two issues older than the zoom [remain open](p1-6-2c-results.md#open-issues) and wait for P1.7D. P1.6.3 is [implemented](p1-6-3-results.md): a doorway is measured with everything that stands in it, and a body stops at it. P1.7A comes next. Deliver each subsequent slice in a separate runnable PR. Keep P1 as the default and `--layout scale` reproducible. Preserve the reference tests, controls and scripted comparisons. Keep the study in plain gray so geometry and circulation carry the design. District examples and dimensions belong to the demo. They impose no names, floor grid or size limits on the engine.
 
 ## P1.5 — See where the next step lands
 
@@ -130,6 +130,8 @@ The orbit stays in the sandbox. It adds no zoom, no pitch, and no rule to the di
 The zoom stays in the sandbox. It adds no manual pitch, no panning, no zoom that follows the speed of the walk, and no rule to the district.
 
 ## Thin solids
+
+**Implemented.** See the [results](p1-6-3-results.md).
 
 **P1.6.3** checks agreement between S2 and movement. Use the [thin-post example](../adr/ADR-0002-spatial-contracts.md#thin-solids-at-a-doorway) to reproduce the width error and independently test collision. Audit users of the footprint operation for the same failure. Record which decisions require an area, a contact or a blocking solid.
 

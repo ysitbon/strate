@@ -13,8 +13,9 @@ P1 is the playable reference. [Plan V5](docs/demo/plan-v5.md) defines the next e
 - **P1.6.2** makes the view steady on stairs. A building shows the storey in use like a plan with walls, and hides what is above. Rooms, landings and terraces keep their boundaries. The project owner accepted the picture. See its [results](docs/demo/p1-6-2-results.md).
 - **P1.6.2b** lets the player turn the camera all the way around the figure. The controls follow the screen, and the city is judged from the side one looks from. The project owner accepted the picture and the feel. See its [results](docs/demo/p1-6-2b-results.md).
 - **P1.6.2c** lets the wheel bring the camera from 55 m down to 6 m, and lowers its angle on the way. Up close, walls and ceilings stand again and the city surrounds the figure. The project owner played it and accepted it visually, with known limitations. Two older issues [remain open](docs/demo/p1-6-2c-results.md#open-issues): walls cut inconsistently from certain angles, and rare flicker at specific places. See its [results](docs/demo/p1-6-2c-results.md).
+- **P1.6.3** makes measured widths and movement agree with the geometry at a doorway. A post of a few millimeters now divides an opening and stops the figure, where both used to ignore it. Both districts keep their routes, widths and identifiers. See its [results](docs/demo/p1-6-3-results.md).
 
-**Next — [P1.6.3](docs/demo/plan-v5.md#thin-solids).** Check that measured widths and movement agree at a doorway. The [delivery order](docs/demo/plan-v5.md#delivery-order) keeps camera visibility and collision checks apart. Then build a sloping street loop, show how the block changed over time and try alternative ways up. [P1.7D](docs/demo/plan-v5.md#camera-and-rendering-stability) takes up the open camera and rendering issues on that richer geometry, before the district expands.
+**Next — [P1.7A](docs/demo/plan-v5.md#street-relief).** Build a sloping street loop, show how the block changed over time and try alternative ways up. [P1.7D](docs/demo/plan-v5.md#camera-and-rendering-stability) takes up the open camera and rendering issues on that richer geometry, before the district expands.
 
 ## Explore the Docks
 
@@ -132,6 +133,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 - [P1.6.2b results](docs/demo/p1-6-2b-results.md) show the view from other sides, with its checks, its cost and a list to review it by hand.
 - [P1.6.2c results](docs/demo/p1-6-2c-results.md) show the same places from 6 to 40 m, what a close camera changes, and a list to review it by hand.
 - [Walls between rooms](docs/demo/p1-6-2-interior-walls.md) compares three policies for them, side by side, and records the choice: fixed, 1.8 m high.
+- [P1.6.3 results](docs/demo/p1-6-3-results.md) show how thin solids were lost at a doorway, what was corrected, and which checks still need an area.
 - [P1.6 results](docs/demo/p1-6-results.md) give the plans, areas, clearances, camera distances, and measurements of the scale layout.
 - [P1.5 results](docs/demo/p1-5-results.md) compare the P1 view, the local dissolve, and the hybrid view, in images, clips, and measurements.
 - [P0 and P1 results](docs/demo/p1-results.md) record captures, measurements, and differences from the plan.
