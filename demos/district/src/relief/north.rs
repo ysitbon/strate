@@ -69,7 +69,10 @@ fn mill(draft: &mut Draft) {
     draft
         .site
         .fill("base/0", Role::Volume, [-15.5, -6.6], [-104.9, -98.2], [ROCK, roof])
-        .fill("base/1", Role::Volume, [-13.6, -6.6], [-98.2, -94.6], [ROCK, roof])
+        // Both sides of the abutment of the flume, and the room behind it.
+        .fill("base/1", Role::Volume, [-13.6, -6.6], [-98.2, -95.9], [ROCK, roof])
+        .fill("base/2", Role::Volume, [-13.6, -11.9], [-95.9, -94.6], [ROCK, roof])
+        .fill("base/3", Role::Volume, [-8.3, -6.6], [-95.9, -94.6], [ROCK, roof])
         .fill("north", Role::Volume, [-15.5, -0.9], [-110.0, -107.6], [ROCK, head])
         .fill("gate/head", Role::Slab, [-15.5, -9.4], [-110.0, -104.9], [head, head + 0.5])
         .fill("north/upper", Role::Volume, [-9.4, -0.9], [-110.0, -107.6], [head, 4.4])
@@ -77,22 +80,27 @@ fn mill(draft: &mut Draft) {
         .fill("chimney", Role::Volume, [-6.6, -3.4], [-104.9, -101.1], [ROCK, 5.2]);
     draft.mass("rooms", [-15.5, -9.4], [-110.0, -104.9], [head + 0.5, 8.8], 3.2);
     draft.site.fill("annex/foot", Role::Volume, [-6.6, -0.9], [-98.6, -94.6], [ROCK, CLIMB[1]]);
-    draft.mass("annex", [-6.35, -1.05], [-98.45, -94.75], [CLIMB[1], 5.6], 3.4);
+    draft.site.fill("annex", Role::Volume, [-6.35, -1.05], [-98.45, -94.75], [CLIMB[1], 5.2]).fill(
+        "annex/roof",
+        Role::Slab,
+        [-6.45, -0.95],
+        [-98.5, -94.65],
+        [5.2, 5.5],
+    );
 }
 
 /// Low roofs at the head of the Sink, where goods once came up.
 fn boathouse(draft: &mut Draft) {
     draft.owner("boathouse", 0).envelope(&[
-        ([-10.4, -4.0], [-94.6, -82.4], [ROCK, 2.4]),
-        ([-4.0, 2.0], [-94.6, -82.4], [ROCK, 5.2]),
+        ([-10.4, -4.0], [-94.6, -82.6], [ROCK, 2.4]),
+        ([-4.0, 2.0], [-94.6, -82.6], [ROCK, 5.2]),
     ]);
     draft
         .site
-        .fill("edge", Role::Volume, [-10.4, -9.4], [-83.6, -82.4], [ROCK, -2.9])
         .fill("low", Role::Volume, [-9.4, -4.0], [-94.6, -86.4], [ROCK, -1.4])
         .fill("low/roof", Role::Slab, [-9.6, -4.0], [-94.6, -86.4], [-1.4, -1.0])
-        .fill("front", Role::Volume, [-9.4, -4.0], [-86.4, -82.4], [ROCK, 1.0])
-        .fill("front/roof", Role::Slab, [-9.6, -4.0], [-86.6, -82.4], [1.0, 1.4])
-        .fill("high", Role::Volume, [-4.0, 2.0], [-94.6, -82.4], [ROCK, 4.0])
-        .fill("high/roof", Role::Slab, [-4.0, 2.1], [-94.6, -82.4], [4.0, 4.4]);
+        .fill("front", Role::Volume, [-9.4, -4.0], [-86.4, -82.6], [ROCK, 1.0])
+        .fill("front/roof", Role::Slab, [-9.6, -4.0], [-86.6, -82.6], [1.0, 1.4])
+        .fill("high", Role::Volume, [-4.0, 2.0], [-94.6, -82.6], [ROCK, 4.0])
+        .fill("high/roof", Role::Slab, [-4.0, 2.1], [-94.6, -82.6], [4.0, 4.4]);
 }
