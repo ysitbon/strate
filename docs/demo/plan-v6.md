@@ -32,6 +32,8 @@ Switch A/B with one key without moving the player or camera. Replay the same wal
 
 Start at the viaduct. Keep the same street and figure while giving two neighbors different plans, sections and entrances. For example, put a tall split core beside a broad, battered workshop with a recessed stair. Preserve the ordinary scale of its doors. A player's route should change with the form. A step in a facade might shelter a landing and then become a public terrace.
 
+Use a [cyber-religious monument](architectural-direction.md#cyber-religious-architecture) as one of the two landmarks. Make its opening recognizable from the lower approach and the opposite street. Show where that opening leads in section.
+
 - Draw the footprint and section first. Compare silhouettes from two sides, including the side opposite the main approach.
 - Walk to each entrance and point out the same neighbor after turning a corner. Test in plain gray with labels hidden. Record which shape made recognition possible.
 - Keep local repetition where one frame explains it. Rework a pair that differs only in window pattern, height or decorative trim.
@@ -39,6 +41,8 @@ Start at the viaduct. Keep the same street and figure while giving two neighbors
 ## P1.7B.2 Monumental space
 
 Stay within one compact fragment. Reserve a shaft, trench or large hall and shape the surrounding supports with it. Give one support a human-scale use. Carry a crossing above a lower route, keep a view past the first deck and continue the structure beyond the immediate walk. Show its support from below and its depth from above.
+
+Continue the monument into a playable interior. Follow the [sanctuary walk](architectural-grammar.md#sanctuary-walk) from a compressed threshold into a tall nave, around a machine altar and back by a side route. Verify the gallery and nave retain distinct ceiling boundaries. Use the ordinary player camera to connect the interior to the landmark outside.
 
 Measure the reachable elevations, modeled top and bottom, visible depth and actual headroom separately. Identify the old lane in the ordinary player view. Walk both paths and prove there is no portal at their projected intersection. A distant background or a black cut cannot supply the evidence. Save the district-wide expansion for P1.8.
 
@@ -58,6 +62,8 @@ Ask a first-time player to identify the old street, joined volume and missing ba
 ## P1.7B.4 Inhabited edges
 
 Let independent builders occupy residual space around the old frame. Place a shop beneath one bay, a row of smaller dwellings on another roof and a stair along a former outside wall. Leave a neighboring stretch intact. Keep the public terrace, service clearances and an identifiable view down the shaft.
+
+Fit a small street shrine into a former service bay on the return. Repeat one feature of the larger sanctuary at human scale. Keep the adjoining public route usable and ask whether a first-time player recognizes the relationship without labels or lighting effects.
 
 Demonstrate two frontages at different heights, entrances that lead somewhere, and a continuous return through an older circulation core. Walk from the cramped alley into the larger space and back on another route. Ask where the newer work begins and how the player can tell. Reject a uniform second skin of modules that leaves the walk unchanged. Keep later additions subject to S1–S6.
 

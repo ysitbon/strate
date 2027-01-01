@@ -61,6 +61,37 @@ Keep one saved walk and the same camera poses throughout. A static drawing of an
 
 The old spans may repeat. Later rooms can fill one bay completely, leave another open and split a third around an existing stair. Give adjacent plots independent histories. For example, a long workshop can keep its roof while the neighbor loses a bay and gains a court. Show enough unaltered fabric to make that contrast legible.
 
+### Sanctuary walk
+
+Build a [cyber-religious landmark](architectural-direction.md#cyber-religious-architecture) into one existing structural bay. In this example a power relay occupies the space between two old viaduct piers. The neighborhood still uses its service stair. An added forecourt and nave give the relay a ceremonial approach. A smaller shrine on the return lane echoes the opening in the facade.
+
+```mermaid
+flowchart TD
+    A["Lower lane"] <--> B["Forecourt and gate"]
+    B <--> C["Low vestibule"]
+    C <--> D["Nave facing the relay"]
+    D <--> E["Side aisle"]
+    E <--> F["Stair to gallery"]
+    F <--> G["Upper street"]
+    E <--> H["Rear service passage"]
+    H <--> I["Lane shrine"]
+    I <--> A
+    G -.->|"View across the void"| B
+```
+
+Solid links are two-way walks. The dotted view adds no portal. The relay and its dais are destinations for the eye. Keep the through-route clear of both.
+
+| Section | Worked dimensions in the demo | Test |
+|---|---|---|
+| Approach | Lane at 0 m, forecourt and nave at +1.70 m, vestibule ceiling at +4.50 m | Fit the approach steps and landings. Verify 2.80 m clear under the lowest beam. |
+| Main volume | Nave ceiling at +19.70 m, oculus between two deep ribs, ring underside at +11 m | Trace the ring's hangers into the retained frame. Walk around the dais and see the gate again from the rear aisle. |
+| Side wing | Gallery and upper street at +6.80 m, local gallery ceiling at +10 m | Fit the 5.10 m climb in actual flights. Keep the stair clear of the ring and test the upper threshold in both directions. |
+| Return | Rear passage descends to the lane, with the shrine recessed outside the walking width | Walk back to the start without using the gallery. Close the optional gallery link and repeat the lower loop. |
+
+These heights are one possible section. Verify the final solids, run, risers, landings and clearances under [ADR-0002](../adr/ADR-0002-spatial-contracts.md). The gallery slab stops at the side of the nave. A single cut at +10 m across both spaces would erase the upper nave. Check the [camera study](../adr/ADR-0004-player-camera.md#cut-at-the-local-storey-top) from the vestibule, center aisle and gallery. Keep the tall hall's own upper boundary and avoid leaving a ring floating when its support is hidden. Report any visibility failure with the pose.
+
+For a historical variant, preserve the original service route and move the public entrance into a former loading bay. Compare the hall before and after the conversion. Reject a shrine that narrows the active stair, a new support that blocks the return or a gallery that appears connected across a void. Apply the same S4 and S5 prerequisites as the viaduct sequence.
+
 ## Keep a proposed change honest
 
 Use [ADR-0002](../adr/ADR-0002-spatial-contracts.md) for S1–S6 and its [edit rules](../adr/ADR-0002-spatial-contracts.md#transformations-and-cost). Keep the original program, thresholds, permissions and occupied footing in the comparison. Contact checks describe connectivity to an anchor. They do not certify load capacity.
