@@ -25,6 +25,7 @@ use crate::reveal::Reveal;
 use crate::route::Route;
 use crate::scenes::Scene;
 use crate::schedule::Phase;
+use crate::study::Study;
 use crate::veil::Candidates;
 use crate::zoom::{Curve, Zoom, ZoomSettings};
 
@@ -230,7 +231,7 @@ fn record(
     mut bench: ResMut<Bench>,
     time: Res<Time<Real>>,
     costs: Res<Costs>,
-    (draws, opened, reveal): (Res<Draws>, Res<Candidates>, Res<Reveal>),
+    (draws, opened, reveal, study): (Res<Draws>, Res<Candidates>, Res<Reveal>, Res<Study>),
     diagnostics: Res<DiagnosticsStore>,
     explorer: Single<&Explorer>,
     sections: Query<&ViewVisibility, With<Section>>,
@@ -264,7 +265,7 @@ fn record(
         costs: *costs,
         draws: draws.count(),
         opened: opened.0,
-        given_way: reveal.verdicts().len(),
+        given_way: reveal.verdicts().len() + study.given_way(),
         surface: explorer.footing.surface,
     });
     let done = match scenario {

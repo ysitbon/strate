@@ -46,7 +46,7 @@ use crate::veil::{SLOT_SHIFT, Veil};
 use crate::zoom::{Curve, Zoom, ZoomSettings};
 use crate::{
     LogicalWorld, azimuth, camera, clearance, cutaway, display, dissolve, edits, explorer, gates,
-    measure, occlusion, partitions, projection, region, reveal, schedule, trail, veil, zoom,
+    measure, occlusion, partitions, projection, region, reveal, schedule, study, trail, veil, zoom,
 };
 
 fn app() -> App {
@@ -91,7 +91,7 @@ pub fn app_in(layout: Layout, masking: Masking) -> App {
             dissolve::plugin,
             veil::plugin,
             reveal::plugin,
-            partitions::plugin,
+            (partitions::plugin, study::plugin),
         ))
         .insert_resource(OcclusionSettings::starting_with(masking));
     app.update();

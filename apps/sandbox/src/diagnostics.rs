@@ -14,6 +14,7 @@ use crate::explorer::Explorer;
 use crate::occlusion::{Hidden, Masking, OcclusionSettings, Sight};
 use crate::reveal::Reveal;
 use crate::schedule::Phase;
+use crate::study::Study;
 use crate::veil::Candidates;
 use crate::verdict::VerdictSettings;
 use crate::zoom::{Viewpoint, Zooming};
@@ -53,7 +54,12 @@ fn refresh(
     sight: Res<Sight>,
     notice: Res<Notice>,
     explorer: Single<&Explorer>,
-    (candidates, reveal, rules): (Res<Candidates>, Res<Reveal>, Res<VerdictSettings>),
+    (candidates, reveal, rules, study): (
+        Res<Candidates>,
+        Res<Reveal>,
+        Res<VerdictSettings>,
+        Res<Study>,
+    ),
     hidden: Query<(), With<Hidden>>,
     mut readout: Single<&mut Text, With<Readout>>,
 ) {
@@ -73,6 +79,12 @@ fn refresh(
                 candidates.0
             )
         }
+        // The label at the bottom says the rest.
+        _ => format!(
+            "study ({} parts give way, {} sections may open)",
+            study.given_way(),
+            candidates.0
+        ),
     };
     let space = reveal.occupied().and_then(|id| world.0.spaces.get(id));
     let space = space.map_or(String::new(), |s| format!("   in {}", s.name));

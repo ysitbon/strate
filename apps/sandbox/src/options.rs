@@ -9,11 +9,11 @@ use crate::partitions::{InteriorWalls, Policy};
 use crate::spots::Tour;
 use crate::transition::Pattern;
 
-const USAGE: &str = "usage: strate-sandbox [--layout LAYOUT] [--occlusion off|legacy|dissolve|hybrid] \
+const USAGE: &str = "usage: strate-sandbox [--layout LAYOUT] [--occlusion off|legacy|dissolve|hybrid|removal|sphere|projection] \
                      [--transition grain|patches|frayed] \
                      [--interior-walls dynamic|fixed|fixed-low] [--interior-wall-height METERS] \
                      [--size WIDTHxHEIGHT] [--azimuth DEGREES] [--zoom METERS] \
-                     [--replay REPORT] [--everywhere] [--share N/M] [--any-order] [--clip NAME] \
+                     [--replay REPORT] [--everywhere] [--share N/M] [--any-order] [--clip NAME] [--clean] \
                      [--capture DIR | --record DIR | --still DIR | --sweep DIR | --bench | --bench-walk]";
 
 /// Heights that make sense between a parapet and a storey, in meters.
@@ -64,6 +64,8 @@ pub struct Options {
     pub any_order: bool,
     /// Sequences saved by `--record`: those whose name contains this. All of them by default.
     pub clip: String,
+    /// Draws no text over the picture.
+    pub clean: bool,
 }
 
 impl Options {
@@ -81,6 +83,7 @@ impl Options {
             tour: Tour::default(),
             any_order: false,
             clip: String::new(),
+            clean: false,
         };
         let mut layout_asked = false;
         while let Some(argument) = args.next() {
@@ -100,6 +103,9 @@ impl Options {
                         Some("legacy") => Masking::Legacy,
                         Some("dissolve") => Masking::Dissolve,
                         Some("hybrid") => Masking::Hybrid,
+                        Some("removal") => Masking::Removal,
+                        Some("sphere") => Masking::Sphere,
+                        Some("projection") => Masking::Projection,
                         _ => return Err(format!("--occlusion needs a mode\n{USAGE}")),
                     };
                     continue;
@@ -152,6 +158,10 @@ impl Options {
                     options.any_order = true;
                     continue;
                 }
+                "--clean" => {
+                    options.clean = true;
+                    continue;
+                }
                 "--clip" => {
                     options.clip = args.next().ok_or("--clip needs a name")?;
                     continue;
@@ -184,6 +194,10 @@ impl Options {
         }
         if !options.clip.is_empty() && !matches!(options.run, Run::Record(_)) {
             return Err(format!("--clip chooses sequences for --record\n{USAGE}"));
+        }
+        let pictures = matches!(options.run, Run::Play | Run::Capture(_) | Run::Record(_));
+        if options.clean && !pictures {
+            return Err(format!("--clean is for playing, --capture or --record\n{USAGE}"));
         }
         // The sequences and the measures move the camera by themselves, and a report has its own.
         let moves = matches!(options.run, Run::Record(_) | Run::Bench { .. });
@@ -244,6 +258,7 @@ mod tests {
                 tour,
                 any_order: false,
                 clip,
+                clean: false,
             })
         };
         assert_eq!(parse(""), options(Run::Play, Masking::Hybrid));

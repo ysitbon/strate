@@ -21,6 +21,7 @@ use crate::projection::Section;
 use crate::region::{Ease, Region, RegionSettings, depth_inside};
 use crate::reveal::Slot;
 use crate::schedule::Phase;
+use crate::study::Study;
 use crate::verdict::Masses;
 use crate::zoom::Zoom;
 
@@ -43,7 +44,6 @@ pub struct Veil {
 }
 
 impl Veil {
-    #[cfg(test)]
     pub const OPEN: Self = Self { strength: Ease::OPEN, tight: Ease::OPEN };
 
     pub fn strength(self) -> f32 {
@@ -82,7 +82,7 @@ pub fn plugin(app: &mut App) {
     app.init_resource::<Candidates>().init_resource::<Evidence>().add_systems(
         Update,
         veil.run_if(|settings: Res<OcclusionSettings>| {
-            settings.masking().opens_locally() || settings.is_changed()
+            settings.masking().uses_shader() || settings.is_changed()
         })
         .in_set(Phase::Occlude),
     );
@@ -94,7 +94,7 @@ pub fn veil(
     mode: Res<ViewMode>,
     masking: Res<OcclusionSettings>,
     easing: Res<RegionSettings>,
-    (shape, zoom): (Res<DissolveSettings>, Res<Zoom>),
+    (shape, zoom, study): (Res<DissolveSettings>, Res<Zoom>, Res<Study>),
     region: Res<Region>,
     explorer: Single<&Explorer>,
     camera: Single<&Transform, With<Camera3d>>,
@@ -104,6 +104,26 @@ pub fn veil(
     mut sections: Query<(&Section, &Slot, &mut Veil, &mut MeshTag)>,
 ) {
     let start = Instant::now();
+    if *mode == ViewMode::Player && masking.masking().treatment().is_some() {
+        // The opening of a treatment only asks which parts it may go through. It applies at once:
+        // a section that is no blocker any more closes in the same frame.
+        let ground = Ground::under(&world.0.map, explorer.footing);
+        candidates.0 = 0;
+        for (section, slot, mut veil, mut tag) in &mut sections {
+            let protected = ground.holds(section);
+            let open = !protected && study.opens(section.mass);
+            candidates.0 += usize::from(open);
+            veil.set_if_neq(if open { Veil::OPEN } else { Veil::default() });
+            let free = [NOT_A_BOX; 3];
+            tag.set_if_neq(MeshTag::new(veil.tag(*slot, protected, Bulk::Massive, free)));
+        }
+        evidence.clear();
+        if sight.lost {
+            sight.lost = false;
+        }
+        costs.occlusion = start.elapsed();
+        return;
+    }
     let active = *mode == ViewMode::Player && masking.masking().opens_locally();
     if !active {
         if !mode.is_changed() && !masking.is_changed() {

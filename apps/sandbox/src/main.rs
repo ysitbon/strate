@@ -68,6 +68,7 @@ mod stairwell;
 #[cfg(test)]
 mod steady;
 mod still;
+mod study;
 mod suspects;
 mod sweep;
 mod trace;
@@ -143,7 +144,6 @@ fn main() -> AppExit {
     .add_plugins(occlusion::plugin)
     .add_plugins((projection::plugin, gates::plugin, cutaway::plugin, region::plugin))
     .add_plugins((
-        diagnostics::plugin,
         overlays::plugin,
         region::overlay_plugin,
         evidence::overlay_plugin,
@@ -153,7 +153,15 @@ fn main() -> AppExit {
         trail::plugin,
         snapshot::plugin,
         partitions::plugin,
+        study::plugin,
     ));
+    if !options.clean {
+        app.add_plugins(diagnostics::plugin);
+    }
+    // The images that are compared with one another have no text.
+    if !options.clean && matches!(options.run, Run::Play | Run::Capture(_) | Run::Record(_)) {
+        app.add_plugins(study::label_plugin);
+    }
     app.insert_resource(OcclusionSettings::starting_with(options.masking));
     app.insert_resource(DissolveSettings { pattern: options.pattern, ..default() });
     if options.any_order {

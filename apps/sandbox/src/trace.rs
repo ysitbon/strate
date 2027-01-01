@@ -14,7 +14,7 @@ use crate::clearance::Clearance;
 use crate::dissolve::{DissolveSettings, TIGHT};
 use crate::evidence::gap;
 use crate::explorer::Explorer;
-use crate::occlusion::bulk;
+use crate::occlusion::{OcclusionSettings, bulk};
 use crate::preview::look_ahead;
 use crate::projection::Section;
 use crate::region::{Lobe, Region, RegionSettings, Target, clearance, served};
@@ -157,6 +157,7 @@ pub struct Seen<'w, 's> {
     camera: Single<'w, 's, &'static Transform, With<Camera3d>>,
     viewpoint: Viewpoint<'w>,
     clearance: Res<'w, Clearance>,
+    masking: Res<'w, OcclusionSettings>,
     sections: Query<'w, 's, (&'static Section, &'static Veil, &'static Slot)>,
 }
 
@@ -176,7 +177,8 @@ impl Seen<'_, '_> {
             radii: self.shape.radii(self.viewpoint.zoom().opening()),
             eye,
         };
-        let opened = observer.widest(self.sections.iter());
+        let local = self.masking.masking().opens_locally();
+        let opened = local.then(|| observer.widest(self.sections.iter())).flatten();
         let (asked, lift) = (self.viewpoint.asked().lens, self.clearance.lift());
         let view = [asked.distance, asked.pitch + lift, lift];
         line(frame, time, explorer, &observer, &self.settings, opened.as_ref(), view)

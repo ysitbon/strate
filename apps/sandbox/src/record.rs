@@ -19,10 +19,12 @@ use crate::azimuth::{Azimuth, ORIGINAL, swept};
 use crate::camera::{Framing, Tracking};
 use crate::explorer::{Autopilot, Explorer, Intent};
 use crate::glide::Glide;
+use crate::occlusion::OcclusionSettings;
 use crate::route::Route;
 use crate::scenes::Action::{self, Along, Follow, Place, Together, Turn, Wait, Walk};
 use crate::scenes::Scene;
 use crate::schedule::Phase;
+use crate::study::{self, Blocks, Study, StudySettings};
 use crate::trace::{HEADER, Seen};
 use crate::zoom::{ARRIVED, Curve, Zoom, ZoomSettings};
 
@@ -53,6 +55,8 @@ struct Recording {
     /// Sequence and image of the frame being drawn, until it is traced.
     due: Option<(usize, usize)>,
     trace: String,
+    /// What the treatments of the camera did, and why.
+    reasons: String,
     pending: Arc<AtomicUsize>,
 }
 
@@ -74,6 +78,7 @@ pub fn plugin(directory: PathBuf, wanted: String) -> impl Fn(&mut App) {
                 image: 0,
                 due: None,
                 trace: HEADER.into(),
+                reasons: study::HEADER.into(),
                 pending: Arc::default(),
             })
             .add_systems(Update, (play.in_set(Phase::Edit), trace.after(Phase::Occlude)));
@@ -184,20 +189,27 @@ fn trace(
     world: Res<LogicalWorld>,
     explorer: Single<&Explorer>,
     seen: Seen,
+    (study, blocks, trial): (Res<Study>, Res<Blocks>, Res<StudySettings>),
+    masking: Res<OcclusionSettings>,
     mut recording: ResMut<Recording>,
 ) {
     let Some((clip, image)) = recording.due.take() else {
         return;
     };
-    let line = seen.line(&world, &explorer, image, image as f32 * STEP.as_secs_f32());
+    let time = image as f32 * STEP.as_secs_f32();
+    let line = seen.line(&world, &explorer, image, time);
     recording.trace.push_str(&line);
+    let why = study::line(&study, &blocks, &trial, masking.masking(), image, time);
+    recording.reasons.push_str(&why);
     if recording.clip == clip {
         return;
     }
     let text = std::mem::replace(&mut recording.trace, HEADER.into());
+    let reasons = std::mem::replace(&mut recording.reasons, study::HEADER.into());
     let directory = recording.directory.join(Scene::of(world.0.layout()).clips[clip].name);
     let written = std::fs::create_dir_all(&directory)
-        .and_then(|()| std::fs::write(directory.join("trace.csv"), text));
+        .and_then(|()| std::fs::write(directory.join("trace.csv"), text))
+        .and_then(|()| std::fs::write(directory.join("reasons.csv"), reasons));
     if let Err(problem) = written {
         error!("a trace was not saved: {problem}");
     }

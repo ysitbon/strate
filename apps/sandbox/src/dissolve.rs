@@ -16,6 +16,7 @@ use crate::occlusion::OcclusionSettings;
 use crate::region::{LOBES, Lobe, Region};
 use crate::reveal::{Reveal, SLOTS, Shown};
 use crate::schedule::Phase;
+use crate::study::{Radial, Study, Variant};
 use crate::transition::Pattern;
 use crate::zoom::Zoom;
 
@@ -151,6 +152,7 @@ impl FromWorld for Shared {
             &DissolveSettings::default(),
             1.0,
             Paint::Nothing,
+            (None, SECTION_SHADE),
         )));
         let tile = blue_noise();
         debug_assert_eq!(tile.len(), SIDE * SIDE);
@@ -179,7 +181,7 @@ fn change_view(keys: Res<ButtonInput<KeyCode>>, mut paint: ResMut<Paint>) {
 }
 
 fn upload(
-    (region, reveal): (Res<Region>, Res<Reveal>),
+    (region, reveal, study): (Res<Region>, Res<Reveal>, Res<Study>),
     mode: Res<ViewMode>,
     masking: Res<OcclusionSettings>,
     (settings, zoom): (Res<DissolveSettings>, Res<Zoom>),
@@ -189,16 +191,32 @@ fn upload(
 ) {
     let active = *mode == ViewMode::Player && masking.masking().opens_locally();
     let lobes: Vec<Lobe> = if active { region.lobes().collect() } else { Vec::new() };
-    let masses: Vec<Shown> = reveal.shown().collect();
+    // Only one of them has rows at a time.
+    let masses: Vec<Shown> = reveal.shown().chain(study.shown()).collect();
+    let shade = if study.treatment().is_some() { STUDY_SHADE } else { SECTION_SHADE };
+    let radial = study.radial();
     if let Some(mut buffer) = buffers.get_mut(&shared.0.mask) {
         buffer.clear();
-        buffer.extend_from_slice(&encode(&lobes, &masses, &settings, zoom.opening(), *paint));
+        buffer.extend_from_slice(&encode(
+            &lobes,
+            &masses,
+            &settings,
+            zoom.opening(),
+            *paint,
+            (radial, shade),
+        ));
     }
 }
 
 /// Two for each mass.
 const MASSES: usize = 2 * SLOTS;
-const ROWS: usize = 2 + 3 * LOBES + MASSES;
+const ROWS: usize = 4 + 3 * LOBES + MASSES;
+/// Solid matter shown by a cut, as a share of its own color. Dark, so that it never passes for a
+/// floor or a roof.
+const SECTION_SHADE: f32 = 0.22;
+/// The same where walls stand up to the ceiling: their tops are thin, and a dark one would read as
+/// a drawn outline.
+const STUDY_SHADE: f32 = 0.6;
 
 /// Rows of `Mask` in the shader, four numbers each.
 fn encode(
@@ -207,12 +225,18 @@ fn encode(
     settings: &DissolveSettings,
     opening: f32,
     paint: Paint,
+    (radial, shade): (Option<Radial>, f32),
 ) -> Vec<[f32; 4]> {
     let [inner, outer] = settings.radii(opening);
     let mut rows = Vec::with_capacity(ROWS);
     rows.push([inner, outer, TIGHT, lobes.len() as f32]);
     let softness = settings.pattern.softness();
     rows.push([settings.noise_intensity, settings.noise_scale, f32::from(paint as u8), softness]);
+    let (at, [clear, rim], weight, across) = radial.map_or((Vec3::ZERO, [0.0; 2], 0.0, 0.0), |r| {
+        (r.torso, r.radii, r.weight, f32::from(u8::from(r.variant == Variant::Projected)))
+    });
+    rows.push([at.x, at.y, at.z, weight]);
+    rows.push([clear, rim, across, shade]);
     for lobe in lobes {
         let [a, b] = lobe.ends;
         rows.push([a.x, a.y, a.z, lobe.scale[0]]);
@@ -235,6 +259,7 @@ fn encode(
 mod tests {
     use super::*;
     use crate::region::CLEAR;
+    use crate::study::{ABOVE, IN_FRONT, TORSO};
     use crate::veil::{BODY_ONLY, DEPTH_SHIFT, NOT_A_BOX, PROTECTED, SLOT_SHIFT};
 
     #[test]
@@ -261,7 +286,15 @@ mod tests {
         ] {
             assert!(shader.contains(&line), "{line}");
         }
-        let rows = encode(&[], &[], &DissolveSettings::default(), 1.0, Paint::Nothing);
+        for line in [
+            format!("const TORSO: f32 = {TORSO};"),
+            format!("const IN_FRONT: vec2<f32> = vec2({}, {});", IN_FRONT[0], IN_FRONT[1]),
+            format!("const ABOVE: vec2<f32> = vec2({}, {});", ABOVE[0], ABOVE[1]),
+        ] {
+            assert!(shader.contains(&line), "{line}");
+        }
+        let settings = DissolveSettings::default();
+        let rows = encode(&[], &[], &settings, 1.0, Paint::Nothing, (None, SECTION_SHADE));
         assert_eq!(rows.len(), ROWS);
         assert!(SLOTS as u32 <= 1 << (32 - SLOT_SHIFT));
     }

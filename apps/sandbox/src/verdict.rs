@@ -495,6 +495,21 @@ impl Masses {
         self.masses[self.assembly.index(part)?].building
     }
 
+    /// Wing of its building that a part belongs to, by number.
+    pub fn wing_at(&self, index: usize) -> Option<usize> {
+        self.masses[index].wing
+    }
+
+    /// Declared building of a part, by number.
+    pub fn building_at(&self, index: usize) -> Option<usize> {
+        self.masses[index].building
+    }
+
+    /// Floors that a guardrail runs along, by number.
+    pub fn floors_edged(&self, index: usize) -> &[usize] {
+        &self.masses[index].edges
+    }
+
     /// Whether this still matches the structure. Closing a gate changes the world, not what
     /// stands in it.
     pub fn describes(&self, structure: &Structure) -> bool {

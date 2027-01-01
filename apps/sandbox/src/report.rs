@@ -133,11 +133,14 @@ fn moment_line(m: &Moment) -> String {
 }
 
 const STAGES: [&str; 4] = ["Origins", "Merger", "Demolition", "Rebuilding"];
-const MASKINGS: [(&str, Masking); 4] = [
+const MASKINGS: [(&str, Masking); 7] = [
     ("off", Masking::Off),
     ("legacy", Masking::Legacy),
     ("dissolve", Masking::Dissolve),
     ("hybrid", Masking::Hybrid),
+    ("removal", Masking::Removal),
+    ("sphere", Masking::Sphere),
+    ("projection", Masking::Projection),
 ];
 
 impl std::fmt::Display for Report {
