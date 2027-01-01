@@ -15,7 +15,9 @@ P1 is the playable reference. [Plan V5](docs/demo/plan-v5.md) covers the studies
 - **P1.6.2c** lets the wheel bring the camera from 55 m down to 6 m, and lowers its angle on the way. Up close, walls and ceilings stand again and the city surrounds the figure. The project owner played it and accepted it visually, with known limitations. Two older issues [remain open](docs/demo/p1-6-2c-results.md#open-issues): walls cut inconsistently from certain angles, and rare flicker at specific places. See its [results](docs/demo/p1-6-2c-results.md).
 - **P1.6.3** makes measured widths and movement agree with the geometry at a doorway. A post of a few millimeters now divides an opening and stops the figure, where both used to ignore it. Both districts keep their routes, widths and identifiers. See its [results](docs/demo/p1-6-3-results.md).
 
-**Next — [P1.7A](docs/demo/plan-v5.md#street-relief).** Build a sloping street loop, show how the block changed over time and try alternative ways up. [P1.7D](docs/demo/plan-v5.md#camera-and-rendering-stability) takes up the open camera and rendering issues on that richer geometry, before the district expands.
+- **P1.7A** adds a third layout. Behind the courtyard, sloping streets go down under a viaduct, through a covered passage, up a terraced court and over the roofs, back to where they began. No two flights and no two landings are alike. It waits for a playtest by hand. See its [results](docs/demo/p1-7a-results.md).
+
+**Next — [P1.7B](docs/demo/plan-v5.md#building-history).** Show how the block changed over time, then try [alternative ways up](docs/demo/plan-v5.md#ways-up). [P1.7D](docs/demo/plan-v5.md#camera-and-rendering-stability) takes up the open camera and rendering issues on that richer geometry, before the district expands.
 
 ## Explore the Docks
 
@@ -32,9 +34,10 @@ Install Rust with [rustup](https://rustup.rs) and the [Bevy prerequisites](https
 ```sh
 cargo run --release                     # the P1 district
 cargo run --release -- --layout scale   # the P1.6 section, at human scale
+cargo run --release -- --layout relief  # the P1.7A streets on relief, behind the same courtyard
 ```
 
-Both layouts share the engine, the controls, and the view.
+All layouts share the engine, the controls, and the view.
 
 | Input | Action |
 |---|---|
@@ -53,18 +56,18 @@ Both layouts share the engine, the controls, and the view.
 | F5 | Toggle routes and surface IDs |
 | V | Cycle through diagnostic views: region to keep in view, mask, protected floor, candidate sections, targets, reasons, masses, spaces |
 | I | Cycle through three policies for the walls between rooms. They start [fixed and low](docs/demo/p1-6-2-interior-walls.md), then come dynamic and fixed |
-| C | Change the player framing, which is also where a middle click returns: P1, raised, then the last custom one. In the scale layout: 40, 50, then 30.7 m |
+| C | Change the player framing, which is also where a middle click returns: P1, raised, then the last custom one. In the scale and relief layouts: 40, 50, then 30.7 m |
 | T | Open or close the tuning panel, with the mouse sensitivity, the step and the range of the zoom among others. `[` and `]` select, `-` and `=` adjust, R resets one value, Delete resets all |
-| F6 | Close or reopen the upper street stairs. In the scale layout: the door to the upper street |
+| F6 | Close or reopen the upper street stairs. In the scale layout: the door to the upper street. In the relief layout: the gate of the conduit |
 | F7 / F8 | Construction eras / foundry cutaway |
-| 1, 2, 3, 4 | Jump to the Lower Plaza, West Dock, Upper Nave, or East Dock. In the scale layout, 1 to 6 follow the walk |
+| 1, 2, 3, 4 | Jump to the Lower Plaza, West Dock, Upper Nave, or East Dock. In the scale and relief layouts, 1 to 6 follow the walk |
 | 7, 8, 9, 0 | Foundry stages 01 through 04, in the P1 district |
 | Backspace | Return to the start and restore the initial camera |
 | F12 | Save a [defect report](#report-a-defect) of the current view |
 
 Three routes lead from the Lower Plaza to the East Dock. [Results for P0 and P1](docs/demo/p1-results.md) include captures, a five-minute walkthrough, measurements, and known limitations.
 
-Scripted modes ignore live input, then exit. `--layout reference|scale`, `--occlusion off|legacy|dissolve|hybrid`, `--transition grain|patches|frayed`, `--interior-walls dynamic|fixed|fixed-low`, `--interior-wall-height 1.8`, and `--size 1600x900` apply to any mode. `--azimuth 135` starts from another side and `--zoom 6` from another distance, in play and with `--capture`, `--still` and `--sweep`.
+Scripted modes ignore live input, then exit. `--layout reference|scale|relief`, `--occlusion off|legacy|dissolve|hybrid`, `--transition grain|patches|frayed`, `--interior-walls dynamic|fixed|fixed-low`, `--interior-wall-height 1.8`, and `--size 1600x900` apply to any mode. `--azimuth 135` starts from another side and `--zoom 6` from another distance, in play and with `--capture`, `--still` and `--sweep`.
 
 ```sh
 cargo run --release -- --capture <directory>  # saves the reference views as PNG files
@@ -105,10 +108,11 @@ cargo run --release -- --replay captures/defects/defect-001 --sweep <directory> 
 
 A replay plays the recorded frames with their exact durations. It then says whether the world, the walk, the camera and the masses that give way are those of the report. Reports made before the camera could turn are read as seen from 45°, and those made before it could zoom as seen from the framing.
 
-The survey draws plans and sections of the scale layout from its model, and prints its areas and clearances.
+The survey draws plans and sections of the scale layout from its model, and prints its areas and clearances. For the relief layout, it draws the circulation, the profile of the walk and two sections, and prints every grade, width and headroom.
 
 ```sh
 cargo run --release -p district-demo --example survey -- <directory>
+cargo run --release -p district-demo --example survey -- <directory> relief
 ```
 
 ## Test
@@ -137,6 +141,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 - [P1.6.2b results](docs/demo/p1-6-2b-results.md) show the view from other sides, with its checks, its cost and a list to review it by hand.
 - [P1.6.2c results](docs/demo/p1-6-2c-results.md) show the same places from 6 to 40 m, what a close camera changes, and a list to review it by hand.
 - [Walls between rooms](docs/demo/p1-6-2-interior-walls.md) compares three policies for them, side by side, and records the choice: fixed, 1.8 m high.
+- [P1.7A results](docs/demo/p1-7a-results.md) show the streets on relief in plan, profile and section, what was checked on foot, and a list to review them by hand.
 - [P1.6.3 results](docs/demo/p1-6-3-results.md) show how thin solids were lost at a doorway, what was corrected, and which checks still need an area.
 - [P1.6 results](docs/demo/p1-6-results.md) give the plans, areas, clearances, camera distances, and measurements of the scale layout.
 - [P1.5 results](docs/demo/p1-5-results.md) compare the P1 view, the local dissolve, and the hybrid view, in images, clips, and measurements.
