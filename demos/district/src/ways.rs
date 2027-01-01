@@ -24,6 +24,8 @@ pub struct Way {
     pub thickness: f32,
     /// Height that [`crate::site::Site::carve`] keeps free above it.
     pub clear: f32,
+    /// Lowest point of the ground under it. `None` when something else has to carry it.
+    pub ground: Option<f32>,
 }
 
 /// Height kept free above a walkway unless it asks for something else.
@@ -37,7 +39,13 @@ pub struct Ways {
 
 impl Ways {
     pub fn surface(&mut self, surface: Surface, edging: Edging, thickness: f32) {
-        self.ways.push(Way { name: surface.name.clone(), edging, thickness, clear: CLEAR });
+        self.ways.push(Way {
+            name: surface.name.clone(),
+            edging,
+            thickness,
+            clear: CLEAR,
+            ground: None,
+        });
         self.plan.add(surface);
     }
 

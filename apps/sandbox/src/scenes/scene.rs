@@ -3,7 +3,7 @@
 use bevy::prelude::*;
 use district_demo::Layout;
 
-use super::{reference, scale};
+use super::{reference, relief, scale};
 use crate::camera::{Framing, Orbit};
 
 pub struct Scene {
@@ -25,6 +25,7 @@ impl Scene {
         match layout {
             Layout::Reference => &reference::SCENE,
             Layout::Scale => &scale::SCENE,
+            Layout::Relief => &relief::SCENE,
         }
     }
 

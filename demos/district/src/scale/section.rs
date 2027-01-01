@@ -29,21 +29,31 @@ const fn at(label: &'static str, surface: &'static str, at: [f32; 2]) -> Place {
     Place { label, surface, at: Some(at) }
 }
 
+/// Every walkway of the section. Another layout may go on from them.
+pub fn lay_out(ways: &mut Ways) {
+    streets::lay_out(ways);
+    residence::lay_out(ways);
+    infill::lay_out(ways);
+    works::lay_out(ways);
+    court::lay_out(ways);
+}
+
+/// Everything that stands around them.
+pub fn raise(draft: &mut Draft) {
+    skyline::build(draft);
+    streets::build(draft);
+    residence::build(draft);
+    infill::build(draft);
+    works::build(draft);
+    court::build(draft);
+    houses::build(draft);
+}
+
 pub fn build() -> (WalkMap, Structure, Spaces, Program) {
     let mut ways = Ways::default();
-    streets::lay_out(&mut ways);
-    residence::lay_out(&mut ways);
-    infill::lay_out(&mut ways);
-    works::lay_out(&mut ways);
-    court::lay_out(&mut ways);
+    lay_out(&mut ways);
     let mut draft = Draft::reserving(&ways);
-    skyline::build(&mut draft);
-    streets::build(&mut draft);
-    residence::build(&mut draft);
-    infill::build(&mut draft);
-    works::build(&mut draft);
-    court::build(&mut draft);
-    houses::build(&mut draft);
+    raise(&mut draft);
     let Draft { site, program, .. } = draft;
     let (map, structure) = site.assemble(&ways, |_| false);
     let spaces = spaces::of(&map);

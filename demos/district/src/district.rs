@@ -12,7 +12,7 @@ use crate::layout::{Layout, Place};
 use crate::program::Program;
 use crate::site::Site;
 use crate::ways::Ways;
-use crate::{docks, foundry, massing, scale, spaces, three_thresholds};
+use crate::{docks, foundry, massing, relief, scale, spaces, three_thresholds};
 
 /// The explorer: 1.80 m tall with a 0.35 m movement radius.
 pub const BODY: Body = Body { radius: 0.35, height: 1.8, step: 0.35 };
@@ -112,6 +112,10 @@ impl District {
                 let (map, structure, spaces, program) = scale::build();
                 Self { map, structure, spaces, program, layout, history: None }
             }
+            Layout::Relief => {
+                let (map, structure, spaces, program) = relief::build();
+                Self { map, structure, spaces, program, layout, history: None }
+            }
         }
     }
 
@@ -198,6 +202,7 @@ impl District {
         match self.layout {
             Layout::Reference => &Landmark::PLACES,
             Layout::Scale => &scale::PLACES,
+            Layout::Relief => &relief::PLACES,
         }
     }
 
@@ -222,6 +227,7 @@ impl District {
         match self.layout {
             Layout::Reference => (UPPER_ASCENT, "upper stairs"),
             Layout::Scale => scale::CLOSABLE,
+            Layout::Relief => relief::CLOSABLE,
         }
     }
 }

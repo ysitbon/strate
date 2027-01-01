@@ -4,15 +4,15 @@
 //! leads up through its own stairs, past a courtyard, to a second street laid on an old viaduct
 //! and on the roofs of the row across the way.
 
-mod court;
-mod draft;
+pub mod court;
+pub mod draft;
 mod houses;
 mod infill;
 mod residence;
 mod section;
 mod skyline;
-mod spaces;
-mod streets;
+pub mod spaces;
+pub mod streets;
 mod works;
 
-pub use section::{CLOSABLE, OWNERS, PLACES, build};
+pub use section::{CLOSABLE, OWNERS, PLACES, build, lay_out, raise};
