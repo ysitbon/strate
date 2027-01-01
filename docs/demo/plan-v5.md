@@ -6,6 +6,8 @@
 
 ## Delivery order
 
+After street relief, start with the [V6 camera study](plan-v6.md#p17a1-camera-before-building-history) before building history. The sequence below records the earlier plan.
+
 | Slice | Playable result | Evidence for review |
 |---|---|---|
 | P1.5 | Walk P1 without losing the floor, the next turn, or the shape of the room | First-frame regression, before/after motion clips, timing comparison |
@@ -160,6 +162,8 @@ The example shows connections. The service stair has an intermediate landing at 
 
 ## Building history
 
+**After P1.7A, follow [Plan V6](plan-v6.md#delivery-order).** It first tests the [proposed camera](../adr/ADR-0004-player-camera.md), then splits building history into four playable slices and identifies the access, camera, district and procedural checks retained from the sections below. V5 remains the reference through P1.7A.
+
 **P1.7B** starts with the viaduct. Implement and test S4 and S5 before transforming the block. Turn one reserved room in a neighboring building into a reachable interior without moving its shell or existing thresholds. Verify the old connections and access states after rebuilding.
 
 Retain the foundry's four stages as a comparison. Give the new block several independent histories. Start from retained infrastructure and protected access, then let later uses occupy real residual space. Avoid applying one roof recipe and one floor rhythm to every building.
@@ -197,7 +201,7 @@ Keep endpoints, permission, direction, required capability and current availabil
 - **Investigate instability at rest.** Use the [diagnostic protocol](../adr/ADR-0003-player-visibility.md#isolating-flicker) on the reported poses, beyond the preset places that `--still` visits.
 - **Make architectural cutaways consistent.** Compare the same walls from neighboring sides and distances, and explain each difference with the Reasons view before changing a rule. Write no rule for one place.
 - **Test visibility on the new geometry** of P1.7A, P1.7B and P1.7C: slopes and bends, each building era, lifts and ladders.
-- **Keep what was accepted.** The controls and behavior of the camera in P1.6.2b and P1.6.2c stay as they are, as does the first view.
+- **Keep the accepted controls.** Preserve orbit and zoom. Follow the [V6 camera review](plan-v6.md#p17a1-camera-before-building-history) for the visibility policy.
 - **Leave a regression test** for every defect reproduced, which fails before its fix.
 
 A defect that cannot be reproduced stays open, with the conditions that were tried.

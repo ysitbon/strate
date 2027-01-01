@@ -13,11 +13,11 @@ Use English for all repository content, including comments, diagnostics, UI labe
 
 For implementation, debugging, and test recipes, use [the coding guide](../strate-coding/SKILL.md).
 
-Read [ADR-0001](../../../docs/adr/ADR-0001-STRATE.md) before making structural decisions. For work after P1 follow [plan V5](../../../docs/demo/plan-v5.md). Keep [V4](../../../docs/demo/plan-v4.md) sections 5.1, 5.2 and 8 as reference fixtures. The HTML tour illustrates the original design. Retain the playable P1 district for comparisons.
+Read [ADR-0001](../../../docs/adr/ADR-0001-STRATE.md) before making structural decisions. Follow [V5](../../../docs/demo/plan-v5.md) through P1.7A and [V6](../../../docs/demo/plan-v6.md) from P1.7A.1 onward. Use [the urban design guide](../strate-urban-design/SKILL.md) for district composition and playtests. Keep [V4](../../../docs/demo/plan-v4.md) sections 5.1, 5.2 and 8 as reference fixtures. The HTML tour illustrates the original design. Retain the playable P1 district for comparisons.
 
 ## Review the relevant spatial decision
 
-- **Player visibility** — Apply [ADR-0003](../../../docs/adr/ADR-0003-player-visibility.md) V1–V7. Can the player read the whole room, its exits, and its size? Keep one writer for the final visibility of a section, and keep spaces and supports in the core free of any camera. Can previously hidden ground recover on the first frame? Is the next reachable landing readable in motion? Compare color, depth, shadows and logical state. Reject any camera-driven change to the physical skyline.
+- **Player visibility** — Apply [ADR-0003](../../../docs/adr/ADR-0003-player-visibility.md) V1–V7 as the baseline. Compare the [ADR-0004 proposal](../../../docs/adr/ADR-0004-player-camera.md) before P1.7B. Can the player read the whole room, its exits, and its size? Keep one writer for the final visibility of a section, and keep spaces and supports in the core free of any camera. Can previously hidden ground recover on the first frame? Is the next reachable landing readable in motion? Compare color, depth, shadows and logical state. Reject any camera-driven change to the physical skyline.
 - **Enterable buildings** — Apply [ADR-0002](../../../docs/adr/ADR-0002-spatial-contracts.md) S1–S6. Inspect a measured plan and section. Distinguish gross area, reserved capacity and walkable rooms. Check both endpoints of shared access across edits and detail changes.
 - **District layout** — Separate reachable elevation from skyline height. Trace independent routes with and without optional traversal capabilities. Require an observable construction history in plain gray and a human walkthrough before moving to procedural variants.
 
