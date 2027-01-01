@@ -22,9 +22,9 @@ pub const SCENE: Scene = Scene {
 /// From above the hill, with the whole loop around the Sink.
 const OVERVIEW: Orbit =
     Orbit { focus: Vec3::new(-21.0, -4.0, -88.0), yaw: 200.0, pitch: 58.0, distance: 110.0 };
-/// Lower, from the side of the mill.
-const FROM_THE_HILL: Orbit =
-    Orbit { focus: Vec3::new(-20.0, -4.0, -86.0), yaw: 140.0, pitch: 44.0, distance: 85.0 };
+/// From the east, over the crossing and along the lane.
+const ALONG_THE_LANE: Orbit =
+    Orbit { focus: Vec3::new(-20.0, -5.0, -82.0), yaw: 70.0, pitch: 62.0, distance: 58.0 };
 const INTO_THE_SINK: Orbit =
     Orbit { focus: Vec3::new(-20.0, -10.0, -88.0), yaw: 70.0, pitch: 58.0, distance: 60.0 };
 
@@ -36,7 +36,7 @@ const DOWN: Vec2 = Vec2::new(-FRAC_1_SQRT_2, FRAC_1_SQRT_2);
 
 const SHOTS: &[Shot] = &[
     shot("overview", &[], View::Orbit(OVERVIEW)),
-    shot("from-the-hill", &[], View::Orbit(FROM_THE_HILL)),
+    shot("along-the-lane", &[], View::Orbit(ALONG_THE_LANE)),
     shot("into-the-sink", &[], View::Orbit(INTO_THE_SINK)),
     shot("arch-street", &[], walk("street/arch", -7.0, -56.0, NORTH)),
     shot("corner", &[], walk("street/squeeze/a", -7.4, -68.0, NORTH)),

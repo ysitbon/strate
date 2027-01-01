@@ -62,6 +62,14 @@ const BLOCKS: &[Block] = &[
 ];
 
 pub fn build(draft: &mut Draft) {
+    // This house faced the old edge of the section. Above its third storey it now stands back from
+    // the lane, whose camera would otherwise skim its roof.
+    draft.withdraw("north-house/mass");
+    draft
+        .owner("north-house", 1)
+        .mass("mass/0", [-14.0, 6.0], [-60.0, -44.0], [1.9, 12.1], 3.4)
+        .mass("mass/1", [-14.0, 6.0], [-56.8, -44.0], [12.1, 20.4], 3.4)
+        .mass("mass/2", [-14.0, 0.0], [-56.8, -46.4], [20.4, 27.2], 3.4);
     corner_house(draft);
     for &(name, plan, foot, high, upper, storey) in BLOCKS {
         draft.owner(name, 0);
@@ -99,7 +107,7 @@ fn corner_house(draft: &mut Draft) {
             Role::Volume,
             ([-5.0, -60.0], [-4.2, -65.6]),
             -1.9,
-            [ROCK, 5.2],
+            [ROCK, 5.7],
             &[opening(1.2, 0.9, [0.2, 1.9], 0.2), opening(3.2, 1.4, [-2.5, 0.4], 0.25)],
         )
         .front(
@@ -107,7 +115,7 @@ fn corner_house(draft: &mut Draft) {
             Role::Volume,
             ([-4.2, -65.6], [-6.6, -72.0]),
             -2.8,
-            [ROCK, 7.6],
+            [ROCK, 4.9],
             &[opening(1.5, 1.2, [-2.9, -0.3], 0.25), opening(3.6, 2.0, [-3.2, 0.6], 0.25)],
         )
         .fill("front/2", Role::Volume, [-6.6, -3.4], [-75.92, -72.0], [ROCK, 2.6])

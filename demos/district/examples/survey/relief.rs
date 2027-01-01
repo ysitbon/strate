@@ -10,7 +10,7 @@ use strate_core::routes::shortest_route;
 use strate_core::structure::Role;
 use strate_core::surface::Surface;
 
-use crate::drawing::{CLOSED, Cut, DIMENSION, INDOORS, INK, SKY, SOLID, Sheet, WALKED, section};
+use crate::drawing::{CLOSED, Cut, DIMENSION, INDOORS, INK, SKY, SOLID, Sheet, section};
 
 /// The places of the graph in Plan V5, in the order of the walk.
 const PLACES: [(&str, &str); 7] = [
@@ -220,7 +220,7 @@ fn profile(district: &District, walk: &Walk) -> String {
         }
         sheet.area(&block(-10.0, feet.y), &format!(r#"fill="{SOLID}""#));
     }
-    let mut from = 0.0;
+    let (mut from, mut labeled) = (0.0, (-10.0, String::new()));
     for pair in walk.points.windows(2) {
         let run = pair[0].xz().distance(pair[1].xz());
         let grade = (pair[1].y - pair[0].y) / run.max(1e-3);
@@ -230,7 +230,11 @@ fn profile(district: &District, walk: &Walk) -> String {
         if grade.abs() > 0.02 && run > 1.6 {
             let middle = flat(from + run * 0.5, pair[0].y.midpoint(pair[1].y) - 0.9);
             let label = format!("{:.0} %", grade.abs() * 100.0);
-            sheet.text(middle, 9.0, "middle", INK, &label);
+            // A turn cuts a slope in two. One label is enough for both.
+            if label != labeled.1 || middle.x - labeled.0 > 6.0 {
+                sheet.text(middle, 9.0, "middle", INK, &label);
+                labeled = (middle.x, label);
+            }
         }
         from = to;
     }
@@ -254,8 +258,8 @@ fn profile(district: &District, walk: &Walk) -> String {
         "{total:.0} m around, {up:.1} m up and {down:.1} m down. Lengths at half scale. Open way drawn \
          {REACH:.0} m high."
     );
-    let key = [(SKY, "open"), (INDOORS, "covered"), (CLOSED, "overhead"), (WALKED, "floor")];
-    sheet.finish("Profile of the walk, from the street bend and back", &note, &key[..3])
+    let key = [(SKY, "open"), (INDOORS, "covered"), (CLOSED, "overhead")];
+    sheet.finish("Profile of the walk, from the street bend and back", &note, &key)
 }
 
 pub fn report(district: &District) -> String {

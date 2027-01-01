@@ -20,7 +20,12 @@ struct Outlook {
     deep: f32,
     /// Lines of sight that end on the lower lane.
     lane: usize,
+    /// Share of the image that something right in front of the camera fills.
+    close: f32,
 }
+
+/// Nearer to the camera than this, a building is no longer part of the view, in meters.
+const CLOSE: f32 = 8.0;
 
 fn outlook(place: &Place, at: Footing) -> Outlook {
     place.judge(at, &Look::default(), |scene, look| {
@@ -34,10 +39,15 @@ fn outlook(place: &Place, at: Footing) -> Outlook {
                 let top = place.top(scene, &look, i, middle)?;
                 let id = place.masses.assembly.parts()[i];
                 let part = place.masses.structure.part(id)?;
+                // Seen from inside, a solid is not drawn.
+                let inside = part.shape.rotation.inverse() * (pose.translation - part.shape.center);
+                if inside.abs().cmplt(part.shape.half).all() {
+                    return None;
+                }
                 Some((part.shape, top, part.name.starts_with("plate/lane/")))
             })
             .collect();
-        let (mut hits, mut lane) = (Vec::new(), 0);
+        let (mut hits, mut lane, mut close) = (Vec::new(), 0, 0);
         for row in 0..LINES[1] {
             for column in 0..LINES[0] {
                 let x = (column as f32 + 0.5) / LINES[0] as f32 * 2.0 - 1.0;
@@ -50,16 +60,19 @@ fn outlook(place: &Place, at: Footing) -> Outlook {
                     Some((ends.into_iter().find(drawn)?, *lane))
                 });
                 if let Some((share, on)) = first.min_by(|a, b| a.0.total_cmp(&b.0)) {
+                    close += usize::from(share * 160.0 < CLOSE);
                     hits.push(pose.translation.lerp(end, share).y);
                     lane += usize::from(on);
                 }
             }
         }
+        let image = (LINES[0] * LINES[1]) as f32;
         let below = hits.iter().filter(|y| **y < at.position.y - 8.0).count();
         Outlook {
             lowest: hits.iter().copied().fold(f32::MAX, f32::min),
-            deep: below as f32 / (LINES[0] * LINES[1]) as f32,
+            deep: below as f32 / image,
             lane,
+            close: close as f32 / image,
         }
     })
 }
@@ -84,5 +97,23 @@ fn the_lower_lane_is_in_view_from_the_lane() {
     {
         let seen = outlook(&place, place.at(surface, at));
         assert!(seen.lane > least, "{surface}: {} lines of sight", seen.lane);
+    }
+}
+
+/// The camera of the lane stands where the scale section has a house. Walking past its upper
+/// storeys used to fill the image for as long as it took them to give way.
+#[test]
+fn no_house_passes_right_in_front_of_the_camera_of_the_lane() {
+    let place = Place::of(Layout::Relief);
+    for step in 0..26 {
+        let x = -12.0 - step as f32 * 0.75;
+        let name =
+            ["lane/narrow", "lane/sill", "lane/steps", "lane/gully"].into_iter().find(|name| {
+                let floor = place.district.map.surface_named(name).unwrap();
+                floor.boundary.contains(Vec2::new(x, -81.2), 0.0)
+            });
+        let Some(name) = name else { continue };
+        let seen = outlook(&place, place.at(name, [x, -81.2]));
+        assert!(seen.close < 0.02, "{name} at {x}: {} of the image", seen.close);
     }
 }
