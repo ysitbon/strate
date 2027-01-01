@@ -26,6 +26,8 @@ Keep repository content in English. Use this guide for the district demo. Keep i
 
 **Example.** A pier under a public deck contains an old stair. A shop fills the next bay. From the shop door the player sees a bridge high above. After taking the stair, they can point back to the shop across an open shaft. If the view reveals only a black cut, compare with occlusion disabled and isolate the cause before moving geometry.
 
+For [cyber-religious sites](../../../docs/demo/architectural-direction.md#cyber-religious-architecture), follow the [sanctuary walk](../../../docs/demo/architectural-grammar.md#sanctuary-walk). Connect a distant landmark, an enterable hall and a small neighborhood shrine through one structural motif. Walk the public approach and the service return. Check local ceiling heights from the gallery and nave. Ask what the space suggests before naming its purpose. Keep beliefs, symbols and rituals in the demo.
+
 ## Verify the change
 
 Apply [ADR-0002](../../../docs/adr/ADR-0002-spatial-contracts.md). Check S1–S3 and S6 on static studies. Implement and test S4 and S5 before transforming any building. Check support paths, actual openings and all final solids against affected routes, including old blockers and new fragments. Compare a successful edit to a full rebuild and prove a rejected edit leaves the world unchanged.

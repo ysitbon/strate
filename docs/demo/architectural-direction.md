@@ -49,9 +49,27 @@ A family describes how a structure occupies space. It can span several neighborh
 | Vernacular infill | Uneven plots, shallow additions, shared walls and roof stairs | A shop occupies a former loading bay |
 | Inhabited infrastructure | Thick bridges, viaducts, transfer decks and arcades | A span carries both rooms and public circulation |
 | Biomechanical structures | Branching supports, flared bases, rings and bundled conduits | A passage winds between the roots of a utility core |
-| Ceremonial halls | Colonnades, long axes, high light slots and generous empty floors | A procession and a service stair share one enclosure |
+| Cyber-religious spaces | Recessed shrines, monumental gates and tall naves built around working infrastructure | A public procession and a maintenance route reach the same core from different sides |
 
 Choose a few forms that belong together. Repeat bays where one builder would repeat them. Break the rhythm where a later owner subdivided a workshop, a span was removed or a service route pushed through. A smooth curve and centuries of accumulated construction are two different qualities. Test each on its own.
+
+## Cyber-religious architecture
+
+From the far side of the shaft, a narrow gap splits the crown of a tower. In the alley below, two short blades frame a recess in an old relay cabinet. Inside the tower the same gap admits daylight over a ring of conduits. The player can connect the three places before learning who built them or what anyone believes.
+
+Use the contrast between a shared ritual and the machinery that keeps the district alive. Give each place a practical role, a place to pause and a distinct way to approach it. Keep the belief system open. The examples below belong to this district.
+
+| Scale | What gives it presence | What the player should discover |
+|---|---|---|
+| Street shrine | A former service niche, a raised plinth and a return in the wall wide enough for a person to stand aside | People could gather beside the public stair without blocking it. The back of the niche still opens onto a repair passage. |
+| City monument | A deep circular aperture between massive piers, a split crown or an axial stair across a forecourt | A landmark visible across the district becomes a threshold. A human-sized door beside the monumental opening gives a measure of its thickness. |
+| Sanctuary interior | A low vestibule opens into a tall nave. Ribs carry a suspended ring above a machine on a dais. A side aisle reaches an upper gallery. | The same machine reads as an altar from the nave and as equipment from behind. The player can walk around it and leave by another route. |
+
+Choose one repeated motif for a site. A thin slot may widen into a portal and reappear as a gap between two structural ribs. Alternatively, a small circular recess may echo an oculus and a mechanical ring. Keep some walls deliberately bare. Reserve space for a future monumental figure or relief where it helps the composition. Test the mass, opening and approach in gray before adding sculpture, emissive surfaces, symbols or people.
+
+A bright disc or a distant spire may sit outside the ordinary player view. Carry its shape down to the entrance and into the floor plan. From above, the empty center of a ring, the approach stair and the route around the dais should still be legible. From the service side, expose supports and shafts that explain the shape seen from the street.
+
+Use the [sanctuary walk](architectural-grammar.md#sanctuary-walk) to test these relationships. Ask a first-time walker where they would stop, what they think the hall is for and which feature they recognized from outside. Record a reading of “factory” or “station” as useful feedback. Leave sacred places rare enough to orient by.
 
 ## Design the void alongside the structure
 
