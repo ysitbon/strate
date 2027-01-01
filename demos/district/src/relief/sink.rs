@@ -82,7 +82,7 @@ pub fn build(draft: &mut Draft) {
     // Ledges of older floors, lower and lower. Nobody gets there.
     site.fill("ledge/north", Role::Volume, [-33.0, -22.6], [-94.0, -91.6], [ROCK, -13.5])
         .fill("ledge/west", Role::Volume, [-35.0, -32.2], [-91.6, -86.0], [ROCK, -17.0])
-        .fill("ledge/east", Role::Volume, [-12.6, -9.4], [-94.6, -86.4], [ROCK, -11.0])
+        .fill("ledge/east", Role::Volume, [-12.6, -9.4], [-94.6, -86.4], [ROCK, -18.5])
         .fill("ledge/low", Role::Volume, [-28.4, -24.2], [-91.6, -88.6], [ROCK, -20.5])
         .fill("house", Role::Volume, [-31.6, -26.4], [-94.0, -92.0], [-13.5, -10.2])
         .fill("house/roof", Role::Slab, [-31.8, -26.2], [-94.0, -91.8], [-10.2, -9.9]);

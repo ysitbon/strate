@@ -6,6 +6,7 @@ use strate_core::structure::Role;
 use super::levels::{ROCK, ROOF, SERVICE};
 use super::skyline::raised;
 use crate::scale::draft::Draft;
+use crate::site::opening;
 
 pub const NAME: &str = "cooperage";
 
@@ -20,9 +21,10 @@ pub fn build(draft: &mut Draft) {
     let (foot, roof) = (ROCK, ROOF - 0.5);
     draft
         .site
-        // On both sides of the alley, then the rooms that bridge it.
+        // On both sides of the alley, then the rooms that bridge it. To the west the quay is only as
+        // high as a parapet, so that the lane shows from the crossing.
         .fill("quay/east", Role::Volume, [-14.6, -10.4], [-77.0, -74.6], [foot, COVER])
-        .fill("quay/west", Role::Volume, [-17.9, -14.6], [-78.0, -74.6], [foot, 1.3])
+        .fill("quay/west", Role::Volume, [-17.9, -14.6], [-78.0, -74.6], [foot, SERVICE[2] + 1.1])
         .fill("alley/south", Role::Volume, [-14.6, -10.4], [-72.1, -70.0], [foot, COVER])
         .fill("rooms", Role::Volume, [-14.6, -10.4], [-77.0, -70.0], [COVER, roof])
         // The middle of the stair. The pier of the viaduct is inside it.
@@ -37,6 +39,24 @@ pub fn build(draft: &mut Draft) {
     // Walls that follow the street, not the house behind them.
     draft
         .site
-        .flank("front/0", Role::Volume, ([-9.0, -60.0], [-9.6, -67.4]), 1.5, [foot, 3.1])
-        .flank("front/1", Role::Volume, ([-9.6, -67.4], [-10.4, -72.0]), 0.9, [foot, 2.2]);
+        .front(
+            "front/0",
+            Role::Volume,
+            ([-9.0, -60.0], [-9.6, -67.4]),
+            1.5,
+            [foot, 3.1],
+            &[
+                opening(2.2, 1.3, [-2.3, 0.5], 0.25),
+                opening(4.5, 0.9, [-0.6, 0.9], 0.2),
+                opening(6.2, 1.5, [-2.7, 0.2], 0.25),
+            ],
+        )
+        .front(
+            "front/1",
+            Role::Volume,
+            ([-9.6, -67.4], [-10.4, -72.0]),
+            0.9,
+            [foot, 2.2],
+            &[opening(1.5, 1.1, [-3.0, -0.2], 0.25), opening(3.3, 0.8, [-0.9, 0.6], 0.2)],
+        );
 }

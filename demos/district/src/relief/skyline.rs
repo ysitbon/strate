@@ -5,7 +5,7 @@ use strate_core::structure::Role;
 use super::levels::ROCK;
 use super::north::HILL;
 use crate::scale::draft::{Draft, PAVING};
-use crate::site::Span;
+use crate::site::{Span, opening};
 
 /// A closed mass on its own foot, which goes down to the rock.
 pub fn raised(draft: &mut Draft, name: &str, (x, z): (Span, Span), y: Span, storey: f32) {
@@ -94,10 +94,40 @@ fn corner_house(draft: &mut Draft) {
     draft
         .site
         // From south to north, the house is on the right.
-        .flank("front/0", Role::Volume, ([-5.0, -60.0], [-4.2, -65.6]), -1.9, [ROCK, 5.2])
-        .flank("front/1", Role::Volume, ([-4.2, -65.6], [-6.6, -72.0]), -2.8, [ROCK, 7.6])
+        .front(
+            "front/0",
+            Role::Volume,
+            ([-5.0, -60.0], [-4.2, -65.6]),
+            -1.9,
+            [ROCK, 5.2],
+            &[opening(1.2, 0.9, [0.2, 1.9], 0.2), opening(3.2, 1.4, [-2.5, 0.4], 0.25)],
+        )
+        .front(
+            "front/1",
+            Role::Volume,
+            ([-4.2, -65.6], [-6.6, -72.0]),
+            -2.8,
+            [ROCK, 7.6],
+            &[opening(1.5, 1.2, [-2.9, -0.3], 0.25), opening(3.6, 2.0, [-3.2, 0.6], 0.25)],
+        )
         .fill("front/2", Role::Volume, [-6.6, -3.4], [-75.92, -72.0], [ROCK, 2.6])
-        .flank("front/3", Role::Volume, ([-6.6, -75.92], [-5.4, -79.0]), -2.6, [ROCK, 4.1])
-        .flank("front/4", Role::Volume, ([-5.4, -79.0], [-6.6, -82.6]), -3.0, [ROCK, 3.3]);
-    raised(draft, "back", ([-3.4, 3.0], [-82.6, -60.0]), [-0.5, 11.2], 3.4);
+        .front(
+            "front/3",
+            Role::Volume,
+            ([-6.6, -75.92], [-5.4, -79.0]),
+            -2.6,
+            [ROCK, 4.1],
+            &[opening(1.7, 1.2, [-4.1, -1.5], 0.25)],
+        )
+        .front(
+            "front/4",
+            Role::Volume,
+            ([-5.4, -79.0], [-6.6, -82.6]),
+            -3.0,
+            [ROCK, 3.3],
+            &[opening(1.1, 0.9, [-2.6, -1.2], 0.2), opening(2.7, 1.0, [-4.1, -1.8], 0.25)],
+        );
+    // Behind the corner where both fronts turn away.
+    draft.site.fill("joint", Role::Volume, [-4.6, -3.4], [-80.5, -77.5], [ROCK, 3.2]);
+    raised(draft, "back", ([-3.4, 3.0], [-82.6, -60.0]), [-0.5, 7.4], 3.4);
 }
