@@ -141,6 +141,59 @@ Eight tests cover it, in [`plates.rs`](../../crates/strate-core/tests/thin_solid
 
 A gentle slope multiplies rounding. For this plate the tests allow 0.1 mm at the origin, 0.8 mm at 17 m of elevation and 5 mm at 120 m.
 
+## Area polygons of boxes that lean
+
+A correction that followed this slice. `ConvexPolygon::hull` could drop a whole corner of a slice, and with it most of its area.
+
+Take a bar of 1.20 × 0.10 × 0.10 m that rises from 1.82 to 1.88 m, and the part of it between 0.35 and 1.80 m. It covers 0.060 m². After a quarter turn, the polygon covered 0.030 m².
+
+**Cause.** The hull sorts its points by x, then by z. After a quarter turn, the points of a side share their x up to rounding, so rounding decides their order and the walk along that side goes back and forth. The corner at its far end then turns by 2 × 10⁻⁹, in the right direction. An allowance of 10⁻⁶ took it for a point in the middle of the side, in both halves of the hull. An outline uses no allowance, and kept the corner.
+
+**Correction.** The allowance did two jobs. They are now separate.
+
+- *Which points are corners* depends only on the side to which they turn.
+- *Which corners are only rounding* depends on a distance. A corner goes when it lies within rounding of the side that remains without it. The distance is taken to the side and not to its line, so the end of a side stays. Rounding is bounded from the position and the size of the box, in steps of an `f32`: about 1 µm for a part of 2 m at the origin, 0.2 mm at 900 m. It is not compared with any dimension of a scene.
+
+The second job is needed. Without it, two corners that should be one leave an edge between them in any direction, S1 cuts the corner back along it, and reports a seam of 19 mm where four plates meet.
+
+The least areas are the same: 1 mm² for the polygon of a box that leans, and 1 cm² for one that does not.
+
+**A box that hardly leans is cut too.** `footprint_between` measured a box whole when it leaned by less than 1.4 mm per meter. It no longer does, for the reason given for [outlines](#plates-that-lean-a-little): over 10 m, 1.2 mm per meter moves the top by 12 mm, so a plan drawn at one height shows 5.8 m of that floor and not 10. No limit on the lean works for every length. The polygon now uses the same exact condition as the outline. `is_upright` only remains for drawing.
+
+### What it changes
+
+Areas are checked in [`slices.rs`](../../crates/strate-core/tests/slices.rs) against areas computed in `f64` without a hull. Seven of its eight tests fail before the correction. The eighth checks the reference itself.
+
+- Bars with nine slopes, four thicknesses, 14 directions, four places up to 900 m away, at six heights and four depths. Each slice has to have the right area and four corners.
+- 60,000 boxes of any proportions, leaning by 10⁻⁸ to 1.6 rad. Six million passed in a longer run.
+- S1 accepts seams of 15 and 19 mm and reports 25 mm, between plates that lean by nothing, by rounding or by 2 mm per meter. Before, it reported 10.5 m² without a floor at a seam of 15 mm.
+- S1 deducts the same area for a ramp in every direction.
+- `contact_hold` holds the same halves of a flight in every direction.
+
+Every capacity, support, contact, obstruction, storey, threshold, flight and headroom of both districts was listed before and after, at the four stages of P1 and in the scale layout. **Every difference is a correction. None reveals a defect of a district**, and no part gains or loses its anchor.
+
+| Output | Where | Before | Now | Checked against |
+|---|---|---|---|---|
+| Parts that lose area in slices at sampled heights | Each stage of P1, scale layout | 103 to 112, 49 | 0, 0 | Outlines |
+| Footprint of a whole part | Scale, `plate/residence/first/0/up` | 3.473 m² | 6.578 m² | Its extent |
+| | Scale, `plate/residence/first/1/on` | 6.210 m² | 6.578 m² | Its extent |
+| | Scale, `residence/balcony/bracket/0` | 0.021 m² | 0.261 m² | Its extent |
+| | P1, `quay-works/bracket/0` | 1.040 m² | 1.225 m² | Outline |
+| | P1, 20 other parts at each stage | | Up to 0.004 m² more, or the same up to rounding | Outlines |
+| Support of `plate/quay/second-steps` | P1, every stage | Not held by `plate/quay/walk` | Low half held | Points of the solid in `f64` |
+| Support of `edging/quay/first-steps/0/0/middle` | P1, every stage | Not held by `edging/quay/entrance/0/1/end` | Low half held | Points of the solid in `f64` |
+| Hold of `plate/residence/first/0/up` | Scale, on `residence/0/core/west` | Low half | Both halves | Points of the solid in `f64` |
+| | Scale, on `residence/0/slab/8` | Low half | Both halves | It bears on 34 % of the flight, and a fifth is enough |
+| `measure` of the shaft `residence/second-stair` | Scale | 32.653 m² usable | 32.649 m² | Outline |
+
+- **S1 reports the same results.** It measures interiors, and no interior of the districts met a damaged slice. The shaft above is measured by the listing only.
+- **Storeys keep their areas.** Two accounts of the residence met one, under a flight that had already been counted.
+- **`obstructions` reports the same parts**, although it met damaged polygons at every stage.
+- The tables of the survey are identical. Its drawings lose points that stood in the middle of straight sides.
+- The four half rails that are out of level by rounding, the only parts that `is_upright` accepted without being exactly upright, keep the same footprints and contacts.
+
+Building the supports of the section takes 24 ms and its S1 check 8 ms, before and after.
+
 ## Who uses a footprint
 
 | Consumer | Needs | Status |
@@ -157,8 +210,8 @@ A gentle slope multiplies rounding. For this plate the tests allow 0.1 mm at the
 | `contact_hold`, `reached_halves` | Structural validation | Depends on the area on purpose. A post under 1 cm² counts as unsupported, which errs on the safe side |
 | Clear height in `measure` | Clearance | **Limitation.** An upright post under 1 cm² makes a room 0.10 m high instead of being deducted. It reports a fault that is not there, and hides none |
 | `obstructions`, used when an edit is applied | Clearance of routes | **Limitation.** It ignores an overlap under 100 cm², so an edit may add a post of 9 cm to a reserved lane. This belongs to S5, before P1.7B |
-| Area polygon of a box that leans, `ConvexPolygon::hull` | Area | **Limitation, older than this slice.** It may drop a corner when two are aligned within rounding. A slice of 2 mm, as S1 takes, can lose 2.35 m² of 4.71 m² in the deck of a flight of the scale layout. Whether any check meets such a slice today was not established. S1 and `contact_hold` read such polygons. An outline does not have this fault |
-| `footprint_between` | Area | **Limitation, older than this slice.** It does not cut a box that leans by less than 1.4 mm per meter, so a floor of 10 m is measured whole where only a part is at that height. No part of the districts leans by so little, apart from rounding |
+| Area polygon of a box that leans, `ConvexPolygon::hull` | Area | **Corrected after this slice.** It [dropped corners](#area-polygons-of-boxes-that-lean) aligned within rounding. `contact_hold`, `reached_halves`, `obstructions` and the accounts of storeys all met such polygons |
+| `footprint_between` | Area | **Corrected after this slice.** It cuts every box that leans, as the outline does |
 | District layout: chamfers, shares of a storey | Area | Depends on the area on purpose |
 | `room` in the traces of the sandbox | Diagnostic | **Limitation.** The distance written to `trace.csv` ignores a post under 1 cm². No such part exists today |
 | Masses, focus and comparison in the sandbox | Rendering | Depends on the area on purpose, and outside this slice |
@@ -223,12 +276,13 @@ S2 takes 6 % longer on the section, because jambs that touch the end of an openi
 - **A body pushed exactly head on can balance** on a post for a few seconds before it slides to one side. It then rests without oscillation.
 - **The height of the step has no tolerance.** A solid that rises to exactly that height may or may not block, by rounding. Author curbs at least 1 mm lower.
 - **Solids under 1 mm are not tested.** Solids are boxes, and outlines are convex.
-- The limitations of the [audit](#who-uses-a-footprint). `obstructions` has to be settled before edits of the block. The corner lost by area polygons may change what S1 finds, and needs a correction of its own.
+- The limitations of the [audit](#who-uses-a-footprint). `obstructions` has to be settled before edits of the block.
 
 ## Reproduce
 
 ```sh
 cargo test -p strate-core --test thin_solids -- --nocapture --test-threads 1   # matrix, widths and traces
+cargo test -p strate-core --test slices                                        # areas of slices, S1 and supports
 cargo run --release -p district-demo --example walk_cost                       # walking and doorways
 cargo run --release -p district-demo --example contract_cost                   # offline checks
 cargo run --release -p district-demo --example survey -- <directory>           # drawings and tables of the section
