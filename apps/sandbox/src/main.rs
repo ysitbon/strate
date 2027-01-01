@@ -44,6 +44,8 @@ mod motion;
 mod noise;
 mod occlusion;
 mod options;
+#[cfg(test)]
+mod outlook;
 mod overlays;
 mod partitions;
 mod preview;

@@ -14,19 +14,19 @@ const MARGIN: f32 = 74.0;
 const HEADER: f32 = 58.0;
 const FOOTER: f32 = 46.0;
 
-const INK: &str = "#1f2630";
-const SOLID: &str = "#4b5563";
+pub const INK: &str = "#1f2630";
+pub const SOLID: &str = "#4b5563";
 const LIGHT_SOLID: &str = "#94a0ae";
-const CLOSED: &str = "#c3c9d1";
-const WALKED: &str = "#f6c48c";
-const INDOORS: &str = "#ee9b4b";
+pub const CLOSED: &str = "#c3c9d1";
+pub const WALKED: &str = "#f6c48c";
+pub const INDOORS: &str = "#ee9b4b";
 const RESERVED: &str = "#cfe0f3";
 const SHAFT: &str = "#cdbfe6";
-const SKY: &str = "#eef4ea";
-const DIMENSION: &str = "#b42318";
+pub const SKY: &str = "#eef4ea";
+pub const DIMENSION: &str = "#b42318";
 
 /// A drawing in meters. `v` grows upward or southward depending on the sheet.
-struct Sheet {
+pub struct Sheet {
     body: String,
     low: Vec2,
     high: Vec2,
@@ -35,7 +35,7 @@ struct Sheet {
 }
 
 impl Sheet {
-    fn new(low: [f32; 2], high: [f32; 2], upward: bool) -> Self {
+    pub fn new(low: [f32; 2], high: [f32; 2], upward: bool) -> Self {
         Self { body: String::new(), low: low.into(), high: high.into(), upward }
     }
 
@@ -48,14 +48,14 @@ impl Sheet {
         ConvexPolygon::rect(self.low, self.high)
     }
 
-    fn area(&mut self, shape: &ConvexPolygon, style: &str) {
+    pub fn area(&mut self, shape: &ConvexPolygon, style: &str) {
         let Some(shape) = shape.intersection(&self.window()) else { return };
         let points = shape.points().iter().map(|p| self.at(*p));
         let points: Vec<String> = points.map(|p| format!("{:.1},{:.1}", p.x, p.y)).collect();
         let _ = writeln!(self.body, r#"<polygon points="{}" {style}/>"#, points.join(" "));
     }
 
-    fn line(&mut self, a: Vec2, b: Vec2, style: &str) {
+    pub fn line(&mut self, a: Vec2, b: Vec2, style: &str) {
         let (a, b) = (self.at(a), self.at(b));
         let _ = writeln!(
             self.body,
@@ -64,7 +64,7 @@ impl Sheet {
         );
     }
 
-    fn text(&mut self, at: Vec2, size: f32, anchor: &str, fill: &str, text: &str) {
+    pub fn text(&mut self, at: Vec2, size: f32, anchor: &str, fill: &str, text: &str) {
         let p = self.at(at);
         let y = p.y + size * 0.35;
         let _ = writeln!(
@@ -96,7 +96,7 @@ impl Sheet {
         self.area(&block([-0.14, 0.14], [1.5, 1.8]), style);
     }
 
-    fn finish(self, title: &str, note: &str, key: &[(&str, &str)]) -> String {
+    pub fn finish(self, title: &str, note: &str, key: &[(&str, &str)]) -> String {
         let size = (self.high - self.low) * SCALE;
         let (width, height) = (size.x + 2.0 * MARGIN, size.y + HEADER + FOOTER);
         let mut out = format!(
@@ -296,16 +296,16 @@ const KEY: &[(&str, &str)] = &[
     (CLOSED, "closed volume or ground"),
 ];
 
-struct Cut {
-    file: &'static str,
-    title: &'static str,
+pub struct Cut {
+    pub file: &'static str,
+    pub title: &'static str,
     /// Axis perpendicular to the cut, and its position.
-    axis: usize,
-    at: f32,
-    span: [f32; 2],
-    height: [f32; 2],
+    pub axis: usize,
+    pub at: f32,
+    pub span: [f32; 2],
+    pub height: [f32; 2],
     /// Positions of a person for scale, and the floor each stands on.
-    figures: &'static [(f32, &'static str)],
+    pub figures: &'static [(f32, &'static str)],
 }
 
 const CUTS: &[Cut] = &[
@@ -341,7 +341,7 @@ const CUTS: &[Cut] = &[
     },
 ];
 
-fn section(district: &District, cut: &Cut) -> String {
+pub fn section(district: &District, cut: &Cut) -> String {
     let mut sheet = Sheet::new([cut.span[0], cut.height[0]], [cut.span[1], cut.height[1]], true);
     // Where a plan outline meets the cut.
     let extent = |outline: &ConvexPolygon| {

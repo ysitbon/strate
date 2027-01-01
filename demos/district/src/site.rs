@@ -26,6 +26,21 @@ pub fn vary(key: &str) -> f32 {
     (mixed >> 40) as f32 / (1_u64 << 24) as f32
 }
 
+/// A door, a window, or an arcade that is closed: a recess in a wall.
+#[derive(Clone, Copy)]
+pub struct Opening {
+    /// Middle, along the wall.
+    pub at: f32,
+    pub width: f32,
+    /// Sill and head.
+    pub y: Span,
+    pub depth: f32,
+}
+
+pub const fn opening(at: f32, width: f32, y: Span, depth: f32) -> Opening {
+    Opening { at, width, y, depth }
+}
+
 /// Accumulates parts under a current owner and era.
 #[derive(Default)]
 pub struct Site {
@@ -172,6 +187,39 @@ impl Site {
         (width, depth): (f32, f32),
     ) -> &mut Self {
         self.shape(name, role, OrientedBox::beam(a.into(), b.into(), width, depth))
+    }
+
+    /// A wall like [`Site::flank`], with openings that are blind and go into it. Nothing reaches out
+    /// over the street. Openings come in the order of the walk.
+    pub fn front(
+        &mut self,
+        name: &str,
+        role: Role,
+        (a, b): ([f32; 2], [f32; 2]),
+        thickness: f32,
+        y: Span,
+        openings: &[Opening],
+    ) -> &mut Self {
+        let (from, to) = (Vec2::from(a), Vec2::from(b));
+        let (length, way) = (from.distance(to), (to - from).normalize());
+        let inward = -perp(way) * thickness.signum();
+        let at = |along: f32, deep: f32| (from + way * along + inward * deep).to_array();
+        let mut start = 0.0;
+        for (i, o) in openings.iter().enumerate() {
+            let ends = [o.at - o.width * 0.5, o.at + o.width * 0.5];
+            assert!(ends[0] > start && ends[1] < length, "`{name}`: opening {i} is out of place");
+            let across = (at(ends[0], 0.0), at(ends[1], 0.0));
+            let deep = (at(ends[0], o.depth), at(ends[1], o.depth));
+            let lip = o.depth.copysign(thickness);
+            self.flank(&format!("{name}/pier/{i}"), role, (at(start, 0.0), across.0), thickness, y)
+                .flank(&format!("{name}/back/{i}"), role, deep, thickness - lip, [y[0], o.y[1]])
+                .flank(&format!("{name}/head/{i}"), role, across, thickness, [o.y[1], y[1]]);
+            if o.y[0] > y[0] {
+                self.flank(&format!("{name}/sill/{i}"), role, across, lip, [y[0], o.y[0]]);
+            }
+            start = ends[1];
+        }
+        self.flank(&format!("{name}/pier/end"), role, (at(start, 0.0), b), thickness, y)
     }
 
     /// An upright wall whose face runs from `a` to `b`. It stands on the left of that line for

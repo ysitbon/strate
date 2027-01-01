@@ -4,6 +4,7 @@ use strate_core::structure::Role;
 
 use super::levels::{CONDUIT, LIP, MOUTH, NICHE, PIER, ROCK, SERVICE};
 use crate::scale::draft::Draft;
+use crate::site::opening;
 
 pub const NAME: &str = "tannery";
 
@@ -30,7 +31,15 @@ fn tannery(draft: &mut Draft) {
         .fill("west/3", Role::Volume, [west, -38.6], [-95.2, -92.6], [ROCK, heads[1]])
         .fill("west/4", Role::Volume, [west, -38.6], [-97.3, -95.2], [ROCK, heads[2]])
         // The pier that the passage goes around stands between it and the Sink.
-        .fill("pier", Role::Volume, [-37.4, east], [-89.0, -84.0], [ROCK, heads[0]])
+        .fill("pier", Role::Volume, [-37.4, east - 0.6], [-89.0, -84.0], [ROCK, heads[0]])
+        .front(
+            "pier/front",
+            Role::Volume,
+            ([east, -84.0], [east, -89.0]),
+            0.6,
+            [ROCK, heads[0]],
+            &[opening(1.5, 1.2, [-14.0, -8.6], 0.4), opening(3.6, 1.4, [-16.0, -9.8], 0.4)],
+        )
         .flank("east/jog", Role::Volume, ([-37.4, -89.0], [-35.8, -92.6]), -1.4, [ROCK, heads[1]])
         .fill("east/0", Role::Volume, [-35.8, east], [-92.6, -89.0], [ROCK, heads[1]])
         .fill("east/sill", Role::Volume, [-35.8, east], [-95.2, -92.6], [ROCK, NICHE - 0.3])

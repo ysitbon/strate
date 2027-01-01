@@ -19,11 +19,12 @@ pub const SCENE: Scene = Scene {
     walk: &WALK,
 };
 
+/// From above the hill, with the whole loop around the Sink.
 const OVERVIEW: Orbit =
-    Orbit { focus: Vec3::new(-20.0, -4.0, -88.0), yaw: 38.0, pitch: 48.0, distance: 105.0 };
-/// The same from the other side, above the hill.
+    Orbit { focus: Vec3::new(-21.0, -4.0, -88.0), yaw: 200.0, pitch: 58.0, distance: 110.0 };
+/// Lower, from the side of the mill.
 const FROM_THE_HILL: Orbit =
-    Orbit { focus: Vec3::new(-20.0, -4.0, -86.0), yaw: 205.0, pitch: 44.0, distance: 95.0 };
+    Orbit { focus: Vec3::new(-20.0, -4.0, -86.0), yaw: 140.0, pitch: 44.0, distance: 85.0 };
 const INTO_THE_SINK: Orbit =
     Orbit { focus: Vec3::new(-20.0, -10.0, -88.0), yaw: 70.0, pitch: 58.0, distance: 60.0 };
 
