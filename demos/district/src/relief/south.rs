@@ -21,10 +21,10 @@ pub fn build(draft: &mut Draft) {
     draft
         .site
         // On both sides of the alley, then the rooms that bridge it.
-        .fill("quay/east", Role::Volume, [-14.6, -10.4], [-78.0, -74.6], [foot, COVER])
+        .fill("quay/east", Role::Volume, [-14.6, -10.4], [-77.0, -74.6], [foot, COVER])
         .fill("quay/west", Role::Volume, [-17.9, -14.6], [-78.0, -74.6], [foot, 1.3])
         .fill("alley/south", Role::Volume, [-14.6, -10.4], [-72.1, -70.0], [foot, COVER])
-        .fill("rooms", Role::Volume, [-14.6, -10.4], [-78.0, -70.0], [COVER, roof])
+        .fill("rooms", Role::Volume, [-14.6, -10.4], [-77.0, -70.0], [COVER, roof])
         // The middle of the stair. The pier of the viaduct is inside it.
         .fill("core/0", Role::Volume, [-17.9, -14.6], [-72.1, -69.0], [foot, 0.7])
         .fill("core/1", Role::Volume, [-18.0, -13.7], [-69.0, -66.6], [foot, 0.7])

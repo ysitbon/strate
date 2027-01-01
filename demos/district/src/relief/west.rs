@@ -56,7 +56,7 @@ fn conduit(draft: &mut Draft) {
         .site
         .fill("west", Role::Volume, [-44.0, -39.8], [-78.8, -72.0], [ROCK, head])
         .fill("south/0", Role::Volume, [-39.8, -37.2], z, [ROCK, head])
-        .fill("north/0", Role::Volume, [-37.2, -34.6], [-78.8, -78.0], [ROCK, low])
+        .fill("north/0", Role::Volume, [-37.2, -34.9], [-78.8, -78.0], [ROCK, low])
         .fill("south/1", Role::Volume, [-37.2, -29.6], z, [ROCK, low])
         .fill("south/2", Role::Volume, [-29.6, -20.5], z, [ROCK, high])
         .fill("vault/0", Role::Slab, [-44.0, -37.2], [-78.8, -72.0], [head, -2.0])

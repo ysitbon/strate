@@ -25,6 +25,8 @@ use crate::scale::court;
 
 /// The shortcut, and the threshold that closes it at its upper end.
 pub const GATE: &str = "gate/conduit";
+/// South rim of the Sink, along which the lane was cut.
+pub const RIM: f32 = -82.6;
 
 pub fn lay_out(ways: &mut Ways) {
     street(ways);
@@ -113,7 +115,7 @@ fn street(ways: &mut Ways) {
     let squeeze = turning(ways, "street/squeeze", (corner, CORNER), (rest, REST));
     landing(ways, "street/rest", [-10.4, -6.6], [-74.6, -72.0], REST);
     run(ways, "street/steps", [-10.4, -6.6], [-75.92, -74.6], Z(BEND, REST));
-    let bend = [[-10.4, -75.92], [-6.6, -75.92], [-5.4, -79.0], [-6.6, -82.4], [-10.4, -82.4]];
+    let bend = [[-10.4, -75.92], [-6.6, -75.92], [-5.4, -79.0], [-6.6, RIM], [-10.4, RIM]];
     level(ways, "street/bend", BEND, &bend);
     for [a, b] in [
         ["court/arch", "street/arch"],
@@ -131,40 +133,30 @@ fn street(ways: &mut Ways) {
 fn lane(ways: &mut Ways) {
     let corners = [
         ([-10.4, -78.0], BEND),
-        ([-10.4, -82.4], BEND),
-        ([-13.4, -82.6], NARROWS),
+        ([-10.4, RIM], BEND),
+        ([-13.4, RIM], NARROWS),
         ([-13.4, -79.85], NARROWS),
     ];
     stretch(ways, "lane/head", &corners);
-    let corners = [
-        ([-13.4, -79.85], NARROWS),
-        ([-13.4, -82.6], NARROWS),
-        ([-22.6, -82.7], SILL),
-        ([-22.6, -79.85], SILL),
-    ];
-    stretch(ways, "lane/narrow", &corners);
-    landing(ways, "lane/sill", [-25.0, -22.6], [-82.7, -79.6], SILL);
-    run(ways, "lane/steps", [-27.04, -25.0], [-82.7, -79.6], X(GULLY, SILL));
-    let gully = [[-27.04, -79.6], [-27.04, -82.7], [-29.3, -83.0], [-29.3, -79.2]];
+    run(ways, "lane/narrow", [-22.6, -13.4], [RIM, -79.85], X(SILL, NARROWS));
+    landing(ways, "lane/sill", [-25.0, -22.6], [RIM, -79.6], SILL);
+    run(ways, "lane/steps", [-27.04, -25.0], [RIM, -79.6], X(GULLY, SILL));
+    // The head of the drain carries a bay over the Sink.
+    let gully = [[-27.04, -79.6], [-27.04, -83.7], [-29.3, -83.7], [-29.3, -79.2]];
     level(ways, "lane/gully", GULLY, &gully);
-    let near = [[-29.3, -83.0], [-29.3, -79.2]];
-    let far = [[-35.2, -84.0], [-34.6, -78.8]];
-    let turn = turning(ways, "lane/turn", (near, GULLY), (far, MOUTH));
-    for [a, b] in [
-        ["street/bend", "lane/head"],
-        ["lane/head", "lane/narrow"],
-        ["lane/narrow", "lane/sill"],
-        ["lane/sill", "lane/steps"],
-        ["lane/steps", "lane/gully"],
-        ["lane/gully", &turn[0]],
-        [&turn[1], "passage/mouth"],
-    ] {
-        ways.plan.link(a, b);
-    }
+    let turn = [
+        ([-29.3, -79.2], GULLY),
+        ([-29.3, RIM], GULLY),
+        ([-34.9, RIM], MOUTH),
+        ([-34.9, -78.8], MOUTH),
+    ];
+    stretch(ways, "lane/turn", &turn);
+    chain(ways, &["street/bend", "lane/head", "lane/narrow", "lane/sill", "lane/steps"]);
+    chain(ways, &["lane/steps", "lane/gully", "lane/turn", "passage/mouth"]);
 }
 
 fn passage(ways: &mut Ways) {
-    let mouth = [[-34.6, -78.8], [-40.6, -78.8], [-40.6, -84.0], [-35.2, -84.0]];
+    let mouth = [[-34.9, -78.8], [-40.6, -78.8], [-40.6, -84.0], [-34.9, -84.0]];
     level(ways, "passage/mouth", MOUTH, &mouth);
     run(ways, "passage/south", [-40.4, -37.4], [-89.0, -84.0], Z(PIER, MOUTH));
     let jog = [

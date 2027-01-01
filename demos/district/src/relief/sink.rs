@@ -4,6 +4,7 @@
 use strate_core::structure::Role;
 
 use super::levels::{BEND, CONDUIT, DEEP, GULLY, MOUTH, NARROWS, ROCK, SERVICE, SILL};
+use super::streets::RIM;
 use crate::scale::draft::{Draft, PAVING};
 use crate::site::Span;
 
@@ -47,24 +48,27 @@ pub fn clear_ground(draft: &mut Draft) {
 
 pub fn build(draft: &mut Draft) {
     let site = &mut draft.owner("sink", 0).site;
-    site.fill("floor", Role::Foundation, [-35.0, -9.4], [-94.0, -82.8], [ROCK, DEEP]);
+    site.fill("floor", Role::Foundation, [-35.0, -9.4], [-94.0, RIM], [ROCK, DEEP]);
     // The wall of the rim, one stretch for each change of level, with a ledge outside the parapet.
-    for (i, (ends, y)) in [
-        (([-13.4, -82.6], [-10.4, -82.4]), (BEND + NARROWS) * 0.5),
-        (([-16.5, -82.63], [-13.4, -82.6]), NARROWS - 0.2),
-        (([-19.5, -82.67], [-16.5, -82.63]), NARROWS - 0.58),
-        (([-22.6, -82.7], [-19.5, -82.67]), NARROWS - 0.96),
-        (([-25.0, -82.7], [-22.6, -82.7]), SILL),
-        (([-27.04, -82.7], [-25.0, -82.7]), GULLY + 0.3),
-        (([-29.3, -83.0], [-27.04, -82.7]), GULLY),
-        (([-32.2, -83.49], [-29.3, -83.0]), GULLY - 0.18),
-        (([-35.2, -84.0], [-32.2, -83.49]), MOUTH + 0.18),
+    let rim = [RIM - 0.8, RIM];
+    for (i, (x, z, top)) in [
+        ([-10.4, -9.4], rim, BEND + 1.05),
+        ([-13.4, -10.4], rim, NARROWS - 0.3),
+        ([-16.5, -13.4], rim, NARROWS - 0.7),
+        ([-19.5, -16.5], rim, NARROWS - 1.1),
+        ([-22.6, -19.5], rim, NARROWS - 1.5),
+        ([-25.0, -22.6], rim, SILL - 0.3),
+        // Level, while the steps go down beside it.
+        ([-27.04, -25.0], rim, SILL + 0.95),
+        ([-29.7, -26.64], [-84.5, -83.7], GULLY - 0.3),
+        ([-32.2, -29.7], rim, GULLY - 0.6),
+        ([-34.9, -32.2], rim, MOUTH + 1.3),
+        ([-34.9, -34.1], [-84.0, RIM - 0.8], MOUTH - 0.3),
     ]
     .into_iter()
     .enumerate()
     {
-        // From west to east, the Sink is on the left.
-        site.flank(&format!("rim/{i}"), Role::Volume, ends, 0.8, [ROCK, y - 0.3]);
+        site.fill(&format!("rim/{i}"), Role::Volume, x, z, [ROCK, top]);
     }
     // Buttresses take the thrust of the lane, each where the rock allowed it.
     for (i, (x, depth, top)) in
@@ -72,7 +76,7 @@ pub fn build(draft: &mut Draft) {
             .into_iter()
             .enumerate()
     {
-        let z = [-83.0 - depth, -82.9];
+        let z = [-83.3 - depth, -83.3];
         site.fill(&format!("buttress/{i}"), Role::Volume, [x - 0.7, x + 0.7], z, [ROCK, top]);
     }
     // Ledges of older floors, lower and lower. Nobody gets there.
@@ -91,15 +95,15 @@ pub fn build(draft: &mut Draft) {
         "drain/lip",
         Role::Bracket,
         [-29.0, -27.4],
-        [-84.6, -83.4],
+        [-85.3, -84.4],
         [GULLY - 2.6, GULLY - 2.2],
     )
-    .fill("drain/cheek/0", Role::Trim, [-29.0, -28.8], [-84.6, -83.6], [GULLY - 2.2, GULLY - 1.5])
+    .fill("drain/cheek/0", Role::Trim, [-29.0, -28.8], [-85.3, -84.5], [GULLY - 2.2, GULLY - 1.5])
     .fill(
         "drain/cheek/1",
         Role::Trim,
         [-27.6, -27.4],
-        [-84.6, -83.6],
+        [-85.3, -84.5],
         [GULLY - 2.2, GULLY - 1.5],
     );
 
@@ -107,10 +111,18 @@ pub fn build(draft: &mut Draft) {
     let site = &mut draft.owner("embankment", 0).site;
     let cover = [CONDUIT[0] + 2.85, SERVICE[2] + 2.85];
     site.flank("gully", Role::Volume, ([-27.04, -79.6], [-29.3, -79.2]), 0.9, [ROCK, cover[0]])
-        .flank("turn", Role::Volume, ([-29.3, -79.2], [-34.6, -78.8]), 0.7, [ROCK, cover[0]])
+        .flank("turn", Role::Volume, ([-29.3, -79.2], [-34.9, -78.8]), 0.7, [ROCK, cover[0]])
         .fill("lane/0", Role::Volume, [-27.04, -22.6], [-79.6, -78.0], [ROCK, cover[1]])
-        .fill("lane/3", Role::Volume, [-29.6, -27.04], [-79.15, -78.0], [ROCK, cover[1]])
-        .fill("lane/1", Role::Volume, [-34.6, -29.6], [-78.8, -78.0], [ROCK, cover[0]])
-        .fill("lane/2", Role::Volume, [-22.6, -13.4], [-79.85, -78.0], [ROCK, 0.9])
-        .flank("head", Role::Volume, ([-10.4, -78.0], [-13.4, -79.85]), 1.2, [ROCK, -0.4]);
+        .fill("lane/1", Role::Volume, [-29.6, -27.04], [-79.15, -78.0], [ROCK, cover[1]])
+        .fill("lane/2", Role::Volume, [-34.9, -29.6], [-78.8, -78.0], [ROCK, cover[0]])
+        .fill("lane/3", Role::Volume, [-22.6, -21.7], [-79.85, -78.0], [ROCK, cover[1]]);
+    // Beds at the foot of the piers, where the houses could not be built. Each one keeps the
+    // level of its own stretch of the lane.
+    for (i, (x, top)) in [([-21.7, -18.6], -4.1), ([-18.6, -15.2], -3.72), ([-15.2, -13.4], -3.3)]
+        .into_iter()
+        .enumerate()
+    {
+        site.fill(&format!("bed/{i}"), Role::Volume, x, [-79.85, -78.0], [ROCK, top]);
+    }
+    site.flank("head", Role::Volume, ([-10.4, -78.0], [-13.4, -79.85]), 1.2, [ROCK, BEND + 1.0]);
 }

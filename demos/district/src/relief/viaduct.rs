@@ -58,8 +58,9 @@ pub fn build(draft: &mut Draft) {
 
 /// The trough that brought water to the mill. People walk on its lid.
 fn flume(draft: &mut Draft) {
-    // It leans on both roofs, and on one pier that goes down to the floor of the Sink.
-    let (north, south) = ([-10.1, -95.6], [-12.33, -77.2]);
+    // It is older than both houses, which were built against its abutments. One more pier goes down
+    // to the floor of the Sink.
+    let (north, south) = ([-10.1, -95.6], [-12.33, -77.25]);
     let side = 1.15;
     let site = &mut draft.owner("flume", 0).site;
     let y = ROOF - 0.5;
@@ -67,6 +68,13 @@ fn flume(draft: &mut Draft) {
         let at = |[x, z]: [f32; 2]| [x + off, y - 0.6, z];
         site.beam(&format!("cheek/{k}"), Role::Beam, at(north), at(south), (0.5, 1.2));
     }
+    site.fill("abutment/north", Role::Volume, [-11.9, -8.3], [-95.9, -94.6], [ROCK, y - 1.2]).fill(
+        "abutment/south",
+        Role::Volume,
+        [-14.0, -10.4],
+        [-78.0, -77.0],
+        [ROCK, y - 1.2],
+    );
     let bed = |[x, z]: [f32; 2]| [x, y - 1.05, z];
     site.beam("bed", Role::Beam, bed(north), bed(south), (1.8, 0.3));
     let [x, z] = [(north[0] + south[0]) * 0.5, -88.0];

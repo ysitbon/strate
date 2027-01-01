@@ -88,8 +88,8 @@ pub fn build(draft: &mut Draft) {
 /// Older than the street. Each stretch of its front dates from another plot.
 fn corner_house(draft: &mut Draft) {
     draft.owner("corner", 0).envelope(&[
-        ([-6.6, 3.0], [-82.4, -60.0], [ROCK, 8.2]),
-        ([-3.4, 3.0], [-82.4, -60.0], [8.2, 12.0]),
+        ([-6.6, 3.0], [-82.6, -60.0], [ROCK, 8.2]),
+        ([-3.4, 3.0], [-82.6, -60.0], [8.2, 12.0]),
     ]);
     draft
         .site
@@ -98,6 +98,6 @@ fn corner_house(draft: &mut Draft) {
         .flank("front/1", Role::Volume, ([-4.2, -65.6], [-6.6, -72.0]), -2.8, [ROCK, 7.6])
         .fill("front/2", Role::Volume, [-6.6, -3.4], [-75.92, -72.0], [ROCK, 2.6])
         .flank("front/3", Role::Volume, ([-6.6, -75.92], [-5.4, -79.0]), -2.6, [ROCK, 4.1])
-        .flank("front/4", Role::Volume, ([-5.4, -79.0], [-6.6, -82.4]), -3.0, [ROCK, 3.3]);
-    raised(draft, "back", ([-3.4, 3.0], [-82.4, -60.0]), [-0.5, 11.2], 3.4);
+        .flank("front/4", Role::Volume, ([-5.4, -79.0], [-6.6, -82.6]), -3.0, [ROCK, 3.3]);
+    raised(draft, "back", ([-3.4, 3.0], [-82.6, -60.0]), [-0.5, 11.2], 3.4);
 }
