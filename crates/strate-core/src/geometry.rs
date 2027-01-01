@@ -59,10 +59,18 @@ impl ConvexPolygon {
         Self { points: vec![min, Vec2::new(max.x, min.y), max, Vec2::new(min.x, max.y)] }
     }
 
-    /// Convex hull of a point cloud. Returns `None` when the points are collinear.
+    /// Convex hull of a point cloud, without the corners that rounding alone makes. Returns `None`
+    /// when it covers less than 1 mm², as collinear points do.
     #[must_use]
     pub fn hull(points: Vec<Vec2>) -> Option<Self> {
-        let hull = hull_corners(points, 1e-6);
+        let bounds = points.iter().fold((Vec2::MAX, Vec2::MIN), |(a, b), &p| (a.min(p), b.max(p)));
+        let far = bounds.0.abs().max(bounds.1.abs()).max_element();
+        Self::hull_within(points, rounding(far, (bounds.1 - bounds.0).length() * 0.5))
+    }
+
+    /// The same, for points known to be off by at most `error`.
+    fn hull_within(points: Vec<Vec2>, error: f32) -> Option<Self> {
+        let hull = without_noise(hull_corners(points), error);
         (hull.len() >= 3 && signed_area(&hull) > 1e-6).then_some(Self { points: hull })
     }
 
@@ -217,9 +225,12 @@ pub(crate) fn cut(points: &[Vec2], beyond: impl Fn(Vec2) -> f32) -> Vec<Vec2> {
     out
 }
 
-/// Corners of a convex hull in order. A corner that turns by `least` or less is left out, twice
-/// the area in square meters that it adds. Points on one line leave its two ends.
-fn hull_corners(mut points: Vec<Vec2>, least: f32) -> Vec<Vec2> {
+/// Corners of a convex hull in order. Points on one line leave its two ends.
+///
+/// Only the side to which a corner turns counts here, never how far. Points that are aligned up to
+/// rounding are sorted by what rounding left, so they may run back and forth along their line. The
+/// far end of that line then turns by next to nothing, and is still a corner.
+fn hull_corners(mut points: Vec<Vec2>) -> Vec<Vec2> {
     points.sort_by(|a, b| a.x.total_cmp(&b.x).then(a.y.total_cmp(&b.y)));
     let mut hull: Vec<Vec2> = Vec::with_capacity(points.len() + 1);
     for pass in 0..2 {
@@ -227,7 +238,7 @@ fn hull_corners(mut points: Vec<Vec2>, least: f32) -> Vec<Vec2> {
         for &p in &points {
             while hull.len() >= floor + 2 {
                 let (a, b) = (hull[hull.len() - 2], hull[hull.len() - 1]);
-                if (b - a).perp_dot(p - b) > least {
+                if (b - a).perp_dot(p - b) > 0.0 {
                     break;
                 }
                 hull.pop();
@@ -240,6 +251,51 @@ fn hull_corners(mut points: Vec<Vec2>, least: f32) -> Vec<Vec2> {
         }
     }
     hull
+}
+
+/// How far the corner of a box may lie from where it belongs in plan, when its center is at most
+/// `far` from the origin along an axis, and its corners `size` from its center.
+///
+/// Turning a corner costs at most a few steps of an `f32` of its distance to the center, and moving
+/// or cutting it one or two of its position. This bounds both, and compares to no dimension of a
+/// scene.
+fn rounding(far: f32, size: f32) -> f32 {
+    f32::EPSILON * (2.0 * far + 8.0 * size)
+}
+
+/// Leaves out the corners of a hull that lie within `error` of the side that remains without them.
+///
+/// The distance is taken to the side and not to its line, so the end of a side always stays. Two
+/// corners that should be one would leave an edge between them in any direction, and
+/// [`offset`](ConvexPolygon::offset) would cut the corner back along it.
+fn without_noise(hull: Vec<Vec2>, error: f32) -> Vec<Vec2> {
+    // The first corner may be noise too. The round that counts starts from one that stays.
+    let Some(&start) = corners_that_count(&hull, 0, error).get(1) else { return Vec::new() };
+    let mut kept = corners_that_count(&hull, start, error);
+    if kept.len() == hull.len() {
+        return hull;
+    }
+    kept.sort_unstable();
+    kept.into_iter().map(|i| hull[i]).collect()
+}
+
+/// Indices of the corner at `start`, and of those farther than `error` from the side between the
+/// corners kept before and after them.
+fn corners_that_count(hull: &[Vec2], start: usize, error: f32) -> Vec<usize> {
+    let corner = |step: usize| hull[(start + step) % hull.len()];
+    let mut out = Vec::with_capacity(hull.len());
+    let mut last = 0;
+    for step in 0..hull.len() {
+        let (from, to) = (corner(last), corner(step + 1));
+        // Measured from one end, so that distances do not drown in the position.
+        let off =
+            |p: Vec2| closest_on_segment(p - from, Vec2::ZERO, to - from).0.distance(p - from);
+        if step == 0 || (last + 1..=step).any(|between| off(corner(between)) > error) {
+            out.push((start + step) % hull.len());
+            last = step;
+        }
+    }
+    out
 }
 
 /// Measured from the first point. From the origin, the area of a small polygon far away would
@@ -318,8 +374,8 @@ impl OrientedBox {
         [self.rotation * Vec3::X, self.rotation * Vec3::Y, self.rotation * Vec3::Z]
     }
 
-    /// Whether the box leans by less than 1.4 mm per meter. Close enough to draw it or to measure an
-    /// area, and not to tell which part of it lies between two elevations.
+    /// Whether the box leans by less than 1.4 mm per meter. Close enough to draw it, and not to tell
+    /// which part of it lies between two elevations, nor how large that part is.
     #[must_use]
     pub fn is_upright(&self) -> bool {
         (self.rotation * Vec3::Y).y > 0.999_999
@@ -435,22 +491,28 @@ impl OrientedBox {
         Some([enter, exit])
     }
 
-    /// Area in plan of the part of the box lying between two elevations.
+    /// Area in plan of the part of the box lying between two elevations. A box that leans is cut,
+    /// however little: over 10 m, a lean of 1 mm per meter decides which half is at a given height.
     ///
-    /// Returns `None` for an area under 1 cm² too, so the absence of a footprint does not mean that
-    /// nothing is there. Ask [`outline_between`](Self::outline_between) for that.
+    /// Returns `None` for an area under 1 cm², or 1 mm² when the box leans, so the absence of a
+    /// footprint does not mean that nothing is there. Ask [`outline_between`](Self::outline_between)
+    /// for that.
     #[must_use]
     pub fn footprint_between(&self, low: f32, high: f32) -> Option<ConvexPolygon> {
         let bounds = self.bounds();
         if bounds.max.y <= low || bounds.min.y >= high {
             return None;
         }
-        let corners = self.corners();
-        if self.is_upright() {
+        if self.turns_about_vertical() {
+            let corners = self.corners();
             let [a, b, c, d] = [0, 1, 5, 4].map(|i: usize| corners[i].xz());
             return ConvexPolygon::new(vec![a, b, c, d]);
         }
-        ConvexPolygon::hull(self.points_between(low, high))
+        let far = self.center.xz().abs().max_element();
+        ConvexPolygon::hull_within(
+            self.points_between(low, high),
+            rounding(far, self.half.length()),
+        )
     }
 
     /// Outline in plan of the part of the box lying between two elevations, however thin. Returns
@@ -465,7 +527,7 @@ impl OrientedBox {
             let corners = self.corners();
             return Some(Outline::of_box([0, 1, 5, 4].map(|i: usize| corners[i].xz())));
         }
-        Outline::of_hull(hull_corners(self.points_between(low, high), 0.0))
+        Outline::of_hull(hull_corners(self.points_between(low, high)))
     }
 
     /// Corners between two elevations, and points where edges cross either one.
@@ -614,6 +676,29 @@ mod tests {
         let away = ConvexPolygon::rect(at + Vec2::splat(7.0), at + Vec2::splat(8.0));
         assert_eq!(floor.without(&away).len(), 1, "not cut for nothing");
         assert!(hole.without(&floor).is_empty());
+    }
+
+    #[test]
+    fn a_hull_keeps_the_ends_of_a_side_and_no_corner_of_rounding() {
+        let step = f32::EPSILON;
+        // The left side as rounding leaves it: its far end is second from the left.
+        let side = [Vec2::new(-step, 0.5), Vec2::ZERO, Vec2::new(step, 1.0)];
+        // The opposite corner twice, one step apart.
+        let corner = [Vec2::new(1.0, 1.0 - step), Vec2::new(1.0 - step, 1.0)];
+        let points: Vec<Vec2> = side.into_iter().chain(corner).chain([Vec2::X]).collect();
+        for first in 0..points.len() {
+            let mut points = points.clone();
+            points.rotate_left(first);
+            let hull = ConvexPolygon::hull(points).unwrap();
+            assert!((hull.area() - 1.0).abs() < 1e-6 && hull.points().len() == 4, "{hull:?}");
+            let grown = hull.offset(0.01).unwrap();
+            assert!(grown.contains(Vec2::splat(1.01), 1e-5), "the corner is cut back: {grown:?}");
+        }
+        // What deviates by more than rounding is a corner, however little it turns.
+        let bent = vec![Vec2::ZERO, Vec2::X, Vec2::ONE, Vec2::new(0.5, 1.00001), Vec2::Y];
+        assert_eq!(ConvexPolygon::hull(bent).unwrap().points().len(), 5);
+        assert_eq!(ConvexPolygon::hull(vec![Vec2::ZERO, Vec2::ONE, Vec2::splat(0.3)]), None);
+        assert_eq!(ConvexPolygon::hull(vec![]), None);
     }
 
     #[test]
