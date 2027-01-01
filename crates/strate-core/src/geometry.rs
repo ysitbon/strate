@@ -1,6 +1,11 @@
 //! Convex plan polygons and oriented boxes.
+//!
+//! A polygon measures an area, and every operation on one drops what has next to none. What is in
+//! the way of something is a question for an [`Outline`].
 
 use glam::{Quat, Vec2, Vec3, Vec3Swizzles};
+
+use crate::outline::Outline;
 
 /// Rotates a plan vector by +90° (from +X toward +Z).
 #[must_use]
@@ -129,19 +134,11 @@ impl ConvexPolygon {
         from(self, other).min(from(other, self))
     }
 
-    /// Keeps the side where `normal · p >= offset`.
+    /// Keeps the side where `normal · p >= offset`. Returns `None` when less than 0.1 cm² is left,
+    /// even if a solid is there.
     #[must_use]
     pub fn clip(&self, normal: Vec2, offset: f32) -> Option<Self> {
-        let mut out = Vec::with_capacity(self.points.len() + 1);
-        for (a, b) in self.edges() {
-            let (da, db) = (normal.dot(a) - offset, normal.dot(b) - offset);
-            if da >= 0.0 {
-                out.push(a);
-            }
-            if (da > 0.0 && db < 0.0) || (da < 0.0 && db > 0.0) {
-                out.push(a + (b - a) * (da / (da - db)));
-            }
-        }
+        let out = cut(&self.points, |p| normal.dot(p) - offset);
         (out.len() >= 3 && signed_area(&out) > 1e-5).then_some(Self { points: out })
     }
 
@@ -201,29 +198,23 @@ impl ConvexPolygon {
         }
         Some(out)
     }
+}
 
-    /// Displacement that moves a disk clear of the polygon, or `None` if it already is.
-    #[must_use]
-    pub fn push_out(&self, p: Vec2, radius: f32) -> Option<Vec2> {
-        let mut nearest = (f32::MAX, Vec2::ZERO);
-        let mut exit = (f32::MAX, Vec2::ZERO);
-        for (a, b) in self.edges() {
-            let normal = perp((b - a).normalize());
-            let depth = normal.dot(p - a);
-            if depth < exit.0 {
-                exit = (depth, normal);
-            }
-            let (q, _) = closest_on_segment(p, a, b);
-            let distance = p.distance(q);
-            if distance < nearest.0 {
-                nearest = (distance, p - q);
-            }
+/// Corners of a convex shape where `beyond` is not negative, and points where its edges cross zero.
+/// `beyond` has to be the distance to a line. What is left may have any size.
+pub(crate) fn cut(points: &[Vec2], beyond: impl Fn(Vec2) -> f32) -> Vec<Vec2> {
+    let mut out = Vec::with_capacity(points.len() + 1);
+    for (i, &a) in points.iter().enumerate() {
+        let b = points[(i + 1) % points.len()];
+        let (da, db) = (beyond(a), beyond(b));
+        if da >= 0.0 {
+            out.push(a);
         }
-        if exit.0 >= 0.0 {
-            return Some(-exit.1 * (exit.0 + radius));
+        if (da > 0.0 && db < 0.0) || (da < 0.0 && db > 0.0) {
+            out.push(a + (b - a) * (da / (da - db)));
         }
-        (nearest.0 < radius).then(|| nearest.1 / nearest.0 * (radius - nearest.0))
     }
+    out
 }
 
 /// Corners of a convex hull in order. A corner that turns by `least` or less is left out, twice
@@ -434,7 +425,10 @@ impl OrientedBox {
         Some([enter, exit])
     }
 
-    /// Plan outline of the part of the box lying between two elevations.
+    /// Area in plan of the part of the box lying between two elevations.
+    ///
+    /// Returns `None` for an area under 1 cm² too, so the absence of a footprint does not mean that
+    /// nothing is there. Ask [`outline_between`](Self::outline_between) for that.
     #[must_use]
     pub fn footprint_between(&self, low: f32, high: f32) -> Option<ConvexPolygon> {
         let bounds = self.bounds();
@@ -449,15 +443,22 @@ impl OrientedBox {
         ConvexPolygon::hull(self.points_between(low, high))
     }
 
-    /// Corners of the same outline in order, however thin it is. A post of a millimeter leaves
-    /// too little area for a polygon, and at least two corners here.
+    /// Outline in plan of the part of the box lying between two elevations, however thin. Returns
+    /// `None` only when no part of it is there. Touching either elevation does not count.
     #[must_use]
-    pub fn outline_between(&self, low: f32, high: f32) -> Vec<Vec2> {
-        if self.is_upright() {
-            let corners = self.corners();
-            return [0, 1, 5, 4].map(|i: usize| corners[i].xz()).to_vec();
+    pub fn outline_between(&self, low: f32, high: f32) -> Option<Outline> {
+        /// A box that leans by less than this from base to top is upright, in meters.
+        const PLUMB: f32 = 1e-5;
+        let bounds = self.bounds();
+        if bounds.max.y <= low || bounds.min.y >= high {
+            return None;
         }
-        hull_corners(self.points_between(low, high), 0.0)
+        let up = self.rotation * Vec3::Y;
+        if up.y > 0.0 && up.xz().length() * self.half.y * 2.0 <= PLUMB {
+            let corners = self.corners();
+            return Some(Outline::of_box([0, 1, 5, 4].map(|i: usize| corners[i].xz())));
+        }
+        Outline::of_hull(hull_corners(self.points_between(low, high), 0.0))
     }
 
     /// Corners between two elevations, and points where edges cross either one.
@@ -620,15 +621,5 @@ mod tests {
         let grown = blade.offset(0.1).unwrap();
         assert!(blade.points().iter().all(|p| grown.contains(*p, -0.09)));
         assert!(grown.points().iter().all(|p| blade.distance(*p) < 0.1415), "{grown:?}");
-    }
-
-    #[test]
-    fn push_out_leaves_a_disk_tangent() {
-        let square = ConvexPolygon::rect(Vec2::ZERO, Vec2::ONE);
-        for start in [Vec2::new(-0.1, 0.5), Vec2::new(0.1, 0.5), Vec2::new(1.1, 1.1)] {
-            let p = start + square.push_out(start, 0.35).unwrap();
-            assert!(square.push_out(p, 0.349).is_none(), "{start} -> {p}");
-        }
-        assert!(square.push_out(Vec2::new(-1.0, 0.5), 0.35).is_none());
     }
 }

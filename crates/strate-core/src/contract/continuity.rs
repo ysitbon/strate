@@ -189,11 +189,11 @@ fn reach(shape: &OrientedBox, envelope: &Envelope, projection: f32) -> Option<f3
     let levels = spans.clone().flat_map(|(base, top, _)| [base, top]).collect();
     let mut greatest: Option<f32> = None;
     for (low, high) in intervals(levels, (bounds.min.y, bounds.max.y)) {
-        let slice = shape.outline_between(low, high);
+        let Some(slice) = shape.outline_between(low, high) else { continue };
         let middle = (low + high) * 0.5;
         let tiers = spans.clone().filter(|(base, top, _)| *base <= middle && middle <= *top);
         let tiers: Vec<_> = tiers.map(|(.., tier)| &tier.outline).collect();
-        let found = farthest(&slice, &tiers, allowed);
+        let found = farthest(slice.points(), &tiers, allowed);
         // The distance may fall short by the precision, and must not hide an overhang.
         if found > allowed - PRECISION {
             greatest = Some(greatest.unwrap_or(0.0).max(found));

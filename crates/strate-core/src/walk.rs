@@ -23,6 +23,8 @@ const INCREMENT: f32 = 0.10;
 /// Barriers further than this above or below the feet belong to another floor.
 const FLOOR_BAND: f32 = 1.2;
 const RELAXATION_PASSES: usize = 8;
+/// A body that overlaps what surrounds it by less than this is clear of it. It therefore fits
+/// through an opening up to this much narrower than itself.
 const RESIDUAL: f32 = 2e-3;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -123,9 +125,8 @@ fn settle(
         };
         solids.for_each_near(&request, 0.0, |solid| {
             *candidates += 1;
-            let push =
-                solid.shape.footprint_between(low, high).and_then(|f| f.push_out(p, body.radius));
-            if let Some(push) = push {
+            let outline = solid.shape.outline_between(low, high);
+            if let Some(push) = outline.and_then(|o| o.push_out(p, body.radius)) {
                 worst = worst.max(push.length());
                 p += push;
             }

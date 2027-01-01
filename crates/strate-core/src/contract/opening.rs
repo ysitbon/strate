@@ -3,15 +3,16 @@
 use glam::{Vec2, Vec3, Vec3Swizzles};
 
 use crate::contract::clearance::SKY;
-use crate::contract::cover::{core, lowest_over, parts_over};
+use crate::contract::cover::{lowest_over, parts_over};
 use crate::contract::envelope::Reserve;
 use crate::convex::Plane;
 use crate::geometry::{Bounds, ConvexPolygon, OrientedBox, perp};
 use crate::id::{PartId, SurfaceId};
 use crate::routes::reachable;
 use crate::space::Spaces;
-use crate::structure::{Role, Structure};
+use crate::structure::{Part, Role, Structure};
 use crate::surface::{Portal, WalkMap};
+use crate::tolerance::JOINT_TOLERANCE;
 
 /// Clear size that a door or a passage has to offer.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -40,37 +41,40 @@ pub enum EntranceFault {
     Obstructed(Doorway),
 }
 
+/// How far from the line of a portal solids are looked for, on each side. A column that stands
+/// just behind a door is found, one in the middle of the room is not.
+const DEPTH: f32 = 0.34;
+
 /// Widest stretch of a portal that stays free up to `height`, and the free height above it.
 ///
-/// Solids are looked for a little on each side of the line, so a column that stands just
-/// behind a door is found. Exact for any solid: the width is what remains between them.
+/// A solid counts when it rises above `step`, starts below `height`, and comes within 0.34 m of
+/// the line. It then takes its whole extent along the portal, however thin it is. The width is
+/// what remains between the solids, without any tolerance.
+///
+/// This measures one doorway. It does not tell whether a body can get there, nor whether one can
+/// wind its way between solids that stand one behind the other.
 #[must_use]
 pub fn clear_opening(structure: &Structure, portal: &Portal, height: f32, step: f32) -> Doorway {
-    const DEPTH: f32 = 0.35;
-    let [a, b] = portal.ends.map(|e| e.xz());
-    let along = (b - a).normalize();
-    let band = |from: f32, to: f32| {
-        let (p, q) = (a + along * from, a + along * to);
-        let across = perp(along) * DEPTH;
-        ConvexPolygon::new(vec![p - across, q - across, q + across, p + across])
-    };
-    let floor = Plane { normal: Vec3::Y, offset: portal.middle().y };
     let nothing = Doorway { width: 0.0, height: 0.0 };
-    // What only touches the band stands beside the way.
-    let Some(whole) = band(0.0, portal.width()).and_then(|b| core(&b)) else { return nothing };
-    let level = floor.offset;
+    let (start, width, level) = (portal.ends[0].xz(), portal.width(), portal.middle().y);
+    let along = (portal.ends[1].xz() - start) / width;
+    let across = perp(along);
+    let band = |from: f32, to: f32| {
+        let (p, q, side) = (start + along * from, start + along * to, across * DEPTH);
+        ConvexPolygon::new(vec![p - side, q - side, q + side, p + side])
+    };
+    let Some(whole) = band(0.0, width) else { return nothing };
     let near: Vec<_> = parts_over(structure, &whole, (level + step, SKY)).collect();
-    let mut blocked: Vec<(f32, f32)> = near
-        .iter()
-        .filter_map(|part| part.shape.footprint_between(level + step, level + height))
-        .filter_map(|foot| foot.intersection(&whole))
-        .map(|foot| {
-            let offsets = foot.points().iter().map(|p| along.dot(*p - a));
-            offsets.fold((f32::MAX, f32::MIN), |(l, h), v| (l.min(v), h.max(v)))
-        })
-        .collect();
+    let takes = |part: &&Part| {
+        let outline = part.shape.outline_between(level + step, level + height)?;
+        let (before, after) = (start - across * DEPTH, start + across * DEPTH);
+        let inside = outline.clip(across, before)?.clip(-across, after)?;
+        let (from, to) = inside.span(along, start);
+        (to > 0.0 && from < width).then_some((from, to))
+    };
+    let mut blocked: Vec<(f32, f32)> = near.iter().filter_map(takes).collect();
     blocked.sort_by(|x, y| x.0.total_cmp(&y.0));
-    blocked.push((portal.width(), portal.width()));
+    blocked.push((width, width));
     let (mut cursor, mut best) = (0.0_f32, (0.0, 0.0));
     for (from, to) in blocked {
         if from - cursor > best.1 - best.0 {
@@ -78,9 +82,13 @@ pub fn clear_opening(structure: &Structure, portal: &Portal, height: f32, step: 
         }
         cursor = cursor.max(to);
     }
-    let Some(free) = band(best.0, best.1).and_then(|b| core(&b)) else { return nothing };
-    let above = near.iter().filter_map(|part| lowest_over(&part.shape, &free, floor, step));
-    Doorway { width: best.1 - best.0, height: above.fold(f32::INFINITY, f32::min) }
+    let free = best.1 - best.0;
+    // What bounds the stretch rises beside it, and is not over it.
+    let beside = (JOINT_TOLERANCE * 0.5).min(free * 0.25);
+    let Some(over) = band(best.0 + beside, best.1 - beside) else { return nothing };
+    let floor = Plane { normal: Vec3::Y, offset: level };
+    let above = near.iter().filter_map(|part| lowest_over(&part.shape, &over, floor, step));
+    Doorway { width: free, height: above.fold(f32::INFINITY, f32::min) }
 }
 
 /// The first reason why an entrance cannot be used, if any.
@@ -105,7 +113,8 @@ pub fn entrance_fault(
     }
     let Doorway { width, height } = entrance.required;
     let found = clear_opening(structure, portal, height, step);
-    (found.width < width - 0.02).then_some(EntranceFault::Obstructed(found))
+    // Less than a millimeter is rounding. A joint may be wider, and a way through may not.
+    (found.width < width - 1e-3).then_some(EntranceFault::Obstructed(found))
 }
 
 /// An opening in a facade and the room meant to stand behind it.
