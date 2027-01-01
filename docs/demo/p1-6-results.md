@@ -278,7 +278,7 @@ With cells of 3 cm and a probe of 1 mm, the original code gives 10,540 m², whic
 **What remains**
 
 - Solids are boxes and outlines are convex. A curved or concave shape has to be split first.
-- The width of a threshold ignores a post whose footprint is under 1 cm², such as a rod of 5 mm. The overhang check does not.
+- The width of a threshold ignored a post whose footprint is under 1 cm², such as a rod of 5 mm. The overhang check did not. **Resolved in [P1.6.3](p1-6-3-results.md)**, which found that movement ignored it too.
 - Portals have no direction, so S6 cannot compare one. One-way passages would need that first.
 - S6 compares thresholds and passages. It does not report a floor that changes shape away from its thresholds.
 
