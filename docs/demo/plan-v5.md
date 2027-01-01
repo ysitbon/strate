@@ -18,10 +18,11 @@
 | [P1.7A](#street-relief) | Climb through a winding street and return along another route | Route profile, crossing section and unaided walk |
 | [P1.7B](#building-history) | Recognize the original street after additions, mergers and demolition | Matched views, support paths, rejected edits and replay checks |
 | [P1.7C](#ways-up) | Take a shortcut and still get home when a lift stops | Physical traversal, access states and a walkable detour |
+| [P1.7D](#camera-and-rendering-stability) | Walk and look around the finished loop without flicker at rest or walls cut inconsistently | F12 reports that replay each defect, before/after captures, a regression test for each defect reproduced |
 | P1.8 | Navigate a second district with loops at several heights | Controller traces, closures, first-time player walkthrough |
 | P2 | Generate varied routes and histories with the same checks | Reproducible seeds, distinct topology and honest fallback counts |
 
-P1.5 and P1.6 are the baselines. P1.6.1 is [delivered](p1-6-1-results.md): the project owner tested it by hand and no longer sees the flicker. P1.6.2 is [accepted](p1-6-2-results.md) for its picture. P1.6.2b is [accepted](p1-6-2b-results.md) for its picture and its feel. P1.6.2c is [delivered for review](p1-6-2c-results.md). P1.6.3 comes next. Deliver each subsequent slice in a separate runnable PR. Keep P1 as the default and `--layout scale` reproducible. Preserve the reference tests, controls and scripted comparisons. Keep the study in plain gray so geometry and circulation carry the design. District examples and dimensions belong to the demo. They impose no names, floor grid or size limits on the engine.
+P1.5 and P1.6 are the baselines. P1.6.1 is [delivered](p1-6-1-results.md): the project owner tested it by hand and no longer saw the flicker they had reported. P1.6.2 is [accepted](p1-6-2-results.md) for its picture. P1.6.2b is [accepted](p1-6-2b-results.md) for its picture and its feel. P1.6.2c is [visually accepted with known limitations](p1-6-2c-results.md). Two issues older than the zoom [remain open](p1-6-2c-results.md#open-issues) and wait for P1.7D. P1.6.3 comes next. Deliver each subsequent slice in a separate runnable PR. Keep P1 as the default and `--layout scale` reproducible. Preserve the reference tests, controls and scripted comparisons. Keep the study in plain gray so geometry and circulation carry the design. District examples and dimensions belong to the demo. They impose no names, floor grid or size limits on the engine.
 
 ## P1.5 — See where the next step lands
 
@@ -80,7 +81,7 @@ Compare identical views at 30.7, 40 and 50 m with pitch and field of view fixed.
 
 ## Render stability
 
-**Delivered.** The project owner tested the [result](p1-6-1-results.md) by hand. The reported flicker is no longer visible.
+**Delivered.** The project owner tested the [result](p1-6-1-results.md) by hand, and the reported flicker was no longer visible. Rare flicker at specific places was reported again during the P1.6.2c playtest. Whether it has the same cause is not known. [P1.7D](#camera-and-rendering-stability) takes it up.
 
 **P1.6.1** investigates the [reported flicker](p1-6-results.md#manual-playtest). Start from the existing [stability probe](../../apps/sandbox/src/still.rs) and [P1.5 measurements](p1-5-results.md#flicker-at-rest).
 
@@ -117,7 +118,7 @@ The orbit stays in the sandbox. It adds no zoom, no pitch, and no rule to the di
 
 ## Adaptive camera zoom
 
-**Delivered for review.** The [results](p1-6-2c-results.md) hold the comparisons, the checks and the list for the visual review.
+**Visually accepted, with known limitations.** The project owner played it and accepted the zoom and the overall camera experience for this prototype iteration. The [results](p1-6-2c-results.md) hold the comparisons, the checks and the [two issues that remain open](p1-6-2c-results.md#open-issues).
 
 **P1.6.2c** lets the wheel bring the camera closer to the figure or away from it, and ties its pitch to its distance. Far away, the city reads like a model. Up close, it surrounds the figure.
 
@@ -186,9 +187,22 @@ Keep endpoints, permission, direction, required capability and current availabil
 | Ladder optional | Climb and dismount in both directions. A traveler without climbing capability can still finish the loop. |
 | Shortcut closed | Show the closure from both approaches. Reopen it and verify that the shorter path returns. |
 
+## Camera and rendering stability
+
+**P1.7D — Camera & Rendering Stability** follows P1.7C and precedes any further expansion of the district. It takes up the [two issues left open](p1-6-2c-results.md#open-issues) by the P1.6.2c playtest: walls cut inconsistently from certain angles, and rare flicker at specific places, even at rest. Their causes are not confirmed. Waiting until then lets the work cover the slopes, altered buildings and lifts of P1.7A to P1.7C.
+
+- **Reproduce first.** Collect an [F12 report](../../README.md#report-a-defect) for each outstanding defect and replay it. Record the place, side, distance and build.
+- **Investigate instability at rest.** Use the [diagnostic protocol](../adr/ADR-0003-player-visibility.md#isolating-flicker) on the reported poses, beyond the preset places that `--still` visits.
+- **Make architectural cutaways consistent.** Compare the same walls from neighboring sides and distances, and explain each difference with the Reasons view before changing a rule. Write no rule for one place.
+- **Test visibility on the new geometry** of P1.7A, P1.7B and P1.7C: slopes and bends, each building era, lifts and ladders.
+- **Keep what was accepted.** The controls and behavior of the camera in P1.6.2b and P1.6.2c stay as they are, as does the first view.
+- **Leave a regression test** for every defect reproduced, which fails before its fix.
+
+A defect that cannot be reproduced stays open, with the conditions that were tried.
+
 ## P1.8 — A vertical maze with a readable return
 
-Expand from the P1.7 loop in playable increments. Frame inhabited heights above and below the player through gaps between buildings. At street level, show where the routes continue beyond the block. Record what the player can recognize from the normal camera. These are exploratory targets for one dense district. They are separate from engine limits and from the size of the full city.
+Start once P1.7D is delivered. Expand from the P1.7 loop in playable increments. Frame inhabited heights above and below the player through gaps between buildings. At street level, show where the routes continue beyond the block. Record what the player can recognize from the normal camera. These are exploratory targets for one dense district. They are separate from engine limits and from the size of the full city.
 
 | Measure | Trial range | How to count |
 |---|---|---|
