@@ -24,7 +24,7 @@ After street relief, start with the [V6 camera study](plan-v6.md#p17a1-camera-be
 | P1.8 | Navigate a second district with loops at several heights | Controller traces, closures, first-time player walkthrough |
 | P2 | Generate varied routes and histories with the same checks | Reproducible seeds, distinct topology and honest fallback counts |
 
-P1.5 and P1.6 are the baselines. P1.6.1 is [delivered](p1-6-1-results.md): the project owner tested it by hand and no longer saw the flicker they had reported. P1.6.2 is [accepted](p1-6-2-results.md) for its picture. P1.6.2b is [accepted](p1-6-2b-results.md) for its picture and its feel. P1.6.2c is [visually accepted with known limitations](p1-6-2c-results.md). Two issues older than the zoom [remain open](p1-6-2c-results.md#open-issues) and wait for P1.7D. P1.6.3 is [implemented](p1-6-3-results.md): a doorway is measured with everything that stands in it, and a body stops at it. P1.7A comes next. Deliver each subsequent slice in a separate runnable PR. Keep P1 as the default and `--layout scale` reproducible. Preserve the reference tests, controls and scripted comparisons. Keep the study in plain gray so geometry and circulation carry the design. District examples and dimensions belong to the demo. They impose no names, floor grid or size limits on the engine.
+P1.5 and P1.6 are the baselines. P1.6.1 is [delivered](p1-6-1-results.md): the project owner tested it by hand and no longer saw the flicker they had reported. P1.6.2 is [accepted](p1-6-2-results.md) for its picture. P1.6.2b is [accepted](p1-6-2b-results.md) for its picture and its feel. P1.6.2c is [visually accepted with known limitations](p1-6-2c-results.md). Two issues older than the zoom [remain open](p1-6-2c-results.md#open-issues) and wait for P1.7D. P1.6.3 is [implemented](p1-6-3-results.md): a doorway is measured with everything that stands in it, and a body stops at it. P1.7A is [implemented](p1-7a-results.md) as a third layout, `--layout relief`, and waits for a playtest by hand. P1.7B comes next. Deliver each subsequent slice in a separate runnable PR. Keep P1 as the default, and `--layout scale` and `--layout relief` reproducible. Preserve the reference tests, controls and scripted comparisons. Keep the study in plain gray so geometry and circulation carry the design. District examples and dimensions belong to the demo. They impose no names, floor grid or size limits on the engine.
 
 ## P1.5 — See where the next step lands
 
@@ -159,6 +159,8 @@ flowchart TD
 ```
 
 The example shows connections. The service stair has an intermediate landing at the passage. Show actual grades, landings, headroom and the unconnected crossing in a longitudinal profile and a section. Keep all routes continuous on foot. Verify S1–S3 and S6. Walk the loop both ways, close the shortcut and ask a first-time player to find the return and point out the lower lane from above. Record where a landmark disappears and becomes recognizable again. Keep edits to existing structures for P1.7B.
+
+**Implemented, playtest pending.** The [result](p1-7a-results.md) follows this graph. The walk is 159 m long between −7.20 and +3.60 m, and the crossing passes more than 7 m over the lane without a portal. S1, S2, S3 and S6 hold, and both directions, every link and the closed shortcut were walked by the controller. Whether a first-time player finds the return and recognizes the lane from above is not known yet.
 
 ## Building history
 
