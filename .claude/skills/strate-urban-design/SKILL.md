@@ -19,7 +19,7 @@ Keep repository content in English. Use this guide for the district demo. Keep i
 
 ## Compose a walk
 
-- Define [what the district does](../../../docs/demo/architectural-direction.md#what-a-district-does) and draw its extent across levels. Allow 100% specialization, a dominant activity or a mix. In a specialized area, check whom each destination serves. Keep unrelated infill out. Vary entrances, room depths and circulation within the same use. Follow a shared route across the boundary.
+- Start with [mixed uses](../../../docs/demo/architectural-direction.md#what-a-district-does). Vary how strongly one activity shapes the district. Map clusters in plan and section. Explain where another use takes hold through foot traffic, service access or a surviving entrance. Walk the transition across levels and check independent access.
 - Sketch a plan and a section. Mark existing entrances, grades, anchors, protected routes, structural depth and a void that must stay open. Identify what the player sees beneath, across and above the route.
 - Choose forms from the [direction](../../../docs/demo/architectural-direction.md#eight-families-to-draw-from) that fit the uses and age of the site. Contrast a continuous old frame with smaller interventions. Explain a bend, projection or setback through an actual constraint.
 - Follow the [grammar](../../../docs/demo/architectural-grammar.md). Keep a landmark visible at first, lose it around a corner and reveal it again from another height. Give the player a return route and show where it joins the old fabric.
@@ -29,7 +29,7 @@ Keep repository content in English. Use this guide for the district demo. Keep i
 
 For commercial areas, use the [market walk](../../../docs/demo/architectural-grammar.md#market-walk). Compare a counter, a deep shop and a multilevel square. Trace customers and deliveries separately. Ask what the player can infer with signs hidden.
 
-For [cyber-religious sites](../../../docs/demo/architectural-direction.md#cyber-religious-architecture), follow the [sanctuary walk](../../../docs/demo/architectural-grammar.md#sanctuary-walk). Connect a distant landmark, an enterable hall and a small neighborhood shrine through one structural motif. Walk the public approach and the service return. Check local ceiling heights from the gallery and nave. Ask what the space suggests before naming its purpose. Keep beliefs, symbols and rituals in the demo.
+Keep sacred sites, including small shrines, rare outside religious districts. In a religious district they can shape whole streets alongside independent uses. For [cyber-religious sites](../../../docs/demo/architectural-direction.md#cyber-religious-architecture), follow the [sanctuary walk](../../../docs/demo/architectural-grammar.md#sanctuary-walk). In the viaduct study, connect a distant landmark, an enterable hall and a small shrine belonging to the same complex through one structural motif. Walk the public approach and the service return. Check local ceiling heights from the gallery and nave. Ask what the space suggests before naming its purpose. Keep beliefs, symbols and rituals in the demo.
 
 ## Verify the change
 
