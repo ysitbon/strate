@@ -25,7 +25,8 @@ use crate::verdict::Masses;
 
 /// Longest side of a hideable section, in meters.
 const SECTION: f32 = 5.0;
-/// Below the lowest walkway, solids never need to be hidden.
+/// Above this height a solid is drawn in sections, which an opening hides one at a time. Below it stays
+/// in one piece down to the rock, and only a level cut shortens it.
 const NEVER_HIDDEN_BELOW: f32 = -4.0;
 
 /// A visible piece of a logical part.
