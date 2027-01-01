@@ -32,7 +32,7 @@ Switch A/B with one key without moving the player or camera. Replay the same wal
 
 Start at the viaduct. Keep the same street and figure while giving two neighbors different plans, sections and entrances. For example, put a tall split core beside a broad, battered workshop with a recessed stair. Preserve the ordinary scale of its doors. A player's route should change with the form. A step in a facade might shelter a landing and then become a public terrace.
 
-This block is a mixed-use example. Its landmarks set no quota for [other districts](architectural-direction.md#what-a-district-does). Use a [cyber-religious monument](architectural-direction.md#cyber-religious-architecture) as one of the two landmarks. Make its opening recognizable from the lower approach and the opposite street. Show where that opening leads in section.
+This [mixed block](architectural-direction.md#what-a-district-does) contains one exceptional sacred complex. Keep sacred sites rare outside religious districts. Use a [cyber-religious monument](architectural-direction.md#cyber-religious-architecture) as one of the two landmarks. Make its opening recognizable from the lower approach and the opposite street. Show where that opening leads in section.
 
 - Draw the footprint and section first. Compare silhouettes from two sides, including the side opposite the main approach.
 - Walk to each entrance and point out the same neighbor after turning a corner. Test in plain gray with labels hidden. Record which shape made recognition possible.
@@ -65,7 +65,7 @@ Let independent builders occupy residual space around the old frame. Place a sho
 
 Draw on the counter and resale shop from the [market walk](architectural-grammar.md#market-walk) to contrast a shallow frontage with a deep one. Check where customers pause and where deliveries enter. A full market square can wait for P1.8.
 
-Fit a small street shrine into a former service bay on the return. Repeat one feature of the larger sanctuary at human scale. Keep the adjoining public route usable and ask whether a first-time player recognizes the relationship without labels or lighting effects.
+Fit a small street shrine into a former service bay of the same sanctuary on the return. Repeat one feature of the larger sanctuary at human scale. Keep the adjoining public route usable and ask whether a first-time player recognizes the relationship without labels or lighting effects.
 
 Demonstrate two frontages at different heights, entrances that lead somewhere, and a continuous return through an older circulation core. Walk from the cramped alley into the larger space and back on another route. Ask where the newer work begins and how the player can tell. Reject a uniform second skin of modules that leaves the walk unchanged. Keep later additions subject to S1–S6.
 
@@ -85,7 +85,7 @@ Grow the loop in playable increments after P1.7D. Retain the [V5 route network](
 
 With the lift available, demonstrate three internally vertex-disjoint routes between the low street and market and at least two opportunities to switch routes. Keep a complete walk when a key ascent closes. Include unconnected overpasses, an interior shortcut, a rooftop street, an optional dead end and a quiet landmark. Test fog, clipping and depth precision as distances grow. Record which routes above and below a person can recognize from the normal view.
 
-Trace a [fully specialized area](architectural-direction.md#what-a-district-does) into a mixed one on the plan and in section. For example, follow the [market walk](architectural-grammar.md#market-walk) from the commercial core back into the older mixed block. Keep a recognizable route through the boundary. Ask where the use changed and which entrances, interiors or paths gave it away with signs hidden.
+Follow a [gradual change of use](architectural-direction.md#what-a-district-does) in plan and section. Walk from the busiest part of the [market](architectural-grammar.md#market-walk) past the residential stair into the older workshops. Trace the activities that continue across levels. With signs hidden, ask where trade felt strongest and which other destinations remained accessible along the way.
 
 ## Review each slice
 
@@ -97,6 +97,6 @@ Trace a [fully specialized area](architectural-direction.md#what-a-district-does
 
 Begin procedural variants after the authored study has passed the combined player review of scale, traversal, recognizable history, visibility in motion and performance. Keep the authored layouts for comparisons. Apply [V4](plan-v4.md) repeatability checks to seeds 0–99 under the V5 and V6 constraints. Compare route graphs, height profiles, recurring facades and intervention histories. Keep reduced failures and count any fallback separately.
 
-Include fully specialized, dominant and mixed districts across the procedural comparisons. For a requested 100% profile, verify every destination against its purpose and flag unrelated infill. Compare two layouts with the same use for differences in access, section and frontage. Vary the use on a shared frame and check that the routes or interiors change. Keep the examples open to additional activities and avoid fixed quotas per seed or stratum.
+Compare how strongly activities cluster across seeds. Check that mixed streets are common and some districts have a much stronger focus. Trace shops, homes and workshops back to usable entrances, passing traffic or retained buildings. Flag identical mixes repeated on every block and abrupt changes caused solely by crossing a district boundary. Compare layouts with similar uses for differences in access, section and frontage. Vary the use on a shared frame and check that the routes or interiors change. Compare sacred sites inside and outside religious districts separately. Check for long ordinary walks without a shrine and for concentrations of sacred sites within religious districts. Avoid fixed quotas per seed or stratum.
 
 Carry forward [P3–P5](plan-v5.md#review-and-next-phases) for streaming, on-demand interiors and inhabitants. Preserve border identity, future access and reserved space now. Leave the implementation of those phases to their own studies.

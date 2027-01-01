@@ -38,11 +38,11 @@ A single bay can suggest what lies beyond it. Show the top of a support disappea
 
 ## What a district does
 
-A whole district can be **100% religious, industrial, commercial, bureaucratic, technocratic, scientific** or devoted to another activity. Others have a dominant use with independent neighbors, or mix several uses throughout. Allow all three across the city. Choose the extent on a plan and a section. A district can occupy a stack of decks, cross a ravine or follow a street through several buildings.
+**Mixed use is the norm.** Districts vary in how strongly one activity shapes the streets, interiors and routes. A foundry complex can occupy an entire deck. Downstairs, independent workshops share a lane with housing and a noodle counter. Above it, a laboratory rents a former testing hall. The district still feels industrial because its freight spine, spans and shift entrances organize the walk.
 
-In a fully specialized district every destination serves the same purpose. A cloister, a pilgrim dormitory and a repair room for the sanctuary all belong to a religious district. An independent public hotel inside that boundary would make religion the dominant use instead. A public crossing or a trunk pipe can pass through any district. Count destinations by what they serve, even when two of them share a building.
+Draw that pattern in plan and section. Let activities cluster around access, shared infrastructure and available space. Keep older uses that still have a way in. A market can grow along the path between two shift gates, thin out on the uphill stair and reappear on a roof near the lift. Even a strongly specialized district can accommodate independent neighbors. The examples below describe activities that can overlap.
 
-| District | What shapes the walk | What changes behind the threshold |
+| Activity | What shapes the walk | What changes behind the threshold |
 |---|---|---|
 | Religious | A processional stair widens into a forecourt. A quieter route follows the cloister. | A low gate opens into a nave. A side aisle reaches cells and a shrine. |
 | Industrial | A freight spine connects loading courts. A narrow maintenance walk crosses above it. | A deep assembly bay opens onto a repair pit and a gantry. |
@@ -86,7 +86,9 @@ Choose one repeated motif for a site. A thin slot may widen into a portal and re
 
 A bright disc or a distant spire may sit outside the ordinary player view. Carry its shape down to the entrance and into the floor plan. From above, the empty center of a ring, the approach stair and the route around the dais should still be legible. From the service side, expose supports and shafts that explain the shape seen from the street.
 
-Use the [sanctuary walk](architectural-grammar.md#sanctuary-walk) to test these relationships. Ask a first-time walker where they would stop, what they think the hall is for and which feature they recognized from outside. Record a reading of “factory” or “station” as useful feedback. In this mixed block the sanctuary is a rare landmark. In an entirely religious district, use the hierarchy of shrine, cloister and great nave to help people orient themselves. Other districts may have no sacred sites at all.
+Use the [sanctuary walk](architectural-grammar.md#sanctuary-walk) to test these relationships. Ask a first-time walker where they would stop, what they think the hall is for and which feature they recognized from outside. Record a reading of “factory” or “station” as useful feedback.
+
+**Keep sacred sites rare outside religious districts.** This includes small street shrines. Many walks can pass none at all. The sanctuary and its recessed shrine in this study form one exceptional complex. Inside a religious district, a sequence of shrines, cloisters and great naves can organize entire streets. Homes, independent inns and workshops can still open onto the processional route.
 
 ## Design the void alongside the structure
 

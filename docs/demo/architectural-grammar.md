@@ -63,17 +63,17 @@ The old spans may repeat. Later rooms can fill one bay completely, leave another
 
 ### Market walk
 
-Try a [fully commercial district](architectural-direction.md#what-a-district-does) in a retained industrial frame. Draw the customer's path and the delivery path before placing signs or goods. Keep the three changes of scale readable in plain gray.
+Follow a [concentration of shops](architectural-direction.md#what-a-district-does) through a retained industrial frame. Keep an older residential stair open between two storefronts. Let the market grow busiest where the stair meets traffic from the lift. Draw the customer's path and the delivery path before placing signs or goods. Keep the three changes of scale readable in plain gray.
 
 1. **Ramen counter.** Recess a serving hatch into a former maintenance bay on the stair landing. Give the vendor a rear door and the customer a place to stop clear of the stair. Leave a view down past the rail.
 2. **Used robot shop.** Turn the corner into a deeper plot. A wide threshold admits bulky machines from the lane. A narrow customer entrance reaches the sales floor beside a repair bench recess. Connect the rear bay to the delivery passage.
 3. **Market square.** Let the lane open into a court surrounded by several levels of shops. Climb a public stair to a gallery, pick out the shop entrance below and return to the counter by a second landing. Leave space above the frontages for future displays.
 
-Walk the delivery passage separately. Check the tightest turn against the intended load and keep public steps clear. Ask where a player would stop for a meal, take a machine for repair and meet a group. Record the spatial clues they used. A row of identical bays with different signs fails this comparison.
+Trace the return as if the stalls were closed. Residents must still be able to reach their stair without crossing a shop. Walk the delivery passage separately. Check the tightest turn against the intended load and keep public steps clear. Ask where a player would stop for a meal, take a machine for repair and meet a group. Record the spatial clues they used. A row of identical bays with different signs fails this comparison.
 
 ### Sanctuary walk
 
-Build a [cyber-religious landmark](architectural-direction.md#cyber-religious-architecture) into one existing structural bay. In this example a power relay occupies the space between two old viaduct piers. The neighborhood still uses its service stair. An added forecourt and nave give the relay a ceremonial approach. A smaller shrine on the return lane echoes the opening in the facade.
+Build a [cyber-religious landmark](architectural-direction.md#cyber-religious-architecture) into one existing structural bay. In this example a power relay occupies the space between two old viaduct piers. The neighborhood still uses its service stair. An added forecourt and nave give the relay a ceremonial approach. A smaller shrine recessed into the same complex on the return lane echoes the opening in the facade. This is a rare site in a mixed block. Reserve repeated sacred destinations along a street for religious districts.
 
 ```mermaid
 flowchart TD
