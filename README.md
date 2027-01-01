@@ -17,7 +17,7 @@ P1 is the playable reference. [Plan V5](docs/demo/plan-v5.md) covers the studies
 
 - **P1.7A** adds a third layout. Behind the courtyard, sloping streets go down under a viaduct, through a covered passage, up a terraced court and over the roofs, back to where they began. No two flights and no two landings are alike. It waits for a playtest by hand. See its [results](docs/demo/p1-7a-results.md).
 
-**Next — [P1.7B](docs/demo/plan-v5.md#building-history).** Show how the block changed over time, then try [alternative ways up](docs/demo/plan-v5.md#ways-up). [P1.7D](docs/demo/plan-v5.md#camera-and-rendering-stability) takes up the open camera and rendering issues on that richer geometry, before the district expands.
+**Next — [P1.7A.1](docs/demo/plan-v6.md#p17a1-camera-before-building-history).** Compare two [proposed camera treatments](docs/adr/ADR-0004-player-camera.md) with the current view on the relief walk, in a separate PR, before the block changes. [P1.7B](docs/demo/plan-v6.md#delivery-order) then shows how the block changed over time, in four playable studies, and [P1.7C](docs/demo/plan-v6.md#p17c-ways-up) adds other ways up. [P1.7D](docs/demo/plan-v6.md#p17d-camera-and-rendering) takes up the open camera and rendering issues on that richer geometry, before the district expands.
 
 ## Explore the Docks
 

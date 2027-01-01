@@ -205,9 +205,9 @@ P1.7D takes this as a regression scenario:
 | −21.0 m | 62 % |
 | −21.75 m and beyond | 0 % |
 
-The test allows 2 %. It has to pass with the former house, through the camera or its rules and with no rule for this one house. The setback then goes away. The other sides and distances have to be tried as well: the test covers one side only.
+The test allows 2 %. It has to pass with the former house, through the camera or its rules and with no rule for this one house. Keep both versions of the house until then, as a [controlled comparison](plan-v6.md#p17d-camera-and-rendering). The setback goes away once the former one passes. The other sides and distances have to be tried as well: the test covers one side only.
 
-Until then, this is the only house of relief whose walls were moved for the view, and no other should follow. The abutments of the crossing were added for the view too, but a flume has its own reasons to stand on them. [Later architecture](plan-v5.md#camera-and-rendering-stability) does not depend on where the camera stands.
+Until then, this is the only house of relief whose walls were moved for the view, and no other should follow. The abutments of the crossing were added for the view too, but a flume has its own reasons to stand on them. [Later architecture](plan-v5.md#camera-and-rendering-stability) does not depend on where the camera stands. [ADR-0004](../adr/ADR-0004-player-camera.md) compares new treatments of the view before P1.7B, and adopts none yet.
 
 No pixel changes at rest in 24 places of the walk, seen from the original side, in any of the variants of `--still`. Other sides and distances were not scanned, and neither was the picture in motion.
 
