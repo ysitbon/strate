@@ -10,7 +10,7 @@ Keep P1 as the default. Preserve the scale study and, once integrated, the accep
 
 | Slice | Player question | Evidence |
 |---|---|---|
-| [P1.7A.1](#p17a1-camera-before-building-history) | Can I use orbit to see around intact walls and read the whole storey indoors? | Matched hybrid and candidate walks, exact blockers, storey sections and owner review |
+| [P1.7A.1](#p17a1-camera-before-building-history) | Which treatment reveals a blocked route while keeping the city readable? | Matched A, B and hybrid walks, storey sections and owner review |
 | [P1.7B.1](#p17b1-distinct-forms) | Can I distinguish neighboring buildings from another side? | Silhouettes, normal views and a walk between their entrances |
 | [P1.7B.2](#p17b2-monumental-space) | Can I recognize a lower street from inside a much larger structure? | A measured section and a walk below, across and beside the same void |
 | [P1.7B.3](#p17b3-building-history) | Where did the original street go? | Matched eras, actual openings, rejected edits and replay |
@@ -22,9 +22,11 @@ Keep P1 as the default. Preserve the scale study and, once integrated, the accep
 
 ## P1.7A.1 Camera before building history
 
-Keep the relief walk as the test scene. Resolve its geometry review independently. In a separate playable PR, test [ADR-0004](../adr/ADR-0004-player-camera.md) before changing the block. The experiment keeps orbit and adaptive zoom. Outdoors, preserve full-height walls and nearby buildings. Remove only separate foreground buildings that actually block the figure. Indoors, cut the occupied section at the top of its current storey. Disable the halo and all low-wall rules in the candidate.
+Keep the relief walk as the test scene. Resolve its geometry review independently. In a separate playable PR, test [ADR-0004](../adr/ADR-0004-player-camera.md) before changing the block. Keep orbit, adaptive zoom and full-height walls. Indoors, open the occupied section at its local storey top. Outdoors, remove distant foreground blockers. Keep nearby buildings intact for ordinary obstructions and show only the hidden part of the figure in silhouette.
 
-Compare identical walks in the candidate and the existing hybrid view. Check what happens when a protected neighbor blocks the character and the player turns to recover the view. Report the exact definition of proximity, the measured cut elevation and any view from which recovery fails. Record the owner's choice before taking the camera into B.1. Retain the comparison if more work is needed.
+When a nearby building persistently hides both the player and the immediate route, compare **A, architectural removal**, with **B, a radial reveal centered on the player**. B is preferred for testing. Restrict its opening to actual foreground blockers. Compare the sphere and projected variant on the same poses. No permanent halo.
+
+Switch A/B with one key without moving the player or camera. Replay the same walks with the current hybrid baseline. Report proximity and obstruction thresholds, retained depth, recovery by orbit and any unresolved blockage. Record the owner's verdict before choosing a default for B.1.
 
 ## P1.7B.1 Distinct forms
 

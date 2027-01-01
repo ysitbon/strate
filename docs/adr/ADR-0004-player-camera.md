@@ -1,39 +1,59 @@
-# ADR-0004 — Preserve nearby buildings and cut at the storey top
+# ADR-0004 — Compare foreground removal and a local radial reveal
 
-**Status** — Proposed for [P1.7A.1](../demo/plan-v6.md#p17a1-camera-before-building-history). The owner requested this behavior after trying the relief walk. The current [ADR-0003 hybrid view](ADR-0003-player-visibility.md#v7-one-storey-at-a-time) remains the comparison until a playable implementation is reviewed. This decision describes a target. It changes no runtime defaults in the documentation PR.
+**Status** — Proposed for [P1.7A.1](../demo/plan-v6.md#p17a1-camera-before-building-history). **Mode B is the owner's preferred candidate for the playtest.** Compare A and B in one playable build before choosing a default. Keep the existing [ADR-0003 hybrid view](ADR-0003-player-visibility.md#v7-one-storey-at-a-time) as a separate baseline. This proposal changes no runtime behavior.
 
 ## Context
 
-The player can orbit the figure and change distance and pitch. A wall close to the figure helps locate an alley, even when it briefly blocks the view. Removing large regions in front of the route can erase the drop below a bridge and the next stair. On a slope, lowering neighboring walls to match the ground produces a stepped edge that shifts as the figure moves.
+A low wall can hide the figure while leaving the alley and its exits readable. A silhouette and manual orbit are enough there. A tall building next to the player can obscure the entire junction from several sides. A silhouette alone then shows where the player stands but gives no indication of where to walk.
 
-Use orbit to look around close obstructions. Keep spatial context at every zoom. Limit automatic exterior removal to a separate foreground building that actually obstructs the player. Reserve horizontal section cuts for an occupied interior.
+On an elevated street, removing an entire tower can also erase the lower city that gives the crossing its sense of height. Test whether a local opening preserves enough of that context while revealing the next step.
 
 ## Decision
 
-Apply one decision per coherent building or occupied interior section in the sandbox. Preserve the accepted controls, first-frame footing protection, stable transitions and diagnostics. Keep physical geometry, collisions, permissions, support relationships, route choice and shadow policy independent of a visibility decision. Do not feed camera rules into the core or the generator.
+Use the same controller, orbit, adaptive zoom, framing, indoor section and ordinary exterior rules in both modes. **Only a severe exterior obstruction by a nearby building selects a different treatment.** No automatic camera motion. No permanent halo.
 
-| Situation | Expected picture |
+| Situation | Both modes |
 |---|---|
-| Outside in an alley, court, on a roof or on an open stair | Walls keep their built height. No neighborhood slice follows the figure. |
-| A nearby building bounds the player's space, even directly between the camera and the figure | Keep it whole. Let the player turn the camera. |
-| A separate, non-near building between the camera and the figure blocks the view | Remove the coherent foreground building from the view. Restore it when clear. |
-| A building is behind the figure, off the sightline or merely overlaps the image bounds | Keep it. The depth test ends at the target. |
-| The player walks under a bridge or through a covered public lane | Remain outside unless the player actually enters a declared interior. Preserve the crossing, supporting context and route beneath. |
-| Inside a building | Open only the occupied interior section at the local top of its current storey. Remove its overhead closure and volumes above. Keep the walls below that boundary at their authored height. Neighboring interiors remain closed. |
-| At a split level or on an indoor stair | Resolve the served storey from the active space and traversal. Switch coherently at the landing. Retain the flight, separating wall and arrival surface. |
+| A separate distant building blocks the figure | Remove the coherent foreground building and its attached details. Restore it when clear. |
+| A nearby facade obscures only the figure and the route remains readable | Keep the building whole. Show a discreet silhouette on the occluded part of the figure only. Leave the wall opaque. |
+| A nearby building persistently hides both the player and the immediate route | Apply the selected [A or B treatment](#two-treatments-for-the-same-obstruction) to the confirmed blockers. |
+| A building lies behind the player, beside the sightline or only overlaps the screen bounds | Keep it unchanged, including when another obstacle is in front. |
+| The player walks on an open stair, on a roof, under a bridge or through a covered public lane | Stay outside until the player enters a declared interior. Protect the active footing, landings, rails, crossings and their supports. |
+| The player enters a building | Open only the occupied interior section at its [local storey top](#cut-at-the-local-storey-top). Disable the exterior exception. Neighboring interiors remain closed. |
+| The player changes storeys | Resolve the served storey from the active space and traversal. Switch coherently at the landing. Retain the flight, separating wall and arrival surface. |
 
-At every distance disable the player-centered halo, local dissolve, lowered walls, fixed 1.8 m caps, ceiling offsets and individual wall deletion. Keep authored low parapets low. Never carve a hole around the character, lower a wall to reveal a route, or fill the foreground with a black mask. Where a close obstruction wins, record how much orbit restores the view. Treat an inescapable obstruction as a failed playtest.
+Keep walls at their built height up to the indoor section boundary. Preserve authored low parapets. Neither mode uses fixed 1.8 m caps, ceiling offsets, individual wall deletion or a black foreground mask.
 
-## Decide what is near
+## Recognize severe obstruction
 
-Treat “near” as proximity to the **player**, not proximity to the camera. The following is a starting point for the prototype. Tune it with paired walks and report the resulting definition.
+1. **Find neighbors.** Measure from the player to the nearest relevant solid at player height. Include buildings bounding the current space. Use world-space entry and release bands so a change in zoom cannot reclassify a neighbor on its own. A building origin or a storey count is a poor proxy for proximity.
+2. **Test actual blockers.** Cast bounded sightlines from the camera to the figure, its footing and the next reachable stretch of route. Stop each test at its target. Exclude unrelated floors that overlap in plan. Resolve distant blockers first and evaluate the remaining view, including stacked occluders.
+3. **Measure the loss.** Track body occlusion separately from the share of the immediate route hidden by nearby buildings. Include the next landing or junction where relevant. Require sustained loss of both before invoking the exception. A brief post crossing the torso or a large tower clear of the route must never trigger it.
+4. **Stabilize the decision.** Use the same thresholds and dwell times for A and B, with separate entry and release conditions. Measure against the unmodified candidate geometry so a successful reveal cannot turn itself off on the next frame. Report the thresholds, targets and blocker IDs. Clear stale state after a reset, teleport, interior transition or mode switch.
 
-1. Protect the active footing, landings, rails, the occupied building and buildings directly bounding the current space. Use actual nearby geometry and vertical overlap at player height. A high bridge overlapping the street in plan alone does not make the street an interior.
-2. For other buildings, measure distance from the figure to the nearest relevant solid. Use a documented entry and release band in world units to stabilize the near set. Do not measure distance to an origin or let zoom change which neighbors are protected.
-3. For each unprotected building, test actual geometry between the camera and the figure using a small set of bounded sightlines to the body. A broad-phase screen overlap alone is insufficient. Check for additional blockers behind the first one, up to the figure. Avoid removing extra buildings when a protected neighbor already prevents any gain.
-4. Remove only eligible obstructing buildings with their attached details. Protect shared decks, supports and active routes. If removing a group would strand a detail or delete a protected part, keep it and report the conflict. Require stable evidence before restoring a group. Keep a single visibility writer and clear stale masks on mode changes.
+Keep the decision in the sandbox with a single visibility writer. Protect the current floor on the first frame. Preserve physical geometry, collisions, permissions, support relationships, route choice and shadow casting. Never send camera preferences into the generator.
 
-**Example.** Down an alley, the camera sees an unrelated tower, then a workshop beside the player, then a wall across the street behind the figure. Orbit until the tower covers the torso while the workshop frames the figure. Only the tower may disappear. Continue until the workshop itself blocks the torso. It stays. The far wall stays throughout. Repeat with the tower offset so it no longer blocks anything.
+## Two treatments for the same obstruction
+
+### A — Architectural removal
+
+Remove the obstructing building as a coherent group, with its attached details. At an elevated crossing, retain any independently separable lower volumes that do not obstruct the view. Use existing architectural boundaries. Never shorten an exterior wall to the player's height. If removing a group would delete a protected surface or leave an unsupported detail visible, keep it and report the unresolved obstruction.
+
+### B — Radial reveal
+
+Keep the building in place. Open a single region around the player's torso **only while the severe obstruction condition holds**. Start with a world-space sphere. Keep the opening centered on the player through movement and orbit. Do not shift it toward the camera or a projected route.
+
+| Trial parameter | Initial value |
+|---|---|
+| Fully clear inner radius | 4 m |
+| Outer radius, fully opaque beyond it | 7 m |
+| Time to open | 200 ms |
+| Time to close | 350 ms |
+| Edge | Smooth radial falloff with subtle, stable noise confined to the transition band |
+
+These are tunable starting values. Apply the radial weight only to eligible fragments. A fragment must belong to a confirmed blocking group and lie between the camera and the protected target region. Cap the effect at the player's depth and at any nearer protected surface. The sphere alone never grants permission to dissolve geometry. Exclude the figure, footing, stairs, railings, lower streets, shared supports and background walls. Reject ineligible fragments immediately, even during the closing fade. Keep color and depth coverage consistent.
+
+**Sphere versus projection.** A facade can block the view while lying entirely beyond the sphere. Record this miss. For the same B test, also try a projected radial opening centered on the torso with the same apparent radii at player depth. Retain the same blocker and depth restrictions. Label the variants separately in captures. Never silently expand the sphere or switch to removal during a B run.
 
 ## Cut at the local storey top
 
@@ -43,12 +63,17 @@ Resolve the interior from the occupied space and its actual floor and ceiling bo
 
 ## How to decide whether it works
 
-Compare the existing hybrid view and the candidate on the same poses, inputs and builds. Start with headless decisions and a real controller walk. Capture the normal picture and the diagnostic reasons separately. Record the protected neighbors, actual blockers, selected section, cut elevation and visibility changes.
+Ship A and B in the same experimental PR. Provide one documented key to switch instantly at the same player position, camera pose, zoom and world state. Allow the same input trace to run under A, B and the unchanged hybrid baseline. Record the active mode, radial variant, thresholds, cut elevation and visibility reasons separately from clean gameplay captures.
 
-- Walk the relief bend, covered passage, court, mill gate, roof crossing and service alley in both directions. From the bridge, identify the lower lane and see past the first deck.
-- Use the scale residence to enter, climb, stop on a landing, reverse direction, exit upstairs and return. Include a tall hall, a continuous wall across unequal storeys and two adjacent wings. Verify the cut respects the local ceiling and leaves unrelated buildings intact.
-- Orbit 360° at rest and in motion. Compare close, default and distant zoom. Pause at a doorway and at the near boundary. Check for popping, repeated toggles, residual grain, detached pieces and flicker. Test the first frame after a jump or reset.
-- Include a nearby blocker, two distant blockers, a background wall, a false screen overlap and a shared support. Assert the exact groups retained and removed. Compare movement, route and access traces with the reference.
-- Report where the player loses sight of the figure, whether orbit recovers it, and how the player finds the next step. Keep visual acceptance pending until the owner tries the trade-off.
+| Test | What to verify |
+|---|---|
+| Low wall, then an alley between towers | A small obstruction gives only a silhouette. Repeat with 3, 4, 10 and 20 storeys. Only actual loss of the route triggers A or B. |
+| Two foreground blockers, a rear wall within 4 m and a facade outside 7 m | Check exact affected groups, unchanged background pixels and the sphere miss against projection. Repeat while walking and stopping. |
+| Relief bend, covered passage, mill gate, service alley and exterior stair | Walk both ways, pause near thresholds and verify that the mode settles. Check the first frame after reset. |
+| Roof crossing and the lane below | Identify the previously walked lane and judge the drop. Compare how much lower architecture each treatment preserves. |
+| Scale residence, split wings and a tall hall | Enter, climb, reverse on a landing and exit upstairs. Check local ceiling heights and absence of radial effects indoors. |
+| Full orbit at rest and in motion, close, default and distant zoom | Include a camera inside a foreground building. Look for flicker, residual grain, abrupt changes, lost footing and detached pieces. |
 
-Retain the hybrid view for A/B comparison. If the candidate is accepted, record the implementation and verdict here, update the affected ADR-0003 rules and document the selected default. [P1.7D](../demo/plan-v6.md#p17d-camera-and-rendering) still tests rendering stability against later architecture and traversal.
+Compare time with the route obscured, number of manual camera corrections, retained architectural context, transition stability and frame cost. Check movement and access traces against the baseline. Ask the owner to walk unaided and identify the next turn and the street below. An obstruction that neither treatment nor orbit can resolve remains a failure.
+
+Record the owner's verdict and selected settings here before adopting a default. Update affected ADR-0003 rules only after acceptance. [P1.7D](../demo/plan-v6.md#p17d-camera-and-rendering) still tests rendering stability against later architecture and traversal.

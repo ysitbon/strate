@@ -126,7 +126,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 - [ADR-0001 — STRATE architecture](docs/adr/ADR-0001-STRATE.md) defines [eleven architecture principles](docs/adr/ADR-0001-STRATE.md#architecture-principles), the initial package boundaries, and how to measure performance.
 - [ADR-0002 — Building envelopes and usable space](docs/adr/ADR-0002-spatial-contracts.md) defines interior, connection and transformation checks.
 - [ADR-0003 — Player visibility](docs/adr/ADR-0003-player-visibility.md) defines floor protection, removed and cut masses, the local dissolve, and visual tests.
-- [ADR-0004 — Proposed player camera](docs/adr/ADR-0004-player-camera.md) keeps nearby buildings intact outdoors and opens interiors at the top of the occupied storey. Compare it with hybrid before P1.7B.
+- [ADR-0004 — Proposed player camera](docs/adr/ADR-0004-player-camera.md) compares architectural removal (A) with a local radial reveal (B) for severe outdoor obstruction. Both open interiors at the top of the occupied storey. Keep hybrid as a baseline.
 - [V6 district study](docs/demo/plan-v6.md) splits P1.7B into four playable studies and carries the work through procedural generation.
 - [Architectural direction](docs/demo/architectural-direction.md) describes the forms and changes of scale to recognize on foot.
 - [Architectural grammar](docs/demo/architectural-grammar.md) shows how a viaduct can become an inhabited street while preserving the lane below.
