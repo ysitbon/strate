@@ -154,6 +154,8 @@ Take a bar of 1.20 × 0.10 × 0.10 m that rises from 1.82 to 1.88 m, and the par
 - *Which points are corners* depends only on the side to which they turn.
 - *Which corners are only rounding* depends on a distance. A corner goes when it lies within rounding of the side that remains without it. The distance is taken to the side and not to its line, so the end of a side stays. Rounding is bounded from the position and the size of the box, in steps of an `f32`: about 1 µm for a part of 2 m at the origin, 0.2 mm at 900 m. It is not compared with any dimension of a scene.
 
+The points are sorted by place. `-0.0` and `0.0` are the same one, and `total_cmp` tells them apart: a point at `-0.0` in the middle of a side on an axis came before both of its ends, and a rectangle of 2.0 m² lost a corner and measured 1.5 m². Zeros are now made positive before the sort, for areas and outlines alike. No distance is involved.
+
 The second job is needed. Without it, two corners that should be one leave an edge between them in any direction, S1 cuts the corner back along it, and reports a seam of 19 mm where four plates meet.
 
 The least areas are the same: 1 mm² for the polygon of a box that leans, and 1 cm² for one that does not.
