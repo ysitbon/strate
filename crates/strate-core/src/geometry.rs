@@ -181,37 +181,42 @@ impl ConvexPolygon {
     }
 
     /// A large rectangle inside the polygon with two sides along `axis`, as its center and its
-    /// size along `axis` and across it. Nothing of it leaves the polygon, so a box built on it
-    /// never stands over what lies beside. Its ends are tried at every sixteenth of the length.
-    /// Returns `None` when `axis` has no direction.
+    /// size along `axis` and across it. It is not always the largest one.
+    ///
+    /// Both sizes are finite and positive. No corner leaves the polygon by more than the rounding
+    /// of its own position, so a box built on it never stands over what lies beside.
+    ///
+    /// Returns `None` when `axis` has no direction, or when the polygon is so thin that rounding
+    /// hides its inside.
     #[must_use]
     pub fn inscribed_rect(&self, axis: Vec2) -> Option<(Vec2, Vec2)> {
-        const PARTS: usize = 16;
-        /// Keeps both ends clear of an edge that lies across `axis` up to rounding, in meters.
-        const HAIR: f32 = 1e-3;
         let along = axis.try_normalize()?;
         let side = perp(along);
-        let offsets = self.points.iter().map(|p| along.dot(*p));
-        let (start, end) = offsets.fold((f32::MAX, f32::MIN), |(a, b), v| (a.min(v), b.max(v)));
-        let (start, end) = (start + HAIR, end - HAIR);
-        let place = |i: usize| start + (end - start) * i as f32 / PARTS as f32;
-        // Extent of the polygon across `axis` at each place.
-        let extent = |offset: f32| {
-            let crossings = self.edges().filter_map(|(a, b)| {
-                let (from, to) = (along.dot(a) - offset, along.dot(b) - offset);
-                (from * to < 0.0).then(|| side.dot(a.lerp(b, from / (from - to))))
-            });
-            crossings.fold((f32::MAX, f32::MIN), |(low, high), v| (low.min(v), high.max(v)))
+        // Measured from a corner, along `axis` and across it. From the origin, a small polygon far
+        // away would drown in rounding.
+        let origin = self.points[0];
+        let local = |p: &Vec2| Vec2::new(along.dot(*p - origin), side.dot(*p - origin));
+        let points: Vec<Vec2> = self.points.iter().map(local).collect();
+        let limits: Vec<(Vec2, f32)> = edges_of(&points)
+            .filter_map(|(a, b)| {
+                let inward = perp((b - a).try_normalize()?);
+                Some((inward, inward.dot(a)))
+            })
+            .collect();
+        let far = points.iter().map(|p| p.abs().max_element()).fold(0.0, f32::max);
+        let slack = rounding(far, far);
+        // Every candidate is checked, however it was found.
+        let fits = |&(center, size): &(Vec2, Vec2)| {
+            let inside = |&(inward, offset): &(Vec2, f32)| {
+                inward.dot(center) - offset >= inward.abs().dot(size) * 0.5 - slack
+            };
+            size.is_finite() && size.min_element() > slack && limits.iter().all(inside)
         };
-        let extents: Vec<(f32, f32)> = (0..=PARTS).map(|i| extent(place(i))).collect();
-        // Between two places, a convex polygon covers at least what both have in common.
-        let pairs = (0..PARTS).flat_map(|i| (i + 1..=PARTS).map(move |j| (i, j)));
-        let rects = pairs.map(|(i, j)| {
-            let (left, right) = (extents[i].0.max(extents[j].0), extents[i].1.min(extents[j].1));
-            let center = along * (place(i) + place(j)) * 0.5 + side * (left + right) * 0.5;
-            (center, Vec2::new(place(j) - place(i), (right - left).max(0.0)))
-        });
-        rects.max_by(|a, b| a.1.element_product().total_cmp(&b.1.element_product()))
+        let found = rects_between_slices(&points).chain(rect_around_middle(&points, &limits));
+        let (center, size) = found
+            .filter(fits)
+            .max_by(|a, b| a.1.element_product().total_cmp(&b.1.element_product()))?;
+        Some((origin + along * center.x + side * center.y, size))
     }
 
     /// Moves every edge outward by `distance`, or inward when it is negative. Returns `None`
@@ -240,6 +245,67 @@ impl ConvexPolygon {
         }
         Some(out)
     }
+}
+
+fn edges_of(points: &[Vec2]) -> impl Iterator<Item = (Vec2, Vec2)> + '_ {
+    points.iter().enumerate().map(|(i, &a)| (a, points[(i + 1) % points.len()]))
+}
+
+/// Lowest and highest `y` of a convex outline at one `x`. Returns `None` beside it.
+fn extent_across(points: &[Vec2], x: f32) -> Option<(f32, f32)> {
+    let crossed = edges_of(points).filter_map(|(a, b)| {
+        let (from, to) = (a.x - x, b.x - x);
+        // A corner on the line counts, and so do both ends of an edge that lies on it.
+        if from == 0.0 {
+            return Some(a.y);
+        }
+        (from * to < 0.0).then_some(a.y + (b.y - a.y) * (from / (from - to)))
+    });
+    let (low, high) = crossed.fold((f32::MAX, f32::MIN), |(l, h), y| (l.min(y), h.max(y)));
+    (low <= high).then_some((low, high))
+}
+
+/// Rectangles between any two of the slices across `x`, at every sixteenth of the length. A strip
+/// that leans may have none: its slices then have nothing in common.
+fn rects_between_slices(points: &[Vec2]) -> impl Iterator<Item = (Vec2, Vec2)> {
+    const PARTS: usize = 16;
+    /// Keeps both ends clear of an edge that lies across `x` up to rounding, in meters.
+    const HAIR: f32 = 1e-3;
+    let ends = points.iter().fold((f32::MAX, f32::MIN), |(a, b), p| (a.min(p.x), b.max(p.x)));
+    let hair = HAIR.min((ends.1 - ends.0) / 64.0);
+    let (start, end) = (ends.0 + hair, ends.1 - hair);
+    let slices: Vec<(f32, (f32, f32))> = (0..=PARTS)
+        .filter_map(|i| {
+            let x = start + (end - start) * i as f32 / PARTS as f32;
+            Some((x, extent_across(points, x)?))
+        })
+        .collect();
+    // Between two slices, a convex polygon covers at least what both have in common.
+    (0..slices.len()).flat_map(move |i| {
+        let (from, near) = slices[i];
+        let rect = move |&(to, far): &(f32, (f32, f32))| {
+            let (low, high) = (near.0.max(far.0), near.1.min(far.1));
+            (Vec2::new(from + to, low + high) * 0.5, Vec2::new(to - from, high - low))
+        };
+        slices[i + 1..].iter().map(rect).collect::<Vec<_>>()
+    })
+}
+
+/// A rectangle around the middle of a convex outline, whose edges keep the side where
+/// `inward · p >= offset`. There is one wherever the middle lies inside.
+fn rect_around_middle(points: &[Vec2], limits: &[(Vec2, f32)]) -> Option<(Vec2, Vec2)> {
+    let middle = points.iter().sum::<Vec2>() / points.len() as f32;
+    let room = |&(inward, offset): &(Vec2, f32)| inward.dot(middle) - offset;
+    let reach = points.iter().map(|p| (*p - middle).abs()).fold(Vec2::ZERO, Vec2::max);
+    // Each edge proposes the proportions of the largest rectangle that it alone would allow. They
+    // are then scaled until every edge agrees.
+    let scaled = limits.iter().filter_map(|limit| {
+        let half = (Vec2::splat(room(limit) * 0.5) / limit.0.abs()).min(reach);
+        let scale = limits.iter().map(|other| room(other) / other.0.abs().dot(half));
+        let half = half * scale.fold(f32::MAX, f32::min);
+        (half.is_finite() && half.min_element() > 0.0).then_some((middle, half * 2.0))
+    });
+    scaled.max_by(|a, b| a.1.element_product().total_cmp(&b.1.element_product()))
 }
 
 /// Corners of a convex shape where `beyond` is not negative, and points where its edges cross zero.
@@ -658,6 +724,112 @@ mod tests {
         let (center, size) = hall.inscribed_rect(Vec2::X).unwrap();
         assert!(center.distance(Vec2::new(3.0, 2.0)) < 1e-2);
         assert!((size - Vec2::new(6.0, 4.0)).length() < 1e-2);
+    }
+
+    /// Checks everything that [`ConvexPolygon::inscribed_rect`] promises, and returns the size.
+    fn checked_rect(polygon: &ConvexPolygon, axis: Vec2) -> Vec2 {
+        let found = polygon.inscribed_rect(axis);
+        let (center, size) = found.unwrap_or_else(|| panic!("nothing along {axis} in {polygon:?}"));
+        assert!(center.is_finite() && size.is_finite(), "{center} {size} in {polygon:?}");
+        assert!(size.min_element() > 0.0, "{size} along {axis} in {polygon:?}");
+        let along = axis.normalize();
+        let (ahead, aside) = (along * size.x * 0.5, perp(along) * size.y * 0.5);
+        let (min, max) = polygon.bounds();
+        let far = min.abs().max(max.abs()).max_element();
+        for corner in [ahead + aside, ahead - aside, aside - ahead, -ahead - aside] {
+            let out = -polygon.inside_distance(center + corner);
+            assert!(out <= rounding(far, min.distance(max)), "{out} m out of {polygon:?}");
+        }
+        size
+    }
+
+    /// The same outline turned and moved, far enough for rounding to count.
+    fn placed(outline: &[[f32; 2]], turn: f32, at: Vec2) -> ConvexPolygon {
+        let points = outline.iter().map(|p| at + Vec2::from_angle(turn).rotate(Vec2::from(*p)));
+        ConvexPolygon::new(points.collect()).unwrap()
+    }
+
+    /// No two of its sixteenths have a place across the axis in common.
+    const SLANTED_STRIP: [[f32; 2]; 4] = [[0.0, 0.0], [16.0, 16.0], [16.0, 16.5], [0.0, 0.5]];
+
+    #[test]
+    fn a_slanted_strip_holds_a_rectangle() {
+        let strip = placed(&SLANTED_STRIP, 0.0, Vec2::ZERO);
+        let size = checked_rect(&strip, Vec2::X);
+        // The best one is 25 cm on each side.
+        assert!(size.element_product() > 0.5 * 0.0625, "{size}");
+    }
+
+    #[test]
+    fn any_convex_polygon_holds_a_rectangle_along_any_axis() {
+        let outlines: [&[[f32; 2]]; 9] = [
+            &SLANTED_STRIP,
+            // Narrow: a band, a needle, and a strip thinner than the margin kept at both ends.
+            &[[0.0, 0.0], [40.0, 0.0], [40.0, 0.02], [0.0, 0.02]],
+            &[[0.0, 0.0], [30.0, 0.0], [30.0, 0.04]],
+            &[[0.0, 0.0], [1.0, 0.0], [1.0, 0.000_5], [0.0, 0.000_5]],
+            // Skewed.
+            &[[0.0, 0.0], [6.0, 0.0], [14.0, 3.0], [8.0, 3.0]],
+            &[[0.0, 0.0], [9.0, 0.1], [9.2, 0.4], [2.0, 5.0], [0.1, 0.5]],
+            // Small: 12 mm on each side, and a triangle of 2 cm.
+            &[[0.0, 0.0], [0.012, 0.0], [0.012, 0.012], [0.0, 0.012]],
+            &[[0.0, 0.0], [0.02, 0.0], [0.01, 0.02]],
+            // With a corner that does not turn.
+            &[[0.0, 0.0], [2.0, 0.0], [4.0, 0.0], [4.0, 3.0], [0.0, 3.0]],
+        ];
+        for outline in outlines {
+            for turn in 0..24 {
+                let polygon = placed(outline, turn as f32 * 0.27, Vec2::ZERO);
+                for axis in 0..48 {
+                    checked_rect(&polygon, Vec2::from_angle(axis as f32 * 0.131) * 3.0);
+                }
+                // The one direction in which a strip is longest, and the one across it.
+                for (a, b) in polygon.edges() {
+                    checked_rect(&polygon, b - a);
+                    checked_rect(&polygon, perp(b - a));
+                }
+            }
+        }
+        // Where an `f32` holds only 0.06 mm.
+        for outline in [&SLANTED_STRIP[..], outlines[4], outlines[5]] {
+            for turn in 0..24 {
+                let polygon = placed(outline, turn as f32 * 0.27, Vec2::new(900.0, -700.0));
+                (0..48).for_each(|axis| {
+                    checked_rect(&polygon, Vec2::from_angle(axis as f32 * 0.131));
+                });
+            }
+        }
+    }
+
+    /// A slice at a corner has nothing that crosses it there but the corner itself.
+    #[test]
+    fn a_slice_through_corners_sees_the_whole_width() {
+        // Widest at the eighth of sixteen slices, where its two corners are.
+        let diamond = placed(&[[0.0, 0.0], [8.0, -4.0], [16.0, 0.0], [8.0, 4.0]], 0.0, Vec2::ZERO);
+        let local: Vec<Vec2> = diamond.points().to_vec();
+        assert_eq!(extent_across(&local, 8.0), Some((-4.0, 4.0)));
+        assert_eq!(extent_across(&local, 0.0), Some((0.0, 0.0)), "an end that is a corner");
+        assert_eq!(extent_across(&local, 16.5), None);
+        // One corner on the slice, and an edge across it on the other side.
+        let kite = [[0.0, 0.0], [8.0, -4.0], [16.0, 1.0], [0.0, 1.0]].map(Vec2::from);
+        assert_eq!(extent_across(&kite, 8.0), Some((-4.0, 1.0)));
+        // An end that is an edge.
+        let hall = [[0.0, 0.0], [4.0, 0.0], [4.0, 3.0], [0.0, 3.0]].map(Vec2::from);
+        for end in [0.0, 4.0] {
+            assert_eq!(extent_across(&hall, end), Some((0.0, 3.0)));
+        }
+        assert!(checked_rect(&diamond, Vec2::X).element_product() > 30.0, "32 m² is the most");
+    }
+
+    #[test]
+    fn no_rectangle_without_a_direction_or_an_inside() {
+        let hall = ConvexPolygon::rect(Vec2::ZERO, Vec2::new(6.0, 4.0));
+        for axis in [Vec2::ZERO, Vec2::NAN, Vec2::new(f32::INFINITY, 1.0)] {
+            assert_eq!(hall.inscribed_rect(axis), None, "{axis}");
+        }
+        // 0.1 mm over 1.4 km. What is inside cannot be told from rounding.
+        let thread = [[0.0, 0.0], [1e3, 1e3], [1e3, 1_000.000_2], [0.0, 0.000_2]];
+        assert_eq!(placed(&thread, 0.0, Vec2::ZERO).inscribed_rect(Vec2::X), None);
     }
 
     #[test]
