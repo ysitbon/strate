@@ -46,7 +46,7 @@ An [`Outline`](../../crates/strate-core/src/outline.rs) is the plan of a solid f
 - `outline_between` checks the height itself, and returns nothing only when no part of the solid is there.
 - Cutting an outline drops what reaches past the line by 0.1 mm or less, which is contact. It never looks at the area left.
 - Movement, `blocks_body`, S2, the occupants of shafts and S6 share it. `ConvexPolygon` keeps its limits for operations that measure an area. The function that cuts both is the same.
-- A box counts as upright when it leans by less than 0.01 mm over its height. The former limit allowed 4 mm over 3 m, more than some posts are wide.
+- Only a box that turns about the vertical and leans by nothing at all keeps its whole outline at every height. Any other is cut. The former limit allowed 4 mm over 3 m, more than some posts are wide. See [the plates that lean](#plates-that-lean-a-little).
 - `entrance_fault` allows 1 mm for rounding instead of 2 cm. A joint tolerance says whether two surfaces touch, not whether a body fits.
 
 Nothing is inflated, no limit was lowered for everyone, and no size is treated as a special case. The increments of movement, the solver and the local query are the same.
@@ -110,11 +110,36 @@ Other tests cover:
 - a movement divided in 1 to 250 parts, which stops at the same place;
 - a thin post on a flight, where the height of the body follows the floor.
 
-Of these 16 tests, 12 fail on `main`. The four that pass there show what was already correct: sliding along a sheet of more than 1 cm², staying behind a closed one, a screen beyond the doorway, and exact contact.
+Of these first 16 tests, 12 fail on `main`. The four that pass there show what was already correct: sliding along a sheet of more than 1 cm², staying behind a closed one, a screen beyond the doorway, and exact contact.
 
 ### Exact contact
 
 A body of radius 0.35 m fits an opening of 0.70 m, from the axis or 0.2 m beside it. The controller stops correcting below 2 mm of overlap. It therefore passes 0.6985 m and not 0.6975 m, on `main` as now. S2 reports the exact width and refuses an entrance that lacks more than 1 mm, so it is the stricter of the two.
+
+## Plates that lean a little
+
+The review of this slice found a regression in its first version. An upright box needs no cut, and the test for it compared the lean over the thickness with 0.01 mm. A thin plate passed that test while its height changed by far more over its length.
+
+Take a plate of 1 mm that crosses the doorway of 1.20 m and rises from 1.799 m at the west jamb to 1.805 m at the east one. Its lower face meets the head of the body, at 1.80 m, where x = −0.3. The body can pass to the east of that.
+
+| | Expected | `main` | First version | Now |
+|---|---|---|---|---|
+| Outline over the height of the body, x | −0.6 to −0.3 | As expected | **−0.6 to 0.6** | As expected |
+| Width found by S2 | 0.90 m | 0.90 m | **0.00 m** | 0.90 m |
+| `blocks_body` at x = 0.15 | Free | Free | **Blocked** | Free |
+| A body that walks at x = 0.15, from either side | Crosses | Crosses | **Stops at 0.40 m** | Crosses |
+
+The condition is now exact: no part of the rotation tips the box. Its faces are then level or plumb, and no dimension can hide a change of height. There is no limit left to tune, and a lean of one rounding error takes the general path.
+
+Eight tests cover it, in [`plates.rs`](../../crates/strate-core/tests/thin_solids/plates.rs). All but one fail on the first version.
+
+- The plate above, for the outline, S2, `blocks_body` and the controller, each on its own.
+- 2,016 plates: at the head and at the step, slopes of 0.2 % to 5 % both ways, thicknesses of 0.5 to 20 mm on both sides of the former limit, and a way that is wide enough or not, in all nine places. Of 16,128 checks, 4,104 failed before.
+- Plates entirely over the head, under the step, and in the way.
+- A canopy that rises across the threshold instead of along it. Each side of the doorway gets its own answer.
+- 20,000 boxes of any proportions that lean by 0 to 0.3 about any horizontal axis. In eight directions, the outline has to end where an independent calculation in `f64` ends.
+
+A gentle slope multiplies rounding. For this plate the tests allow 0.1 mm at the origin, 0.8 mm at 17 m of elevation and 5 mm at 120 m.
 
 ## Who uses a footprint
 
@@ -132,6 +157,8 @@ A body of radius 0.35 m fits an opening of 0.70 m, from the axis or 0.2 m beside
 | `contact_hold`, `reached_halves` | Structural validation | Depends on the area on purpose. A post under 1 cm² counts as unsupported, which errs on the safe side |
 | Clear height in `measure` | Clearance | **Limitation.** An upright post under 1 cm² makes a room 0.10 m high instead of being deducted. It reports a fault that is not there, and hides none |
 | `obstructions`, used when an edit is applied | Clearance of routes | **Limitation.** It ignores an overlap under 100 cm², so an edit may add a post of 9 cm to a reserved lane. This belongs to S5, before P1.7B |
+| Area polygon of a box that leans, `ConvexPolygon::hull` | Area | **Limitation, older than this slice.** It may drop a corner when two are aligned within rounding. A slice of 2 mm, as S1 takes, can lose 2.35 m² of 4.71 m² in the deck of a flight of the scale layout. Whether any check meets such a slice today was not established. S1 and `contact_hold` read such polygons. An outline does not have this fault |
+| `footprint_between` | Area | **Limitation, older than this slice.** It does not cut a box that leans by less than 1.4 mm per meter, so a floor of 10 m is measured whole where only a part is at that height. No part of the districts leans by so little, apart from rounding |
 | District layout: chamfers, shares of a storey | Area | Depends on the area on purpose |
 | `room` in the traces of the sandbox | Diagnostic | **Limitation.** The distance written to `trace.csv` ignores a post under 1 cm². No such part exists today |
 | Masses, focus and comparison in the sandbox | Rendering | Depends on the area on purpose, and outside this slice |
@@ -143,6 +170,7 @@ Neither layout contains a part with a footprint under 10 cm², at any stage of t
 A complete listing of both districts was compared before and after: every part with its identifier, shape and supports, the width and free height of every threshold at three heights, every entrance, shaft, misfit, overhang and headroom, and 11,008 series of pushes from the middle of every floor.
 
 - All listed facts are identical. So are the drawings and tables of the survey.
+- The correction for [plates that lean](#plates-that-lean-a-little) came after this listing. It cuts four half rails of the scale layout that are out of level by a rounding error, and moves their outlines by 4 µm at most. Every other part is treated as before.
 - 56 series of pushes end up to 0.02 mm away, on the same floor, which is rounding.
 - The acceptance tests pass unchanged: the walk up and back, the closed doors and the detour, the stairs, the pushes against every edge, and the rebuild.
 
@@ -162,9 +190,13 @@ Five runs of each version in alternation, on one machine. Medians.
 | Among 20 cm posts, in contact | 303 | 267 | 5.8 | 0.60 → 0 |
 | Among leaning 5 cm posts, in contact | 468 | 470 | 5.7 | 1.39 → 1.40 |
 | Dense shelves on both sides | 502 | 455 | 4.0 | 0 |
+| Sliding along dense shelves | 3,496 | 2,498 | 21.7 | 13.71 → 0 |
+| The same, of 1 mm and leaning by 4 mm | 6,759 | 6,503 | 23.7 | 31.49 |
 | Scale layout, lower street to belvedere and back | 519 | 513 | 19.8 | 0.67 |
 
 Only the walk among 5 mm posts takes longer: it now collides with them, where it went through. An upright solid no longer allocates. Posts authored as vertical beams, such as those of the rails, still do. The query is as local as before.
+
+The correction for [plates that lean](#plates-that-lean-a-little) left every other row within 2 % of the version before it. The shelves that lean took 2,774 ns there without allocating, because they were not cut. They now cost about what they do on `main`. The two rows of shelves in contact come from a later series of five runs.
 
 | One doorway | `main`, µs | Now, µs | Allocations |
 |---|---|---|---|
@@ -191,7 +223,7 @@ S2 takes 6 % longer on the section, because jambs that touch the end of an openi
 - **A body pushed exactly head on can balance** on a post for a few seconds before it slides to one side. It then rests without oscillation.
 - **The height of the step has no tolerance.** A solid that rises to exactly that height may or may not block, by rounding. Author curbs at least 1 mm lower.
 - **Solids under 1 mm are not tested.** Solids are boxes, and outlines are convex.
-- The three limitations of the [audit](#who-uses-a-footprint). `obstructions` has to be settled before edits of the block.
+- The limitations of the [audit](#who-uses-a-footprint). `obstructions` has to be settled before edits of the block. The corner lost by area polygons may change what S1 finds, and needs a correction of its own.
 
 ## Reproduce
 
@@ -204,7 +236,7 @@ cargo run --release -p district-demo --example survey -- <directory>           #
 
 | Check | Result |
 |---|---|
-| `cargo test --workspace` | 459 tests pass: 137 in the core, 52 in the district, 270 in the headless application |
+| `cargo test --workspace` | 467 tests pass: 145 in the core, 52 in the district, 270 in the headless application |
 | `cargo fmt --all --check` and `cargo clippy --workspace --all-targets -- -D warnings` | Clean |
 
 The next slice is [P1.7A](plan-v5.md#street-relief).
