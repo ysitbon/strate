@@ -2,6 +2,8 @@
 
 **Status** — Accepted. V1–V6 were implemented in P1.5. The project owner reviewed them by hand and accepted them for this iteration, so the hybrid view is the reference. Its known limits remain. P1.6 added [declared buildings](#declared-buildings), now part of the merged scale layout. P1.6.2 added [V7](#v7-one-storey-at-a-time), which makes that view steady on stairs. The project owner accepted [its picture](../demo/p1-6-2-results.md). P1.6.2b shows the same view [from any side](#any-side), and was [accepted](../demo/p1-6-2b-results.md) too. P1.6.2c adds a view [from any distance](#any-distance), [visually accepted with known limitations](../demo/p1-6-2c-results.md). Inconsistent wall cuts and rare flicker [remain open](../demo/p1-6-2c-results.md#open-issues) for P1.7D. The [follow-up studies](../demo/plan-v5.md#delivery-order) separate rendering stability from route visibility. See [Outcome](#outcome), the [P1.5 results](../demo/p1-5-results.md), and the [P1.6 results](../demo/p1-6-results.md). Extends A02, A04, A05 and A10 of [ADR-0001](ADR-0001-STRATE.md). Applies to the player camera in the sandbox. Inspection and explicit diagnostic cutaways have their own controls.
 
+[ADR-0004](ADR-0004-player-camera.md) proposes a comparison before P1.7B. The hybrid rules below remain the baseline until the owner reviews that study.
+
 ## Problem observed in P1
 
 A floor can remain transparent just as the player steps onto it. Large roofs sometimes fill the foreground even when the figure is visible. Whole sections pop out instead of revealing a local opening. See the [second crossing](../demo/captures/second-crossing.jpg) and [gallery](../demo/captures/gallery.jpg).

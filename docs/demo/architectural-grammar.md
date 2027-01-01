@@ -1,0 +1,84 @@
+# Architectural grammar for the district
+
+Use this guide to turn the [visual direction](architectural-direction.md) into a plan, a section and a walk. These are design operations for authored studies. The names below describe intent. They do not promise existing Rust types, geometry primitives or solver support.
+
+## Start with the shared constraints
+
+The old frame and the space that must stay open shape the same block. Work out where they meet before choosing a facade. For example, a workshop and a neighbor can carry opposite ends of one gallery. A street beneath it still needs its full clearance after a later room is added.
+
+```mermaid
+flowchart TD
+    A["Existing grades and anchors"] --> B["Retained frame"]
+    A --> C["Shaft and clear routes"]
+    B --> D["Workshop bays"]
+    B --> E["Neighboring core"]
+    C --> D
+    C --> E
+    D --> F["Shared gallery"]
+    E --> F
+    C --> G["Remaining buildable space"]
+    F --> G
+    G --> H["Later additions"]
+    H --> I["Check final solids and access"]
+    I -->|"Conflict"| G
+    I -->|"Valid"| J["Walk both levels"]
+```
+
+This diagram describes design dependencies. Draw physical support, ownership, access and sightlines separately. Contact between two solids does not open a door. A view across a shaft does not make the far ledge reachable. One owner can maintain a span carried by two other structures. Trace both support paths to anchors even when their owners differ.
+
+## Choose a shape for a reason
+
+| Design operation | Use in a section | Check before counting it |
+|---|---|---|
+| Extrude an irregular plan or chamfer a corner | Preserve the bend in an older lane | Check the narrowest walking width and the actual footprint |
+| Taper, batter or step a mass | Splay a buttress or narrow an arcology above a deck | Check usable depth at each level, including the sloping face |
+| Sweep a profile along an edge | Make a continuous cornice, conduit or structural rib | Check joints and the sweep around bends against openings |
+| Facet a cylinder, ring or radial plan | Wrap a service gallery around a core | Check the inside clearance at chords and landings |
+| Branch or flare a support | Carry a broad cap above smaller entrances | Trace each branch to a grounded support and protect headroom |
+| Project, hang or bridge a volume | Span a lane or put a room beneath a deck | Identify attachments, underside clearance and access at both ends |
+| Carve a slot, court or shaft | Keep daylight, long views and a return route | Measure the remaining opening after solids and railings are built |
+| Subdivide, join or remove a bay | Expose a former exterior wall inside a later room | Verify the actual opening, retained structure and resulting paths |
+
+Prefer a small composition of available shapes. Before adding a generic primitive, show the smallest example that existing shapes cannot represent faithfully. For a faceted or simplified collision proxy, compare visual edges and physical edges at the tightest doorway, corner and underside. Include a negative fixture that a coarse approximation would miss. Keep any tolerance tied to its documented purpose.
+
+### Worked section through a crossing
+
+Suppose a lower lane climbs from 0.0 m to +0.6 m across the footprint of an elevated span. The deck surface is at +4.0 m and its vertical thickness is 0.6 m. The soffit is at +3.4 m. The least clear height is **2.8 m** at the uphill edge. A rib hanging another 0.3 m there leaves **2.5 m**. With a required clearance of 2.6 m, reject that placement. Moving the rib to a higher bay is one possible remedy.
+
+Use the actual overlap and final solid in the check. Sampled center heights would miss the failure. For a tilted slab, include the horizontal displacement of the bottom corners when extruding along the normal. Inspect both adjacent spaces and declared joints. A rectangle inscribed in the top face proves nothing about the rest of the solid.
+
+### Worked sequence around the viaduct
+
+Keep one saved walk and the same camera poses throughout. A static drawing of an era is useful for B.1 and B.2. Applying changes to a world starts only after the [B.3 checks](plan-v6.md#p17b3-building-history) pass.
+
+| Era | Intervention | What survives | Test from the street |
+|---|---|---|---|
+| 0 | Build an industrial viaduct beside workshop bays | Piers, track alignment and service lane | Walk below the future crossing and locate the end pier |
+| 1 | Adapt the rail deck to a public street | Original supports and stair access | Enter the workshop and leave through an old loading opening above |
+| 2 | Join a neighboring building across the lane | Both shells and the lower route | Walk across an occupied shared floor and then under that same room |
+| 3 | Remove one bay and expose the old core | Anchored fragments and a second way out | Find the former exterior wall, the new light well and the way back |
+| 4 | Fit small homes and a public terrace around the retained core | Shared access, service reserve and an open view down | Return to the old pier from a new entrance at a different height |
+
+The old spans may repeat. Later rooms can fill one bay completely, leave another open and split a third around an existing stair. Give adjacent plots independent histories. For example, a long workshop can keep its roof while the neighbor loses a bay and gains a court. Show enough unaltered fabric to make that contrast legible.
+
+## Keep a proposed change honest
+
+Use [ADR-0002](../adr/ADR-0002-spatial-contracts.md) for S1–S6 and its [edit rules](../adr/ADR-0002-spatial-contracts.md#transformations-and-cost). Keep the original program, thresholds, permissions and occupied footing in the comparison. Contact checks describe connectivity to an anchor. They do not certify load capacity.
+
+| Attempt | Accept when | Deliberately break it |
+|---|---|---|
+| Occupy a reserve | The room fits its original envelope, has headroom and an accessible entrance | Let one corner cross a missing portion of the floor |
+| Join buildings | Both openings are clear and a supported floor actually spans the intended rooms | Replace the removed wall with solid fragments or claim an unrelated slab |
+| Cut a new path | The final path clears old and new solids, including fragments with new IDs | Leave a cut fragment or a pre-existing column in the path |
+| Remove a structural bay | All retained parts still reach anchors and occupied footings remain valid under the relocation policy | Leave a cycle of parts supported only by each other |
+| Add a second entrance | The new entrance works and old thresholds, IDs and access states survive | Rebuild with the shortcut closed and silently reopen it |
+
+On failure, leave structure, access, collision, revision and event history unchanged. On success, compare incremental evaluation against a full rebuild, including neighboring owners and reversed processing order. Rewalk with the controller. Check the same setup with the shortcut closed.
+
+## Keep the engine reusable
+
+- **District demo** owns the plots, dimensions, combinations of forms, authored transformations, names and player questions.
+- **Core** owns reusable geometry, identity and world rules under [ADR-0001](../adr/ADR-0001-STRATE.md). A support graph may have several incoming supports. A rendering parent alone cannot express that relation.
+- **Sandbox** presents the result and diagnostic views under [ADR-0003](../adr/ADR-0003-player-visibility.md) and compares the [proposed visibility rules](../adr/ADR-0004-player-camera.md) against that baseline. A cut changes the view only. It must leave the collision and access model intact.
+
+For P2, keep the same checks when authored choices become generated choices. Record the seed, rejected alternatives and any fallback. Test diversity in paths, profiles and histories as well as silhouette. See [Plan V6](plan-v6.md#p2-and-beyond).

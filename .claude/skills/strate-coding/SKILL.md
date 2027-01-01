@@ -10,7 +10,7 @@ description: >-
 
 Use English for code, comments, diagnostics, UI, tests, and commit messages. Read the relevant [A01–A11 principles](../../../docs/adr/ADR-0001-STRATE.md#architecture-principles). They define the contracts. Use [the architecture guide](../strate-architecture/SKILL.md) when changing ownership, package dependencies, or a contract.
 
-Use [plan V5](../../../docs/demo/plan-v5.md) for post-P1 work. Preserve the existing fixtures and controls. Implement the requested slice and report which checks need a real player or GPU.
+Follow [V5](../../../docs/demo/plan-v5.md) through P1.7A and [V6](../../../docs/demo/plan-v6.md) from P1.7A.1 onward. Use [the urban design guide](../strate-urban-design/SKILL.md) for district composition and playtests. Preserve the existing fixtures and controls. Implement the requested slice and report which checks need a real player or GPU.
 
 ## Choose the smallest working change
 
@@ -82,7 +82,7 @@ Use a feature plugin when systems need independent registration. Keep rule funct
 
 ## Visibility and spatial regression recipes
 
-When a new place hides itself from the player, declare its space in the world definition first. Do not add a rule for one place. The default view follows [V7](../../../docs/adr/ADR-0003-player-visibility.md#v7-one-storey-at-a-time). Test a change to `verdict` on the synthetic town, then on every foundry stage: no shown floor gives way, nothing floats, and hesitating at a boundary settles. Then run `climb.rs`, which walks stairs along their walls and judges what is drawn at every frame. A pose at rest does not show a wall that jumps. Look at captures in the hybrid and dissolve modes from the same pose, with the Reasons view (V) to explain each mass.
+When a new place hides itself from the player, declare its space in the world definition first. Do not add a rule for one place. For P1.7A.1 compare the [ADR-0004 proposal](../../../docs/adr/ADR-0004-player-camera.md) against the current implementation. The baseline follows [V7](../../../docs/adr/ADR-0003-player-visibility.md#v7-one-storey-at-a-time). Test a change to `verdict` on the synthetic town, then on every foundry stage: no shown floor gives way, nothing floats, and hesitating at a boundary settles. Then run `climb.rs`, which walks stairs along their walls and judges what is drawn at every frame. A pose at rest does not show a wall that jumps. Look at captures in the hybrid and dissolve modes from the same pose, with the Reasons view (V) to explain each mass.
 
 Use [ADR-0003](../../../docs/adr/ADR-0003-player-visibility.md) for camera work. In the headless sandbox, first hide a deck until it casts shadows only. Change the footing, run exactly one update and inspect every section for that floor. Check the effective material, render layers and stale fade state. A helper that advances multiple frames can conceal ordering errors. Repeat at partial opacity. For shader work, compare real motion with the same input trace and camera before changing framing. For flicker, run `--still` and look for patches of changing pixels: a share of the whole image hides them. For an opening that appears while walking, add the walk to `motion.rs`, which judges every frame at three rates, and read the `trace.csv` saved by `--record`. A pose that has settled proves nothing about the frames before it.
 

@@ -1,0 +1,41 @@
+---
+name: strate-urban-design
+description: >-
+  Use when designing or reviewing STRATE district layouts, architectural forms,
+  street relief, vertical routes, megastructures, voids, building histories or
+  graybox playtests. Apply to demo level design and visual acceptance from P1.7A.1
+  onward, including future procedural variants.
+---
+
+# Design and review a STRATE district
+
+Keep repository content in English. Use this guide for the district demo. Keep its style, scales, names and coordinates out of engine defaults.
+
+## Identify the task
+
+1. Read the requested slice in [V6](../../../docs/demo/plan-v6.md) and its linked checks. For earlier studies use [V5](../../../docs/demo/plan-v5.md). Inspect the actual layout, latest results and open defects before choosing a baseline. Preserve P1, scale and any accepted relief reference.
+2. Choose the [visual question](../../../docs/demo/architectural-direction.md#what-would-convince-us) the change should answer. Pick a location a player can visit twice. State what they should recognize from the second approach.
+3. For a review, inspect the diff, plans, player views and movement evidence at the same commit. Report findings with locations, impact and a way to reproduce them. For implementation, follow the [coding guide](../strate-coding/SKILL.md). Use the [architecture guide](../strate-architecture/SKILL.md) for ownership, new primitives or contract changes.
+
+## Compose a walk
+
+- Sketch a plan and a section. Mark existing entrances, grades, anchors, protected routes, structural depth and a void that must stay open. Identify what the player sees beneath, across and above the route.
+- Choose forms from the [direction](../../../docs/demo/architectural-direction.md#eight-families-to-draw-from) that fit the uses and age of the site. Contrast a continuous old frame with smaller interventions. Explain a bend, projection or setback through an actual constraint.
+- Follow the [grammar](../../../docs/demo/architectural-grammar.md). Keep a landmark visible at first, lose it around a corner and reveal it again from another height. Give the player a return route and show where it joins the old fabric.
+- Separate a sightline, a physical connection, a support and an ownership relation. At a projected crossing, label both elevations. Add a portal only where the player can physically cross.
+
+**Example.** A pier under a public deck contains an old stair. A shop fills the next bay. From the shop door the player sees a bridge high above. After taking the stair, they can point back to the shop across an open shaft. If the view reveals only a black cut, compare with occlusion disabled and isolate the cause before moving geometry.
+
+## Verify the change
+
+Apply [ADR-0002](../../../docs/adr/ADR-0002-spatial-contracts.md). Check S1–S3 and S6 on static studies. Implement and test S4 and S5 before transforming any building. Check support paths, actual openings and all final solids against affected routes, including old blockers and new fragments. Compare a successful edit to a full rebuild and prove a rejected edit leaves the world unchanged.
+
+Walk both directions with the real controller. Try the shortcut open and closed. Check headroom on slopes, thresholds, landings and passage beneath crossings. Try to cross between vertically separated routes without a portal. Preserve identities and access states on rebuild.
+
+Judge the normal [player camera](../../../docs/adr/ADR-0003-player-visibility.md) first, with plain materials and overlays off. For [the camera study](../../../docs/adr/ADR-0004-player-camera.md), compare against hybrid. Keep nearby exterior buildings whole, remove only separate foreground blockers, and cut an occupied interior at its storey top. No halo or shortened walls. Turn around the figure and compare close, default and distant views. Keep diagnostic captures separate. Record any pose that hides the active floor or removes a landmark. Preserve the controls and avoid geometry tuned to one azimuth.
+
+## Report what is known
+
+Follow the [slice review](../../../docs/demo/plan-v6.md#review-each-slice). Include the exact command and a short walk a reviewer can repeat. Report reachable height, visible depth and modeled extent separately. Preserve original PNG filenames.
+
+Keep three distinct observations for architectural diversity, accumulated construction and perceived metropolitan scale. For each, name the location, what was visible, what remained unclear and the next check. Ask a first-time walker before explaining the intended history. Mark absent human or GPU evidence pending. Never grant owner acceptance on the basis of tests or a scripted tour.

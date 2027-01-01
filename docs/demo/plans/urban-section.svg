@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="550" viewBox="0 0 1200 550" role="img" aria-labelledby="title desc">
+  <title id="title">One shaft, three building eras</title>
+  <desc id="desc">The retained frame in dark blue contains a shaft and a low service crossing. An ochre occupied bridge connects two higher landings. Teal additions move into the old bays, leaving the central drop and the public roof clear.</desc>
+  <defs>
+    <pattern id="rock" width="8" height="8" patternUnits="userSpaceOnUse">
+      <path d="M0 8L8 0" stroke="#90a5b1" stroke-width="1"/>
+    </pattern>
+    <g id="person" fill="#182f41">
+      <circle cy="-16" r="2.4"/>
+      <path d="M-3 -12Q0 -15 3 -12L2 -6L3 0H1L0 -5L-1 0H-3L-2 -6Z"/>
+    </g>
+    <g id="frame">
+      <rect width="360" height="330" fill="#eef2ef"/>
+      <path fill="#cedbdf" d="M0 30H52V76H82V330H0ZM360 0H303V38H270V330H360Z"/>
+      <path fill="#94a7ae" d="M92 115H105V152H92ZM259 116H281V152H259Z"/>
+      <path fill="url(#rock)" d="M0 222H115V330H0ZM360 175H255V330H360Z"/>
+      <g fill="#283f51">
+        <path d="M0 152H127V165H112V330H88V165H0ZM0 105H92V65H111V118H92V115H0Z"/>
+        <path d="M0 206H89V215H0ZM0 261H136V269H0ZM0 313H90V330H0Z"/>
+        <path d="M360 34H287L251 117V118H286L304 51H360ZM237 152H360V165H276V330H251V165H237Z"/>
+        <path d="M265 207H360V218H265ZM225 261H360V269H225ZM272 313H360V330H272Z"/>
+        <path d="M112 261H251V267H112ZM112 291L143 267H130L112 281ZM251 291L220 267H233L251 281Z"/>
+      </g>
+      <path d="M114 307H250M114 318H250" stroke="#b3c5c6" stroke-dasharray="3 5"/>
+      <use href="#person" x="158" y="261"/>
+      <use href="#person" x="70" y="152"/>
+    </g>
+    <g id="span" fill="#a35319">
+      <path d="M126 152H238V164H126ZM106 108H267V118H106Z"/>
+      <path d="M131 118H138V152H131ZM188 118H195V152H188ZM225 118H232V152H225Z"/>
+      <use href="#person" x="164" y="152"/>
+    </g>
+    <g id="rooms" fill="#08786f">
+      <path fill="#b5dbd2" d="M16 119H62V152H16ZM113 73H169V108H113ZM200 81H251V108H200ZM280 174H351V207H280Z"/>
+      <path d="M10 114H68V121H20V152H13V121H10ZM106 68H176V75H119V108H112V75H106ZM195 76H257V82H248V108H241V82H195ZM277 170H355V177H288V207H281V177H277Z"/>
+      <path d="M43 132H54V152H43ZM128 85H143V108H128ZM209 89H221V108H209ZM303 184H314V207H303Z"/>
+      <use href="#person" x="185" y="108"/>
+    </g>
+  </defs>
+  <rect width="1200" height="550" fill="#fcfbf6"/>
+  <g font-family="DejaVu Sans, sans-serif" fill="#182f41">
+    <text x="36" y="43" font-size="25" font-weight="bold">One shaft, three building eras</text>
+    <text x="1164" y="42" font-size="15" text-anchor="end">CONCEPT SECTION  /  NOT TO SCALE</text>
+    <g font-size="18" font-weight="bold">
+      <text x="36" y="88">01   Retain the frame</text>
+      <text x="420" y="88">02   Join the upper landings</text>
+      <text x="804" y="88">03   Occupy the edges</text>
+    </g>
+    <g transform="translate(36 104)">
+      <use href="#frame"/>
+      <use href="#frame" x="384"/>
+      <use href="#span" x="384"/>
+      <use href="#frame" x="768"/>
+      <use href="#span" x="768"/>
+      <use href="#rooms" x="768"/>
+    </g>
+    <g font-size="16">
+      <text x="36" y="464">Keep a low route across the shaft.</text>
+      <text x="420" y="464">Walk through a room above the route.</text>
+      <text x="804" y="464">Leave a public roof and a view down.</text>
+    </g>
+    <path d="M36 485H1164" stroke="#c5cecb"/>
+    <g font-size="15">
+      <path d="M36 506H53V523H36Z" fill="#283f51"/>
+      <text x="65" y="520">Retained structure</text>
+      <path d="M295 506H312V523H295Z" fill="#a35319"/>
+      <text x="324" y="520">Shared gallery</text>
+      <path d="M530 506H547V523H530Z" fill="#08786f"/>
+      <text x="559" y="520">Later rooms</text>
+      <text x="1164" y="520" text-anchor="end">STRATE   /   DISTRICT STUDY</text>
+    </g>
+  </g>
+</svg>
