@@ -1,6 +1,6 @@
 # ADR-0004 — Compare foreground removal and a local radial reveal
 
-**Status** — Proposed for [P1.7A.1](../demo/plan-v6.md#p17a1-camera-before-building-history). **Mode B is the owner's preferred candidate for the playtest.** Compare A and B in one playable build before choosing a default. Keep the existing [ADR-0003 hybrid view](ADR-0003-player-visibility.md#v7-one-storey-at-a-time) as a separate baseline. This proposal changes no runtime behavior.
+**Status** — Proposed for [P1.7A.1](../demo/plan-v6.md#p17a1-camera-before-building-history). **Mode B is the owner's preferred candidate for the playtest.** Compare A and B in one playable build before choosing a default. Keep the existing [ADR-0003 hybrid view](ADR-0003-player-visibility.md#v7-one-storey-at-a-time) as a separate baseline. Both are [playable and measured](../demo/p1-7a-1-results.md). The hybrid view stays the one at launch until the owner's playtest.
 
 ## Context
 
@@ -77,3 +77,21 @@ Ship A and B in the same experimental PR. Provide one documented key to switch i
 Compare time with the route obscured, number of manual camera corrections, retained architectural context, transition stability and frame cost. Check movement and access traces against the baseline. Ask the owner to walk unaided and identify the next turn and the street below. An obstruction that neither treatment nor orbit can resolve remains a failure.
 
 Record the owner's verdict and selected settings here before adopting a default. Update affected ADR-0003 rules only after acceptance. [P1.7D](../demo/plan-v6.md#p17d-camera-and-rendering) still tests rendering stability against later architecture and traversal.
+
+## Trial implementation
+
+The comparison is in [`apps/sandbox/src/study`](../../apps/sandbox/src/study/mod.rs). **B**, **N** and **H** switch treatment, variant and baseline. These are trial values, not a decision.
+
+| Value | Enter | Leave |
+|---|---|---|
+| Distance of a neighbor, in the world | 6 m | 8 m |
+| Share of the figure, or of the ground, hidden by one building further away | 34 %, for 0.1 s | 10 %, for 1.5 s |
+| Share of the figure **and** of the ground hidden by neighbors together | 60 % and 60 %, for 0.25 s | Either under 35 % and 40 %, for 1.5 s |
+
+First findings, before any playtest:
+
+- **The sphere misses the blocker** during 56 % of the relief loop. The projected variant leaves the figure and its route hidden during 9 %, and removal during 8 %.
+- **The severe case holds for 83 % of that loop.** It is not an exception in streets this narrow with walls at full height.
+- **Full indoor walls** hide the figure and the floor in 23 % of the indoor views examined. No treatment applies there.
+
+**Verdict of the owner** — pending.
