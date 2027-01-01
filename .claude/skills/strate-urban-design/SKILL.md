@@ -1,7 +1,7 @@
 ---
 name: strate-urban-design
 description: >-
-  Use when designing or reviewing STRATE district layouts, architectural forms,
+  Use when designing or reviewing STRATE district layouts, land use, architectural forms,
   street relief, vertical routes, megastructures, voids, building histories or
   graybox playtests. Apply to demo level design and visual acceptance from P1.7A.1
   onward, including future procedural variants.
@@ -19,12 +19,15 @@ Keep repository content in English. Use this guide for the district demo. Keep i
 
 ## Compose a walk
 
+- Define [what the district does](../../../docs/demo/architectural-direction.md#what-a-district-does) and draw its extent across levels. Allow 100% specialization, a dominant activity or a mix. In a specialized area, check whom each destination serves. Keep unrelated infill out. Vary entrances, room depths and circulation within the same use. Follow a shared route across the boundary.
 - Sketch a plan and a section. Mark existing entrances, grades, anchors, protected routes, structural depth and a void that must stay open. Identify what the player sees beneath, across and above the route.
 - Choose forms from the [direction](../../../docs/demo/architectural-direction.md#eight-families-to-draw-from) that fit the uses and age of the site. Contrast a continuous old frame with smaller interventions. Explain a bend, projection or setback through an actual constraint.
 - Follow the [grammar](../../../docs/demo/architectural-grammar.md). Keep a landmark visible at first, lose it around a corner and reveal it again from another height. Give the player a return route and show where it joins the old fabric.
 - Separate a sightline, a physical connection, a support and an ownership relation. At a projected crossing, label both elevations. Add a portal only where the player can physically cross.
 
 **Example.** A pier under a public deck contains an old stair. A shop fills the next bay. From the shop door the player sees a bridge high above. After taking the stair, they can point back to the shop across an open shaft. If the view reveals only a black cut, compare with occlusion disabled and isolate the cause before moving geometry.
+
+For commercial areas, use the [market walk](../../../docs/demo/architectural-grammar.md#market-walk). Compare a counter, a deep shop and a multilevel square. Trace customers and deliveries separately. Ask what the player can infer with signs hidden.
 
 For [cyber-religious sites](../../../docs/demo/architectural-direction.md#cyber-religious-architecture), follow the [sanctuary walk](../../../docs/demo/architectural-grammar.md#sanctuary-walk). Connect a distant landmark, an enterable hall and a small neighborhood shrine through one structural motif. Walk the public approach and the service return. Check local ceiling heights from the gallery and nave. Ask what the space suggests before naming its purpose. Keep beliefs, symbols and rituals in the demo.
 
