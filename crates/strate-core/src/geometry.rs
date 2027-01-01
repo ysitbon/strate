@@ -180,6 +180,40 @@ impl ConvexPolygon {
         out
     }
 
+    /// A large rectangle inside the polygon with two sides along `axis`, as its center and its
+    /// size along `axis` and across it. Nothing of it leaves the polygon, so a box built on it
+    /// never stands over what lies beside. Its ends are tried at every sixteenth of the length.
+    /// Returns `None` when `axis` has no direction.
+    #[must_use]
+    pub fn inscribed_rect(&self, axis: Vec2) -> Option<(Vec2, Vec2)> {
+        const PARTS: usize = 16;
+        /// Keeps both ends clear of an edge that lies across `axis` up to rounding, in meters.
+        const HAIR: f32 = 1e-3;
+        let along = axis.try_normalize()?;
+        let side = perp(along);
+        let offsets = self.points.iter().map(|p| along.dot(*p));
+        let (start, end) = offsets.fold((f32::MAX, f32::MIN), |(a, b), v| (a.min(v), b.max(v)));
+        let (start, end) = (start + HAIR, end - HAIR);
+        let place = |i: usize| start + (end - start) * i as f32 / PARTS as f32;
+        // Extent of the polygon across `axis` at each place.
+        let extent = |offset: f32| {
+            let crossings = self.edges().filter_map(|(a, b)| {
+                let (from, to) = (along.dot(a) - offset, along.dot(b) - offset);
+                (from * to < 0.0).then(|| side.dot(a.lerp(b, from / (from - to))))
+            });
+            crossings.fold((f32::MAX, f32::MIN), |(low, high), v| (low.min(v), high.max(v)))
+        };
+        let extents: Vec<(f32, f32)> = (0..=PARTS).map(|i| extent(place(i))).collect();
+        // Between two places, a convex polygon covers at least what both have in common.
+        let pairs = (0..PARTS).flat_map(|i| (i + 1..=PARTS).map(move |j| (i, j)));
+        let rects = pairs.map(|(i, j)| {
+            let (left, right) = (extents[i].0.max(extents[j].0), extents[i].1.min(extents[j].1));
+            let center = along * (place(i) + place(j)) * 0.5 + side * (left + right) * 0.5;
+            (center, Vec2::new(place(j) - place(i), (right - left).max(0.0)))
+        });
+        rects.max_by(|a, b| a.1.element_product().total_cmp(&b.1.element_product()))
+    }
+
     /// Moves every edge outward by `distance`, or inward when it is negative. Returns `None`
     /// when nothing remains.
     ///
@@ -598,6 +632,32 @@ mod tests {
 
     fn cube(center: Vec3) -> OrientedBox {
         OrientedBox { center, half: Vec3::splat(0.5), rotation: Quat::IDENTITY }
+    }
+
+    #[test]
+    fn an_inscribed_rectangle_never_leaves_its_polygon() {
+        let outlines = [
+            vec![Vec2::ZERO, Vec2::new(6.0, 0.0), Vec2::new(6.0, 4.0), Vec2::new(0.0, 4.0)],
+            vec![Vec2::ZERO, Vec2::new(8.0, 1.0), Vec2::new(3.0, 6.0)],
+            vec![Vec2::new(-4.0, 0.0), Vec2::ZERO, Vec2::new(-1.0, 9.0), Vec2::new(-3.0, 8.0)],
+        ];
+        for outline in outlines {
+            let polygon = ConvexPolygon::new(outline).unwrap();
+            for turn in 0..16 {
+                let axis = Vec2::from_angle(turn as f32 * 0.4);
+                let (center, size) = polygon.inscribed_rect(axis).unwrap();
+                let (along, side) = (axis * size.x * 0.5, perp(axis) * size.y * 0.5);
+                let corners = [along + side, along - side, side - along, -along - side];
+                assert!(corners.iter().all(|c| polygon.contains(center + *c, 1e-3)));
+                // Half of a triangle is the most that a rectangle takes of it, along its best axis.
+                assert!(size.element_product() > 0.2 * polygon.area(), "{turn}: {size}");
+            }
+            assert!(polygon.inscribed_rect(Vec2::ZERO).is_none());
+        }
+        let hall = ConvexPolygon::rect(Vec2::ZERO, Vec2::new(6.0, 4.0));
+        let (center, size) = hall.inscribed_rect(Vec2::X).unwrap();
+        assert!(center.distance(Vec2::new(3.0, 2.0)) < 1e-2);
+        assert!((size - Vec2::new(6.0, 4.0)).length() < 1e-2);
     }
 
     #[test]
