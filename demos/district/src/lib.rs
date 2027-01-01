@@ -12,6 +12,7 @@ mod program;
 mod rails;
 mod relief;
 mod scale;
+mod setting;
 mod site;
 mod spaces;
 mod storeys;
