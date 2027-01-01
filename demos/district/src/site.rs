@@ -4,13 +4,13 @@
 //! small trim that would intrude is left out.
 
 use glam::{Vec2, Vec3};
-use strate_core::geometry::{Bounds, OrientedBox};
+use strate_core::geometry::{Bounds, OrientedBox, perp};
 use strate_core::id::{SurfaceId, stable_hash};
 use strate_core::structure::{Era, Part, Role, Structure};
 use strate_core::surface::{Surface, WalkMap};
 
-use crate::rails;
 use crate::ways::{Edging, Ways};
+use crate::{ground, rails};
 
 /// Room left beside a walkway for its edging.
 const SIDE_MARGIN: f32 = 0.32;
@@ -174,6 +174,25 @@ impl Site {
         self.shape(name, role, OrientedBox::beam(a.into(), b.into(), width, depth))
     }
 
+    /// An upright wall whose face runs from `a` to `b`. It stands on the left of that line for
+    /// someone who walks it, or on the right when `thickness` is negative.
+    pub fn flank(
+        &mut self,
+        name: &str,
+        role: Role,
+        (a, b): ([f32; 2], [f32; 2]),
+        thickness: f32,
+        y: Span,
+    ) -> &mut Self {
+        let (a, b) = (Vec2::from(a), Vec2::from(b));
+        let along = (b - a).normalize();
+        // North is toward negative `z`, so the left of a walker is a turn of -90 degrees.
+        let center = a.midpoint(b) - perp(along) * thickness * 0.5;
+        let size = Vec2::new(a.distance(b), thickness.abs());
+        let yaw = -along.y.atan2(along.x);
+        self.shape(name, role, OrientedBox::upright(center, size, y[0], y[1], yaw))
+    }
+
     /// A vertical post standing on `foot`, turned to face `along`.
     pub fn post(
         &mut self,
@@ -251,7 +270,10 @@ impl Site {
         let map = ways.plan.clone().build().unwrap_or_else(|e| panic!("walkways: {e}"));
         for way in &ways.ways {
             let surface = map.surface_named(&way.name).expect("declared above");
-            self.parts.push(plate(surface, way.thickness));
+            match way.ground {
+                Some(bottom) => self.parts.extend(ground::under(&map, surface, way, bottom)),
+                None => self.parts.push(plate(surface, way.thickness)),
+            }
         }
         let raise = |parts: &[Part]| {
             Structure::new(parts.iter().cloned())
@@ -275,12 +297,12 @@ fn bounds(x: Span, z: Span, y: Span) -> Bounds {
     Bounds::new(Vec3::new(x[0], y[0], z[0]), Vec3::new(x[1], y[1], z[1]))
 }
 
-fn is_aligned(surface: &Surface) -> bool {
+pub fn is_aligned(surface: &Surface) -> bool {
     surface.boundary.edges().all(|(a, b)| (a.x - b.x).abs() < 1e-3 || (a.y - b.y).abs() < 1e-3)
 }
 
 /// Uphill on a slope, otherwise along the longest edge.
-fn main_axis(surface: &Surface) -> Vec2 {
+pub fn main_axis(surface: &Surface) -> Vec2 {
     if !surface.is_flat() {
         return surface.gradient().normalize();
     }

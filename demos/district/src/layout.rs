@@ -11,6 +11,8 @@ pub enum Layout {
     Reference,
     /// A denser section at human scale, from one street up to another through a building.
     Scale,
+    /// The same section, and a loop of sloping streets behind its courtyard.
+    Relief,
 }
 
 /// A spot that diagnostics can jump to.
@@ -23,13 +25,14 @@ pub struct Place {
 }
 
 impl Layout {
-    pub const ALL: [Self; 2] = [Self::Reference, Self::Scale];
+    pub const ALL: [Self; 3] = [Self::Reference, Self::Scale, Self::Relief];
 
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {
             Self::Reference => "reference",
             Self::Scale => "scale",
+            Self::Relief => "relief",
         }
     }
 
@@ -38,7 +41,7 @@ impl Layout {
     pub fn steps(self, rise: f32) -> Steps {
         match self {
             Self::Reference => Steps::centered(rise),
-            Self::Scale => Steps::built(rise, STAIRS.riser),
+            Self::Scale | Self::Relief => Steps::built(rise, STAIRS.riser),
         }
     }
 

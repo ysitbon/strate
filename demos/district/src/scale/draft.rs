@@ -95,6 +95,27 @@ impl Draft {
         self
     }
 
+    /// Takes back what another layout built under a name, with everything named below it. What a
+    /// later composition replaces is then said in one place.
+    ///
+    /// # Panics
+    ///
+    /// Panics when nothing has that name.
+    pub fn withdraw(&mut self, name: &str) -> &mut Self {
+        let within = |other: &str| {
+            other.strip_prefix(name).is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+        };
+        let Program { envelopes, reserves, .. } = &mut self.program;
+        let count = |parts: usize, e: usize, r: usize| parts + e + r;
+        let before = count(self.site.parts.len(), envelopes.len(), reserves.len());
+        self.site.parts.retain(|p| !within(&p.name));
+        envelopes.retain(|e| !within(&e.name));
+        reserves.retain(|r| !within(&r.name));
+        let after = count(self.site.parts.len(), envelopes.len(), reserves.len());
+        assert!(after < before, "nothing to withdraw under `{name}`");
+        self
+    }
+
     pub fn envelope(&mut self, tiers: &[(Span, Span, Span)]) -> &mut Self {
         let tier = |&(x, z, y): &(Span, Span, Span)| Tier {
             outline: outline(x, z),

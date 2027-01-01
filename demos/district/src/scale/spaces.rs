@@ -46,6 +46,10 @@ const STOREYS: [(&str, u8); 5] =
     [("first", 0), ("first", 1), ("first", 2), ("second", 3), ("second", 4)];
 
 pub fn of(map: &WalkMap) -> Spaces {
+    Spaces::new(map, plans()).unwrap_or_else(|e| panic!("spaces: {e}"))
+}
+
+pub fn plans() -> Vec<SpacePlan> {
     let plan = |name: String, floors: Vec<String>, height: f32| SpacePlan {
         name,
         floors,
@@ -65,5 +69,5 @@ pub fn of(map: &WalkMap) -> Spaces {
         let floors = ["up", "half", "on"].map(|part| format!("{base}/{part}"));
         plan(base, floors.into(), if i == 0 { 7.5 } else { 4.0 })
     });
-    Spaces::new(map, named.chain(storeys).chain(flights)).unwrap_or_else(|e| panic!("spaces: {e}"))
+    named.chain(storeys).chain(flights).collect()
 }
