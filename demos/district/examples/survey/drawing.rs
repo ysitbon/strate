@@ -98,7 +98,11 @@ impl Sheet {
 
     pub fn finish(self, title: &str, note: &str, key: &[(&str, &str)]) -> String {
         let size = (self.high - self.low) * SCALE;
-        let (width, height) = (size.x + 2.0 * MARGIN, size.y + HEADER + FOOTER);
+        // The key of a narrow sheet reaches further than its drawing.
+        let wide = |label: &str| 34.0 + 6.6 * label.len() as f32;
+        let legend: f32 = key.iter().map(|(_, label)| wide(label)).sum();
+        let width = (size.x + 2.0 * MARGIN).max(legend + MARGIN);
+        let height = size.y + HEADER + FOOTER;
         let mut out = format!(
             r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width:.0} {height:.0}" font-family="system-ui, sans-serif">
 <rect width="100%" height="100%" fill="#ffffff"/>
@@ -115,7 +119,7 @@ impl Sheet {
                 y - 10.0,
                 x + 17.0
             );
-            x += 34.0 + 6.6 * label.len() as f32;
+            x += wide(label);
         }
         out.push_str("</svg>\n");
         out
