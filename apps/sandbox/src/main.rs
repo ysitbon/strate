@@ -164,6 +164,7 @@ fn main() -> AppExit {
     }
     app.insert_resource(OcclusionSettings::starting_with(options.masking));
     app.insert_resource(DissolveSettings { pattern: options.pattern, ..default() });
+    app.insert_resource(options.paint);
     if options.any_order {
         app.insert_resource(camera::AnyOrder);
     }

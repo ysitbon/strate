@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use bevy::prelude::*;
 use strate_core::id::{GroupId, SpaceId, SurfaceId};
 use strate_core::structure::{Part, Role};
-use strate_core::surface::WalkMap;
+use strate_core::surface::{Surface, WalkMap};
 
 use crate::occlusion::{Bulk, bulk};
 use crate::verdict::Masses;
@@ -17,6 +17,16 @@ use crate::verdict::Masses;
 const DECK: f32 = 1.2;
 /// Parts that reach this much higher than a level do not stay below it, in meters.
 const LEVEL: f32 = 0.05;
+
+/// Two flights closer than this to both sides of a part have it between them, in meters.
+const ALONGSIDE: f32 = 0.4;
+/// Length over which a flight has to run along the part, in meters.
+const SHARED: f32 = 1.5;
+/// Flights, landings and turns between two flights around one core: first, turn, second, half,
+/// third.
+const TURNS: u32 = 4;
+/// Anything wider is a building with a stair on each side, in meters.
+const DIVIDER: f32 = 4.5;
 
 /// Position in the list of blocks. Stable as long as the structure is.
 pub type BlockId = usize;
@@ -57,11 +67,17 @@ pub struct Blocks {
     wings: Vec<Option<BlockId>>,
     /// Whether a part can hide anything worth seeing.
     hides: Vec<bool>,
+    /// Everything that stands in front of a point, down to a window pane. Rails are left out.
+    shields: Vec<bool>,
     rooms: BTreeMap<SurfaceId, SpaceId>,
     /// Parts of each walkway.
     floors: BTreeMap<SurfaceId, Vec<usize>>,
     /// The same with its rails, and whatever else is fixed to it.
     furnished: BTreeMap<SurfaceId, Vec<usize>>,
+    /// A floor and its rails, without the walls along it.
+    railed: BTreeMap<SurfaceId, Vec<usize>>,
+    /// What stands between two flights of stairs, with both of them.
+    dividers: BTreeMap<usize, BTreeSet<SurfaceId>>,
 }
 
 /// What a block is made from, in the order of the list.
@@ -157,10 +173,19 @@ impl Blocks {
                 furnished.entry(floor).or_default().push(i);
             }
         }
+        let hides: Vec<bool> = parts.iter().enumerate().map(hides).collect();
+        let mut shields = vec![true; parts.len()];
+        let fixed = furnished.values().flatten().filter(|i| parts[**i].surface.is_none());
+        fixed.for_each(|i| shields[*i] = hides[*i]);
+        let mut railed = furnished.clone();
+        for edge in railed.values_mut() {
+            edge.retain(|i| parts[*i].surface.is_some() || !shields[*i]);
+        }
         Self {
             of: number(&keys),
             wings: number(&halls),
-            hides: parts.iter().enumerate().map(hides).collect(),
+            hides,
+            shields,
             blocks: members
                 .into_iter()
                 .map(|(key, parts)| Block { name: name(key, &parts), kind: kind(key), parts })
@@ -168,6 +193,8 @@ impl Blocks {
             rooms,
             floors,
             furnished,
+            railed,
+            dividers: dividers(masses, map),
         }
     }
 
@@ -190,8 +217,41 @@ impl Blocks {
         self.furnished.get(&floor).map_or(&[], Vec::as_slice)
     }
 
+    /// Ledges and pilasters on a wall, those that also touch another wall included.
+    pub fn ornaments<'a>(
+        &self,
+        masses: &'a Masses,
+        wall: usize,
+    ) -> impl Iterator<Item = usize> + 'a {
+        let (assembly, structure) = (&masses.assembly, &masses.structure);
+        let part = move |i: usize| structure.part(assembly.parts()[i]);
+        let own = part(wall).map(|p| p.group);
+        let on =
+            move |i: &usize| part(*i).is_some_and(|p| p.role == Role::Trim && Some(p.group) == own);
+        assembly.details(wall).chain(assembly.carried(wall).filter(on))
+    }
+
+    /// A floor and its rails or low parapets. A retaining wall or a facade along it is no rail.
+    pub fn railed(&self, floor: SurfaceId) -> &[usize] {
+        self.railed.get(&floor).map_or(&[], Vec::as_slice)
+    }
+
+    /// Walls, or what is left of a chimney, that stand between two flights when one of them is
+    /// listed. They tell where the stair turns.
+    pub fn dividers(&self, floors: impl IntoIterator<Item = SurfaceId>) -> BTreeSet<usize> {
+        let floors: BTreeSet<SurfaceId> = floors.into_iter().collect();
+        let beside = self.dividers.iter().filter(|(_, flights)| !flights.is_disjoint(&floors));
+        beside.map(|(part, _)| *part).collect()
+    }
+
     pub fn hides(&self, part: usize) -> bool {
         self.hides[part]
+    }
+
+    /// Whether the cone counts a part that is in the way. A building is judged by its masses, but
+    /// what closes its windows is as opaque as its walls. A rail is never an obstacle.
+    pub fn shields(&self, part: usize) -> bool {
+        self.shields[part]
     }
 
     /// Block of a part. From inside a building, each of its wings counts as one.
@@ -277,6 +337,64 @@ impl Blocks {
         }
         found
     }
+}
+
+/// Whether two flights belong to one stair: a few landings and turns away from each other. A
+/// street that climbs on one side of a house and a stair on the other do not.
+fn is_one_stair(map: &WalkMap, a: SurfaceId, b: SurfaceId) -> bool {
+    let (mut seen, mut edge) = (BTreeSet::from([a]), vec![a]);
+    for _ in 0..TURNS {
+        let next = edge.iter().flat_map(|id| map.exits(*id).map(|p| p.other(*id)));
+        let next: BTreeSet<SurfaceId> = next.filter(|id| !seen.contains(id)).collect();
+        seen.extend(&next);
+        edge = next.into_iter().collect();
+    }
+    seen.contains(&b)
+}
+
+/// Every part with the flights of one stair along two opposite sides.
+fn dividers(masses: &Masses, map: &WalkMap) -> BTreeMap<usize, BTreeSet<SurfaceId>> {
+    let mut found = BTreeMap::new();
+    let flights: Vec<_> = map.surfaces().iter().filter(|s| !s.is_flat()).collect();
+    for (i, part) in masses.structure.parts().enumerate() {
+        let solid = matches!(part.role, Role::Volume | Role::Wall | Role::Column);
+        if !solid || part.surface.is_some() || !part.shape.is_upright() {
+            continue;
+        }
+        let Some(outline) = part.shape.footprint() else { continue };
+        let (bounds, center) = (part.shape.bounds(), outline.center());
+        let [x, _, z] = part.shape.axes();
+        let [wide, _, deep] = part.shape.half.to_array();
+        for (axis, along, half, length) in [(x, z, wide, deep), (z, x, deep, wide)] {
+            let [axis, along] = [axis, along].map(|v| Vec2::new(v.x, v.z));
+            if half * 2.0 > DIVIDER {
+                continue;
+            }
+            let beside = |sign: f32| -> Vec<SurfaceId> {
+                let along = |s: &&&Surface| {
+                    let run = s.boundary.points().iter().map(|p| (*p - center).dot(along));
+                    let [from, to] =
+                        [run.clone().fold(f32::MAX, f32::min), run.fold(f32::MIN, f32::max)];
+                    let (low, high) = s.elevation_range();
+                    let off = (s.boundary.center() - center).dot(axis) * sign;
+                    off > half
+                        && to.min(length) - from.max(-length) > SHARED
+                        && high > bounds.min.y
+                        && low < bounds.max.y
+                        && s.boundary.gap(&outline) < ALONGSIDE
+                };
+                flights.iter().filter(along).map(|s| s.id).collect()
+            };
+            let others = beside(-1.0);
+            for a in beside(1.0) {
+                for b in others.iter().filter(|b| is_one_stair(map, a, **b)) {
+                    let both: &mut BTreeSet<SurfaceId> = found.entry(i).or_default();
+                    both.extend([a, *b]);
+                }
+            }
+        }
+    }
+    found
 }
 
 /// The path that all names start with.

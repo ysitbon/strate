@@ -16,7 +16,7 @@ use crate::occlusion::OcclusionSettings;
 use crate::region::{LOBES, Lobe, Region};
 use crate::reveal::{Reveal, SLOTS, Shown};
 use crate::schedule::Phase;
-use crate::study::{Cone, Study};
+use crate::study::{Cone, Study, TIGHT_CONE};
 use crate::transition::Pattern;
 use crate::zoom::Zoom;
 
@@ -121,6 +121,16 @@ impl Paint {
         Self::Masses,
         Self::Spaces,
     ];
+
+    /// The views that show what an opening does, by their name on the command line.
+    pub fn named(name: &str) -> Option<Self> {
+        Some(match name {
+            "mask" => Self::Mask,
+            "protected" => Self::Protected,
+            "candidates" => Self::Candidates,
+            _ => return None,
+        })
+    }
 
     fn next(self) -> Self {
         match self {
@@ -236,7 +246,7 @@ fn encode(
     let Cone { torso, radii: [clear, rim] } =
         cone.unwrap_or(Cone { torso: Vec3::ZERO, radii: [0.0; 2] });
     rows.push([torso.x, torso.y, torso.z, on]);
-    rows.push([clear, rim, shade, 0.0]);
+    rows.push([clear, rim, shade, TIGHT_CONE]);
     for lobe in lobes {
         let [a, b] = lobe.ends;
         rows.push([a.x, a.y, a.z, lobe.scale[0]]);

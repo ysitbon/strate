@@ -21,7 +21,7 @@ use crate::projection::Section;
 use crate::region::{Ease, Region, RegionSettings, depth_inside};
 use crate::reveal::Slot;
 use crate::schedule::Phase;
-use crate::study::{Study, StudySettings};
+use crate::study::{Study, StudySettings, Width};
 use crate::verdict::Masses;
 use crate::zoom::Zoom;
 
@@ -44,6 +44,7 @@ pub struct Veil {
 }
 
 impl Veil {
+    #[cfg(test)]
     pub const OPEN: Self = Self { strength: Ease::OPEN, tight: Ease::OPEN };
 
     pub fn strength(self) -> f32 {
@@ -106,19 +107,29 @@ pub fn veil(
 ) {
     let start = Instant::now();
     if *mode == ViewMode::Player && masking.masking().treatment().is_some() {
-        // The cone goes through every part but the floors in use. Those fade when it reaches them.
+        // The cone goes through what is in the way. The footing and its rails are whole at once.
         let ground = Ground::under(&world.0.map, explorer.footing);
+        let settled = |on| if on { Ease::OPEN } else { Ease::default() };
         candidates.0 = 0;
         for (section, slot, mut veil, mut tag) in &mut sections {
-            let protected = ground.holds(section);
-            let open = !protected && study.opens(section.mass);
+            let protected = ground.holds(section) || study.keeps(section.mass);
+            let width = study.width(section.mass).filter(|_| !protected);
+            let open = width.is_some();
+            let tight = width.map_or(0.0, Width::tight);
             candidates.0 += usize::from(open);
             let mut next = *veil;
             if study.is_at_once() || protected {
-                next = if open { Veil::OPEN } else { Veil::default() };
+                next = Veil { strength: settled(open), tight: Ease::at(tight) };
             } else {
-                next.tight = Ease::default();
-                next.strength.advance(open, &trial.floors, time.delta_secs());
+                if next.strength == Ease::default() {
+                    next.tight = Ease::at(tight);
+                }
+                let seconds = time.delta_secs();
+                // A part that closes keeps the width it had.
+                if open {
+                    next.tight.approach(tight, &trial.openings, seconds);
+                }
+                next.strength.advance(open, &trial.openings, seconds);
                 if next.strength.is_closed() {
                     next = Veil::default();
                 }

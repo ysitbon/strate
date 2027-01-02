@@ -5,13 +5,17 @@
 //! these measures into steady decisions. `section` opens the room in use. `table` carries the
 //! result out, and `system` runs it all once per frame.
 //!
-//! Treatment A removes what is in the way. Treatment B, in `cone`, removes nothing: it opens
-//! everything between the camera and the figure, except the floors that `floors` keeps.
+//! Treatment A removes what is in the way. Treatment B removes nothing. `blockers` finds the parts
+//! on the way from the camera to the figure and its next steps, and `cone` says where they open.
 
+#[cfg(test)]
+mod audit;
+mod blockers;
 mod blocks;
 mod cone;
 mod controls;
-mod floors;
+#[cfg(test)]
+mod legibility;
 mod report;
 mod section;
 mod sightlines;
@@ -21,8 +25,10 @@ mod table;
 mod trials;
 mod watch;
 
+pub use blockers::Width;
 pub use blocks::Blocks;
 pub use cone::Cone;
+pub use cone::TIGHT as TIGHT_CONE;
 #[cfg(test)]
 pub use cone::{ABOVE, IN_FRONT, TORSO};
 pub use controls::{Label, label_plugin};

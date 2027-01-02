@@ -24,6 +24,10 @@ const SKIN: f32 = 0.3;
 const GROUND: f32 = 0.1;
 /// Distance between two of them, in meters.
 const SPACING: f32 = 1.5;
+/// The next steps are read on a finer grid, this far around the feet, in meters.
+const STEPS: [f32; 2] = [1.0, 3.0];
+/// Height of someone who stands further along the way.
+const WAIST: f32 = 1.0;
 /// Lines of sight of one measure, one for each bit of a mask.
 const LINES: usize = 64;
 
@@ -65,6 +69,28 @@ impl Targets {
         let room = LINES - count - ahead.len();
         points.extend(ahead.iter().copied().chain(spots.take(room)).map(|p| p + Vec3::Y * GROUND));
         Self { points, body: count }
+    }
+
+    /// The figure, the ground under its next steps on every side, and the way that it heads for:
+    /// the next tread, the turn, the landing. A floor that is merely close is no part of it.
+    pub fn immediate(
+        map: &WalkMap,
+        vicinity: &Vicinity,
+        feet: Vec3,
+        eye: Vec3,
+        ahead: &[Vec3],
+    ) -> Self {
+        let Self { mut points, body } =
+            Self::around(map, &Vicinity::default(), feet, eye, &[], 0.0);
+        let way = |p: &Vec3| [GROUND, WAIST].map(|y| *p + Vec3::Y * y);
+        points.extend(ahead.iter().flat_map(way));
+        let [spacing, reach] = STEPS;
+        let mut spots: Vec<(f32, Vec3)> =
+            vicinity.spots(map, spacing, reach).map(|s| (s.distance, s.at)).collect();
+        spots.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let room = LINES - points.len();
+        points.extend(spots.into_iter().take(room).map(|(_, at)| at + Vec3::Y * GROUND));
+        Self { points, body }
     }
 
     /// Lowest ground or foot to keep in view.

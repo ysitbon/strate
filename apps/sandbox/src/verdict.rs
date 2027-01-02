@@ -20,6 +20,7 @@ use strate_core::vicinity::Spot;
 use crate::focus::{Claim, Focus, Patch, Sample, WAIST, climbs};
 use crate::interior::{Divider, Interior, Partition, Stretch, level_axes};
 use crate::partitions::InteriorWalls;
+use crate::projection::facing;
 
 mod closeup;
 
@@ -275,6 +276,11 @@ pub struct Masses {
 }
 
 impl Masses {
+    /// See [`facing`]. Takes the position of a part and where a line goes through it.
+    pub fn face(&self, part: usize, eye: Vec3, ends: [Vec3; 2]) -> Option<Vec3> {
+        facing(self.structure.part(self.assembly.parts()[part])?, eye, ends)
+    }
+
     pub fn of(structure: &Structure, buildings: &[Envelope]) -> Self {
         // A walkway has no owner. It belongs to the building it runs through or tops.
         let building = |part: &Part| {

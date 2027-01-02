@@ -6,6 +6,7 @@ use std::time::Instant;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use district_demo::BODY;
+use strate_core::geometry::OrientedBox;
 use strate_core::id::{PartId, SpaceId, SurfaceId};
 use strate_core::vicinity::Vicinity;
 
@@ -20,10 +21,10 @@ use crate::projection::{self, Projection, Section};
 use crate::region::{Region, Timing};
 use crate::reveal::{self, Shown, Slot};
 use crate::schedule::Phase;
+use crate::study::blockers::{Blockers, CLEAR, Finding, Width};
 use crate::study::blocks::{BlockId, Blocks, Obstacle};
 use crate::study::cone::{Cone, TORSO};
 use crate::study::controls;
-use crate::study::floors::Floors;
 use crate::study::section::{Fate, Room};
 use crate::study::sightlines::{Mask, Reading, Targets};
 use crate::study::table::Table;
@@ -33,13 +34,11 @@ use crate::verdict::{Masses, Reason};
 
 /// The camera or the figure moves this far before it looks again, in meters.
 const STRIDE: f32 = 0.05;
+/// The same for a figure that turns on the spot: cosine of about twenty degrees.
+const TURNED: f32 = 0.94;
 /// A room just left only opens again after this many meters. Pausing on a threshold or turning
 /// back on a landing changes nothing.
 const TURN_BACK: f32 = 0.5;
-/// What opens this much on a line of sight no longer hides what is behind it.
-const CLEAR: f32 = 0.5;
-/// A camera this close to the inside of a face is in the solid, in meters.
-const INSIDE: f32 = 0.1;
 
 /// Starting values of the trial.
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
@@ -51,8 +50,8 @@ pub struct StudySettings {
     pub timing: Timing,
     /// Radii of the cone at the depth of the figure, in meters: fully clear, then untouched.
     pub radii: [f32; 2],
-    /// Pace of a floor that the cone goes through once it hides the figure.
-    pub floors: Timing,
+    /// Pace of a part that the cone goes through once it is in the way.
+    pub openings: Timing,
 }
 
 impl Default for StudySettings {
@@ -62,7 +61,7 @@ impl Default for StudySettings {
             reach: 7.0,
             timing: Timing { fade_out: 0.25, fade_in: 0.35, return_delay: 0.0 },
             radii: [4.0, 7.0],
-            floors: Timing { fade_out: 0.2, fade_in: 0.35, return_delay: 0.0 },
+            openings: Timing { fade_out: 0.2, fade_in: 0.35, return_delay: 0.0 },
         }
     }
 }
@@ -74,6 +73,8 @@ pub struct Outcome {
     pub before: [f32; 2],
     /// The same after the treatment in use.
     pub after: [f32; 2],
+    /// Share of the next steps hidden before and after, see [`Targets::immediate`].
+    pub steps: [f32; 2],
 }
 
 /// What leaves with a block, as long as it has to.
@@ -89,8 +90,8 @@ pub struct Study {
     treatment: Option<Treatment>,
     watch: Watch,
     reading: Reading,
-    /// Camera and feet of the last look.
-    looked: Option<[Vec3; 2]>,
+    /// Camera, feet and heading of the last look.
+    looked: Option<([Vec3; 2], Vec2)>,
     room: Option<Room>,
     /// The place before this one, and where the figure went from one to the other.
     former: Option<(Option<SpaceId>, Vec3)>,
@@ -102,7 +103,13 @@ pub struct Study {
     /// Room that the ceiling was last opened for.
     opened_for: Option<SpaceId>,
     table: Table,
-    floors: Floors,
+    /// The figure and its next steps.
+    next: Targets,
+    /// Floors within a walk, for the route.
+    near: BTreeSet<SurfaceId>,
+    blockers: Blockers,
+    /// What stays of the parts that only leave above the room.
+    remains: BTreeMap<usize, Vec<OrientedBox>>,
     /// Whether this frame shows its result at once.
     at_once: bool,
     torso: Vec3,
@@ -139,9 +146,26 @@ impl Study {
         self.plan.len()
     }
 
-    /// Whether the cone goes through a part.
-    pub fn opens(&self, part: PartId) -> bool {
-        self.treatment == Some(Treatment::Cone) && !self.floors.keeps(part)
+    /// How the cone goes through a part, if it does.
+    pub fn width(&self, part: PartId) -> Option<Width> {
+        let on = self.treatment == Some(Treatment::Cone);
+        self.blockers.width(part).filter(|_| on)
+    }
+
+    /// Whether a part has to be whole in this very frame: the footing and its rails.
+    pub fn keeps(&self, part: PartId) -> bool {
+        self.blockers.keeps(part)
+    }
+
+    /// What lines of sight meet on their way to the figure and its next steps.
+    pub fn findings<'a>(&'a self, masses: &'a Masses) -> impl Iterator<Item = Finding> + 'a {
+        let on = self.treatment == Some(Treatment::Cone);
+        self.blockers.findings(masses).filter(move |_| on)
+    }
+
+    /// Shares of the figure and of its next steps among the lines of a finding.
+    pub fn shares(&self, lines: Mask) -> [f32; 2] {
+        self.next.shares(lines)
     }
 
     /// Whether nothing has to fade in this frame: after a cut, or a switch.
@@ -265,24 +289,27 @@ pub fn update(
     study.torso = feet + Vec3::Y * TORSO;
 
     let changed = study.enter(&input, cut);
-    let moved = study.looked.is_none_or(|[e, f]| e.distance(eye).max(f.distance(feet)) > STRIDE);
+    let heading = input.explorer.heading;
+    let moved = study.looked.is_none_or(|([e, f], h)| {
+        // Turning around on the spot changes what comes next.
+        e.distance(eye).max(f.distance(feet)) > STRIDE || h.dot(heading) < TURNED
+    });
     let look = cut || changed || moved || input.world.is_changed() || input.settings.is_changed();
     if look {
-        study.looked = Some([eye, feet]);
+        study.looked = Some(([eye, feet], heading));
         study.look(&input, eye);
-    }
-    let stepped = look || switched || study.floors.is_waiting();
-    if stepped {
-        study.floors.follow(&input.masses, seconds, cut || switched);
     }
     let weighed = look || study.watch.is_waiting();
     if weighed {
         study.watch.follow(&input.settings.limits, &study.reading, seconds, cut);
     }
-    let decided = stepped || (weighed && study.watch.is_changing());
+    let decided = look || switched || (weighed && study.watch.is_changing());
     if decided {
         study.decide(&input, treatment);
+        study.measure(&input, &sections);
     }
+    let follows = treatment == Treatment::Cone && (decided || study.blockers.is_waiting());
+    let opened = follows && study.open(&input, eye, decided, cut || switched);
     // A switch compares two treatments of one moment, so it shows the other one at once.
     let now = cut || switched;
     if rebuilt {
@@ -297,7 +324,7 @@ pub fn update(
     if study.table.is_loose() {
         study.table.tidy(sections.iter_mut().map(|(_, slot)| slot));
     }
-    if decided {
+    if decided || opened {
         study.judge(&input, eye);
     }
     costs.verdicts = start.elapsed();
@@ -351,6 +378,7 @@ impl Study {
                 vicinity.floors().any(|(id, _)| on(id))
             })
             .collect();
+        self.next = Targets::immediate(map, &vicinity, feet, eye, &ahead);
         let targets = Targets::around(map, &vicinity, feet, eye, &ahead, settings.reach);
         let inside = [self.room.as_ref().map(|r| r.building), self.room.as_ref().map(|r| r.wing)];
         let reach = settings.limits.near[1];
@@ -368,9 +396,21 @@ impl Study {
             let next = next.filter(|(id, level)| Room::shows(level - feet.y, shown(*id)));
             floors.extend(next.map(|(id, _)| id));
         }
-        let own = footing.surface;
-        self.floors.look((masses, blocks), own, &floors, (&self.reading.targets, eye));
         self.kept = floors.iter().flat_map(|id| blocks.furnished(*id)).copied().collect();
+        self.near = floors;
+    }
+
+    /// Finds what the cone goes through, once it is known what has left. Tells whether that changed.
+    fn open(&mut self, input: &Input, eye: Vec3, fresh: bool, at_once: bool) -> bool {
+        let Some(cone) = self.cone() else { return false };
+        let with = (&*input.masses, &*input.blocks);
+        if fresh {
+            let own = input.explorer.footing.surface;
+            let (plan, remains) = (&self.proposed, &self.remains);
+            let shows = |i: usize, ends: [Vec3; 2]| shows(plan, remains, i, ends);
+            self.blockers.look(with, own, &self.near, (&self.next, eye, cone), shows);
+        }
+        self.blockers.follow(with, &self.next, input.time.delta_secs(), at_once)
     }
 
     /// Chooses what every part does. The cone removes nothing but the storeys above a room.
@@ -408,6 +448,18 @@ impl Study {
             self.leaving.insert(id, Leaving { level });
         }
         self.proposed = plan;
+    }
+
+    /// Notes what is left of a slab that opens above the room only.
+    fn measure(&mut self, input: &Input, sections: &Query<(&Section, &mut Slot)>) {
+        self.remains.clear();
+        let Some(room) = &self.room else { return };
+        let ids = input.masses.assembly.parts();
+        for (&i, _) in self.proposed.iter().filter(|(_, (fate, _))| *fate == Fate::Opened) {
+            let pieces = input.projection.entities(ids[i]).iter();
+            let bounds = pieces.filter_map(|e| sections.get(*e).ok()).map(|(s, _)| s.bounds);
+            self.remains.insert(i, bounds.filter(|b| !room.is_under(b)).collect());
+        }
     }
 
     /// Sends the sections of every part that changed to where they have to be.
@@ -460,41 +512,36 @@ impl Study {
         let (masses, blocks) = (&input.masses, &input.blocks);
         let cone = self.cone();
         let ids = masses.assembly.parts();
-        let mut rest: Mask = 0;
-        reading.targets.cross(
-            masses,
-            eye,
-            |i| blocks.hides(i),
-            |i, line, [inner, outer]| {
-                let drawn = match self.plan.get(&i).map(|(fate, _)| *fate) {
-                    None => true,
-                    Some(Fate::Gone | Fate::Opened) => false,
-                    Some(Fate::Cut(level)) => inner.y.min(outer.y) < level,
-                };
-                // A camera inside a solid sees none of its faces.
-                if outer.distance(eye) < INSIDE {
-                    return;
-                }
-                // A solid is seen by the face that the camera looks at, the last one on the way
-                // out. Its far side does not show.
-                let open = cone.is_some_and(|cone| {
-                    !self.floors.keeps(ids[i]) && cone.opening(eye, outer) > CLEAR
-                });
-                if drawn && !open {
-                    rest |= 1 << line;
-                }
-            },
-        );
-        let after = reading.shares(rest);
-        self.outcome =
-            Outcome { before: reading.shares(Watch::rest(reading, &BTreeSet::new())), after };
+        let count = |targets: &Targets| {
+            let [mut all, mut rest]: [Mask; 2] = [0; 2];
+            targets.cross(
+                masses,
+                eye,
+                |i| if cone.is_some() { blocks.shields(i) } else { blocks.hides(i) },
+                |i, line, ends| {
+                    let Some(face) = masses.face(i, eye, ends) else { return };
+                    all |= 1 << line;
+                    let open = cone.zip(self.width(ids[i])).is_some_and(|(cone, width)| {
+                        cone.opening(eye, face, width.tight()) > CLEAR
+                    });
+                    if shows(&self.plan, &self.remains, i, [ends[0], face]) && !open {
+                        rest |= 1 << line;
+                    }
+                },
+            );
+            [all, rest]
+        };
+        let after = reading.shares(count(&reading.targets)[1]);
+        let steps = count(&self.next).map(|lines| self.next.shares(lines)[1]);
+        let before = reading.shares(Watch::rest(reading, &BTreeSet::new()));
+        self.outcome = Outcome { before, after, steps };
         let limits = &input.settings.limits;
         let hidden = |[body, route]: [f32; 2]| body > limits.body[0] && route > limits.route[0];
         self.stuck.remove(&Stuck::Ground);
         self.stuck.remove(&Stuck::Walls);
         self.stuck.remove(&Stuck::Remains);
         if cone.is_some() {
-            // It goes through walls and ground alike.
+            // What it leaves in the way is told part by part.
         } else if self.room.is_some() {
             if hidden(after) {
                 self.stuck.insert(Stuck::Walls, None);
@@ -506,5 +553,23 @@ impl Study {
         if hidden(after) && !explained {
             self.stuck.insert(Stuck::Remains, None);
         }
+    }
+}
+
+/// Whether a part still shows where a line goes through it.
+fn shows(
+    plan: &BTreeMap<usize, (Fate, Reason)>,
+    remains: &BTreeMap<usize, Vec<OrientedBox>>,
+    part: usize,
+    [a, b]: [Vec3; 2],
+) -> bool {
+    match plan.get(&part).map(|(fate, _)| *fate) {
+        None => true,
+        Some(Fate::Gone) => false,
+        Some(Fate::Opened) => {
+            let left = remains.get(&part).into_iter().flatten();
+            left.into_iter().any(|piece| piece.crossing(a, b, 0.0).is_some())
+        }
+        Some(Fate::Cut(level)) => a.y.min(b.y) < level,
     }
 }

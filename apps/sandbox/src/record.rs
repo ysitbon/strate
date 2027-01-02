@@ -26,6 +26,7 @@ use crate::scenes::Scene;
 use crate::schedule::Phase;
 use crate::study::{self, Blocks, Study, StudySettings};
 use crate::trace::{HEADER, Seen};
+use crate::verdict::Masses;
 use crate::zoom::{ARRIVED, Curve, Zoom, ZoomSettings};
 
 const STEP: Duration = Duration::from_nanos(1_000_000_000 / 30);
@@ -189,7 +190,7 @@ fn trace(
     world: Res<LogicalWorld>,
     explorer: Single<&Explorer>,
     seen: Seen,
-    (study, blocks, trial): (Res<Study>, Res<Blocks>, Res<StudySettings>),
+    (study, blocks, masses, trial): (Res<Study>, Res<Blocks>, Res<Masses>, Res<StudySettings>),
     masking: Res<OcclusionSettings>,
     mut recording: ResMut<Recording>,
 ) {
@@ -199,7 +200,7 @@ fn trace(
     let time = image as f32 * STEP.as_secs_f32();
     let line = seen.line(&world, &explorer, image, time);
     recording.trace.push_str(&line);
-    let why = study::line(&study, &blocks, &trial, masking.masking(), image, time);
+    let why = study::line(&study, (&blocks, &masses), &trial, masking.masking(), image, time);
     recording.reasons.push_str(&why);
     if recording.clip == clip {
         return;

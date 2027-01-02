@@ -5,7 +5,7 @@ use std::f32::consts::FRAC_1_SQRT_2;
 use bevy::prelude::*;
 use district_demo::RELIEF_OWNERS;
 
-use super::scene::Action::{Follow, Place, Turn, Wait, Zoom};
+use super::scene::Action::{Follow, Place, Turn, Wait, Walk, Zoom};
 use super::scene::{Clip, Cut, Scene, Shot, View, shot, walk};
 use crate::camera::{Framing, Orbit};
 
@@ -52,12 +52,21 @@ const SHOTS: &[Shot] = &[
     shot("upper-court", &[], walk("court/middle", -20.6, -100.0, EAST)),
     shot("lookout", &[], walk("court/lookout", -16.0, -96.0, DOWN)),
     shot("mill-gate", &[], walk("mill/gate", -12.4, -106.2, EAST)),
+    shot("mill-approach", &[], walk("mill/foot", -8.0, -106.2, EAST)),
+    shot("mill-flight", &[], walk("mill/first", -5.0, -106.2, EAST)),
     shot("mill-stairs", &[], walk("mill/turn", -2.2, -106.2, SOUTH)),
+    shot("mill-second", &[], walk("mill/second", -2.2, -103.0, SOUTH)),
+    shot("mill-half", &[], walk("mill/half", -2.2, -99.9, WEST)),
+    shot("mill-arrival", &[], walk("mill/third", -5.4, -99.9, WEST)),
+    shot("mill-descent", &[], walk("mill/second", -2.2, -102.2, NORTH)),
     shot("mill-roof", &[], walk("roof/north", -10.0, -98.4, SOUTH)),
     shot("roof-crossing", &[], walk("roof/crossing", -11.2, -86.0, WEST)),
     shot("above-the-lane", &[], walk("roof/crossing", -12.0, -81.4, WEST)),
     shot("south-roof", &[], walk("roof/south", -12.2, -74.0, SOUTH)),
+    shot("service-descent", &[], walk("service/first", -12.4, -68.6, SOUTH)),
+    shot("service-turn", &[], walk("service/turn", -12.5, -65.4, WEST)),
     shot("service-stair", &[], walk("service/second", -15.8, -65.4, WEST)),
+    shot("service-third", &[], walk("service/third", -19.2, -67.6, NORTH)),
     shot("service-landing", &[], walk("service/landing", -19.2, -71.6, NORTH)),
     shot("alley", &[], walk("service/alley", -13.4, -73.4, EAST)),
     shot("conduit", &[], walk("conduit/long", -31.6, -76.8, EAST)),
@@ -133,6 +142,71 @@ const CLIPS: &[Clip] = &[
             Wait(0.6),
             Follow(&["passage/mouth", "conduit/long", "service/landing", "street/bend"]),
             Wait(0.8),
+        ],
+    },
+    Clip {
+        name: "up-the-mill",
+        actions: &[
+            Place("court/lower", -29.6, -102.6),
+            Wait(0.5),
+            Follow(&["court/lower", "court/upper", "mill/gate", "mill/turn"]),
+            Wait(1.0),
+            // One step back on the landing, then on again.
+            Walk(WEST, 0.4),
+            Walk(EAST, 0.4),
+            Wait(0.5),
+            Follow(&["mill/turn", "mill/half", "roof/north"]),
+            Wait(1.0),
+        ],
+    },
+    Clip {
+        name: "down-the-mill",
+        actions: &[
+            Place("roof/north", -10.0, -99.0),
+            Wait(0.5),
+            Follow(&["roof/north", "mill/half", "mill/turn"]),
+            Wait(1.0),
+            Walk(SOUTH, 0.4),
+            Walk(NORTH, 0.4),
+            Wait(0.5),
+            Follow(&["mill/turn", "mill/gate", "court/upper", "court/lower"]),
+            Wait(1.0),
+        ],
+    },
+    Clip {
+        name: "down-the-service",
+        actions: &[
+            Place("roof/south", -12.2, -74.0),
+            Wait(0.5),
+            Follow(&["roof/south", "service/turn"]),
+            Wait(0.8),
+            Walk(NORTH, 0.3),
+            Walk(SOUTH, 0.3),
+            Follow(&["service/turn", "service/landing", "service/alley", "street/rest"]),
+            Wait(1.0),
+        ],
+    },
+    Clip {
+        name: "up-the-service",
+        actions: &[
+            Place("street/rest", -9.0, -73.4),
+            Wait(0.5),
+            Follow(&["street/rest", "service/alley", "service/landing", "service/turn"]),
+            Wait(0.8),
+            Follow(&["service/turn", "roof/south"]),
+            Wait(1.0),
+        ],
+    },
+    Clip {
+        name: "around-the-mill-turn",
+        actions: &[
+            Place("mill/turn", -2.2, -106.2),
+            Wait(0.5),
+            Turn(360.0, 9.0),
+            Zoom(12.0, 1.5),
+            Wait(2.0),
+            Zoom(55.0, 2.5),
+            Wait(3.0),
         ],
     },
 ];

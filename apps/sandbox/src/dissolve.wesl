@@ -85,7 +85,8 @@ struct Mask {
     grain: vec4<f32>,
     // Torso of the figure, then 1 when a cone opens the way to it.
     torso: vec4<f32>,
-    // Its inner and outer radius at the depth of the figure, then the shade of what a cut shows.
+    // Its inner and outer radius at the depth of the figure, the shade of what a cut shows, then
+    // the share of both radii kept by tight sections.
     cone: vec4<f32>,
     lobes: array<Lobe, 20>,
     // Two rows for each mass: reason and share gone with the upper plane, then the level where
@@ -363,9 +364,10 @@ fn opening(instance: u32, shape: vec4<f32>, lobe: Lobe, eye: vec3<f32>, ray: vec
 
 // Share of a fragment that the cone takes, if its part may open at all.
 @if(!PREPASS_PIPELINE || PREPASS_FRAGMENT)
-fn cone_opening(torso: vec4<f32>, shape: vec4<f32>, eye: vec3<f32>, ray: vec3<f32>, point: vec3<f32>) -> f32 {
+fn cone_opening(torso: vec4<f32>, shape: vec4<f32>, eye: vec3<f32>, ray: vec3<f32>, point: vec3<f32>, tight: f32) -> f32 {
     let toward = torso.xyz - eye;
-    let cover = 1.0 - smoothstep(shape.x, shape.y, length(toward - ray * dot(toward, ray)));
+    let radii = shape.xy * mix(1.0, shape.w, tight);
+    let cover = 1.0 - smoothstep(radii.x, radii.y, length(toward - ray * dot(toward, ray)));
     // Nothing at the depth of the figure or behind it, nor below its ground.
     let depth = length(toward) - dot(point - eye, normalize(toward));
     let flat_depth = dot(torso.xz - point.xz, normalize(ray.xz));
@@ -426,7 +428,7 @@ fn look(instance: u32, frag_coord: vec2<f32>, point: vec3<f32>) -> Look {
         }
     }
     if torso.w > 0.0 && strength > 0.0 {
-        out.removal = max(out.removal, cone_opening(torso, cone, eye, ray, point));
+        out.removal = max(out.removal, cone_opening(torso, cone, eye, ray, point, tight));
     }
     let opened = out.removal * strength;
     let band = band_at(instance, mass, grain.w, point, ray);

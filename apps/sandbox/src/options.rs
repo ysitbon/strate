@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 use district_demo::Layout;
 
+use crate::dissolve::Paint;
 use crate::occlusion::Masking;
 use crate::partitions::{InteriorWalls, Policy};
 use crate::spots::Tour;
@@ -11,6 +12,7 @@ use crate::transition::Pattern;
 
 const USAGE: &str = "usage: strate-sandbox [--layout LAYOUT] [--occlusion off|legacy|dissolve|hybrid|removal|cone] \
                      [--transition grain|patches|frayed] \
+                     [--paint mask|protected|candidates] \
                      [--interior-walls dynamic|fixed|fixed-low] [--interior-wall-height METERS] \
                      [--size WIDTHxHEIGHT] [--azimuth DEGREES] [--zoom METERS] \
                      [--replay REPORT] [--everywhere] [--share N/M] [--any-order] [--clip NAME] [--clean] \
@@ -47,6 +49,8 @@ pub struct Options {
     pub masking: Masking,
     /// How masses disappear.
     pub pattern: Pattern,
+    /// Diagnostic view drawn on top of the scene.
+    pub paint: Paint,
     /// How high the walls between rooms stay. It replaces the choice of a replayed report.
     pub walls: Option<InteriorWalls>,
     /// Side of the player camera at launch, in degrees. It replaces the original one.
@@ -75,6 +79,7 @@ impl Options {
             layout: Layout::default(),
             masking: Masking::Hybrid,
             pattern: Pattern::default(),
+            paint: Paint::Nothing,
             walls: None,
             azimuth: None,
             zoom: None,
@@ -113,6 +118,11 @@ impl Options {
                     let pattern = args.next().and_then(|name| Pattern::named(&name));
                     options.pattern =
                         pattern.ok_or(format!("--transition needs a pattern\n{USAGE}"))?;
+                    continue;
+                }
+                "--paint" => {
+                    let paint = args.next().and_then(|name| Paint::named(&name));
+                    options.paint = paint.ok_or(format!("--paint needs a view\n{USAGE}"))?;
                     continue;
                 }
                 "--interior-walls" => {
@@ -249,6 +259,7 @@ mod tests {
                 layout,
                 masking,
                 pattern,
+                paint: Paint::Nothing,
                 walls: None,
                 azimuth: None,
                 zoom: None,
@@ -287,6 +298,8 @@ mod tests {
         assert!(parse("--seed 42").is_err());
         assert_eq!(parse("--transition grain").map(|o| o.pattern), Ok(Pattern::Grain));
         assert!(parse("--transition slide").is_err());
+        assert_eq!(parse("--paint mask").map(|o| o.paint), Ok(Paint::Mask));
+        assert!(parse("--paint blue").is_err());
         let walls = |line: &str| parse(line).unwrap().walls.unwrap();
         assert_eq!(parse("").unwrap().walls, None);
         assert_eq!(walls("--interior-walls dynamic").policy, Policy::Dynamic);

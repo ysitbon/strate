@@ -162,6 +162,24 @@ pub fn pieces(part: &Part) -> Vec<OrientedBox> {
     solid_sections(&part.shape, SECTION, NEVER_HIDDEN_BELOW)
 }
 
+/// A camera this close to a face of a solid is taken for inside it, in meters.
+const INSIDE: f32 = 0.1;
+
+/// The first point that the camera sees of a part, between the two points where a line goes
+/// through it, far side first.
+///
+/// That is the near side. A camera inside a tower does not see the piece that it is in, and sees
+/// the face of the next one.
+pub fn facing(part: &Part, eye: Vec3, [far, near]: [Vec3; 2]) -> Option<Vec3> {
+    if near.distance(eye) >= INSIDE {
+        return Some(near);
+    }
+    let length = far.distance(eye).max(1e-6);
+    let around = pieces(part).into_iter().filter_map(|piece| piece.crossing(eye, far, 0.0));
+    let leaves = around.filter(|[a, _]| a * length < INSIDE).map(|[_, b]| b).fold(0.0, f32::max);
+    (length * (1.0 - leaves) > INSIDE).then(|| eye.lerp(far, leaves))
+}
+
 /// Whether two states of a part share the same entities. Supports are not drawn.
 fn looks_like(a: &Part, b: &Part) -> bool {
     (a.shape, a.role, a.group, a.era, a.surface) == (b.shape, b.role, b.group, b.era, b.surface)

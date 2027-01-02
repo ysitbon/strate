@@ -33,19 +33,19 @@ const STOREY: f32 = 3.2;
 /// Height of a street of its own. Slabs of the world below do not matter there.
 const STREET: f32 = 0.0;
 
-fn solid(name: &str, role: Role, min: [f32; 3], max: [f32; 3]) -> Part {
+pub fn solid(name: &str, role: Role, min: [f32; 3], max: [f32; 3]) -> Part {
     let shape = OrientedBox::from_bounds(Bounds { min: min.into(), max: max.into() });
     let owner = name.split('/').next().unwrap_or(name);
     Part::new(name, owner, Era(0), role, shape)
 }
 
-fn block(name: &str, min: [f32; 2], max: [f32; 2], height: f32) -> Part {
+pub fn block(name: &str, min: [f32; 2], max: [f32; 2], height: f32) -> Part {
     let [low, high] = [[min[0], -0.5, min[1]], [max[0], height, max[1]]];
     solid(&format!("{name}/body"), Role::Volume, low, high)
 }
 
 /// A street four meters wide along z, and the camera on the side of positive x and z.
-fn town(masking: Masking, blocks: impl IntoIterator<Item = Part>) -> App {
+pub fn town(masking: Masking, blocks: impl IntoIterator<Item = Part>) -> App {
     let mut plan = WalkPlan::default();
     let street = ConvexPolygon::rect(Vec2::new(0.0, -30.0), Vec2::new(4.0, 30.0));
     plan.add(Surface::flat("street", street, STREET));
@@ -65,18 +65,18 @@ fn town(masking: Masking, blocks: impl IntoIterator<Item = Part>) -> App {
     app
 }
 
-fn run(app: &mut App, frames: u32) {
+pub fn run(app: &mut App, frames: u32) {
     (0..frames).for_each(|_| app.update());
 }
 
-fn walk(app: &mut App, direction: Vec2, frames: u32) {
+pub fn walk(app: &mut App, direction: Vec2, frames: u32) {
     app.insert_resource(Autopilot);
     *app.world_mut().resource_mut::<Intent>() = Intent { direction, slow: false };
     run(app, frames);
     *app.world_mut().resource_mut::<Intent>() = Intent::default();
 }
 
-fn study(app: &App) -> &Study {
+pub fn study(app: &App) -> &Study {
     app.world().resource::<Study>()
 }
 
@@ -109,19 +109,19 @@ fn altered(app: &mut App) -> BTreeSet<String> {
     ids.iter().filter_map(|id| structure.part(*id)).map(|p| p.name.clone()).collect()
 }
 
-fn turn(app: &mut App, degrees: f32) {
+pub fn turn(app: &mut App, degrees: f32) {
     let next = app.world().resource::<Azimuth>().at(degrees);
     app.insert_resource(next);
     app.update();
 }
 
-fn zoom(app: &mut App, offset: f32) {
+pub fn zoom(app: &mut App, offset: f32) {
     let next = app.world().resource::<Zoom>().at(offset);
     app.insert_resource(next);
     app.update();
 }
 
-fn switch(app: &mut App, masking: Masking) {
+pub fn switch(app: &mut App, masking: Masking) {
     app.insert_resource(OcclusionSettings::starting_with(masking));
     app.update();
 }
@@ -215,12 +215,10 @@ fn stacked_blockers_leave_the_background_alone() {
         };
         assert_eq!(gone, expected, "{masking:?}");
         let masses = app.world().resource::<Masses>();
-        let open = masses.structure.parts().filter(|p| study(&app).opens(p.id));
+        let open = masses.structure.parts().filter(|p| study(&app).width(p.id).is_some());
         let open: BTreeSet<String> = open.map(|p| p.name.clone()).collect();
-        let all = ["facade/body", "ground/bed", "near/body", "rear/body", "second/body"];
         let cone = masking == Masking::Cone;
-        assert_eq!(open, if cone { set(all) } else { set([]) }, "all but the street in use");
-        // Behind the figure the cone has nothing to open: see the tests of `cone`.
+        assert_eq!(open, if cone { set(["near/body", "second/body"]) } else { set([]) });
         assert_eq!(study(&app).outcome().after[0], 0.0, "{masking:?}");
         // The same while walking, and once stopped again.
         walk(&mut app, Vec2::Y, 50);
@@ -318,9 +316,7 @@ fn holds_together(app: &mut App) {
     let blocks = app.world().resource::<Blocks>();
     for &i in blocks.furnished(feet.surface) {
         assert_eq!(study.fate(i), None, "{:?}", masses.assembly.parts()[i]);
-    }
-    for &i in blocks.floor(feet.surface) {
-        assert!(!study.opens(masses.assembly.parts()[i]));
+        assert_eq!(study.width(masses.assembly.parts()[i]), None);
     }
     let gone: Vec<usize> =
         (0..masses.assembly.parts().len()).filter(|i| study.fate(*i) == Some(Fate::Gone)).collect();

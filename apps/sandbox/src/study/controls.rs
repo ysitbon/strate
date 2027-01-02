@@ -11,6 +11,7 @@ use crate::schedule::Phase;
 use crate::study::report::summary;
 use crate::study::system::Study;
 use crate::study::watch::Treatment;
+use crate::verdict::Masses;
 
 /// The treatment that the keys come back to.
 #[derive(Resource, Clone, Copy, Debug, PartialEq, Eq)]
@@ -116,12 +117,12 @@ fn spawn(mut commands: Commands) {
 fn refresh(
     mode: Res<ViewMode>,
     settings: Res<OcclusionSettings>,
-    (study, blocks): (Res<Study>, Res<crate::study::Blocks>),
+    (study, blocks, masses): (Res<Study>, Res<crate::study::Blocks>, Res<Masses>),
     mut label: Single<&mut Text, With<Label>>,
 ) {
     let mut next = format!("camera: {}\nB: A or B   H: hybrid baseline", name(settings.masking()));
     if *mode == ViewMode::Player && study.treatment().is_some() {
-        next = format!("{next}\n{}", summary(&study, &blocks));
+        next = format!("{next}\n{}", summary(&study, &blocks, &masses));
     }
     if label.0 != next {
         label.0 = next;
