@@ -24,7 +24,7 @@ Keep P1 as the default. Preserve the scale study and, once integrated, the accep
 
 Keep the relief walk as the test scene. Resolve its geometry review independently. In a separate playable PR, test [ADR-0004](../adr/ADR-0004-player-camera.md) before changing the block. Keep orbit, adaptive zoom and full-height walls. Indoors, open the occupied section at its local storey top. Outdoors, remove distant foreground blockers. Keep nearby buildings intact for ordinary obstructions and show only the hidden part of the figure in silhouette.
 
-Compare **A, architectural removal** of nearby buildings that persistently hide both the player and the immediate route, with **B, a cone of sight** that makes everything between the camera and the player transparent. The owner redefined B this way after trying a radial reveal limited to confirmed blockers.
+Compare **A, architectural removal** of nearby buildings that persistently hide both the player and the immediate route, with **B, a cone of sight** that opens the surfaces found in front of the player and the next steps. The owner rejected a radial reveal, then a cone through everything.
 
 Switch A/B with one key without moving the player or camera. Replay the same walks with the current hybrid baseline. Report proximity and obstruction thresholds, retained depth, recovery by orbit and any unresolved blockage. Record the owner's verdict before choosing a default for B.1.
 

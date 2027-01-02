@@ -1,6 +1,6 @@
 # ADR-0004 — Compare foreground removal and a cone of sight
 
-**Status** — Proposed for [P1.7A.1](../demo/plan-v6.md#p17a1-camera-before-building-history). **Mode B is the owner's preferred candidate for the playtest.** Compare A and B in one playable build before choosing a default. Keep the existing [ADR-0003 hybrid view](ADR-0003-player-visibility.md#v7-one-storey-at-a-time) as a separate baseline. Both are [playable and measured](../demo/p1-7a-1-results.md). The hybrid view stays the one at launch until the owner's playtest.
+**Status** — Proposed for [P1.7A.1](../demo/plan-v6.md#p17a1-camera-before-building-history). **The owner rejected the first cone of mode B in play. Its revision awaits a new verdict.** Compare A and B in one playable build before choosing a default. Keep the existing [ADR-0003 hybrid view](ADR-0003-player-visibility.md#v7-one-storey-at-a-time) as a separate baseline. Both are [playable and measured](../demo/p1-7a-1-results.md). The hybrid view stays the one at launch until the owner's playtest.
 
 ## Context
 
@@ -12,7 +12,7 @@ On an elevated street, removing an entire tower can also erase the lower city th
 
 Use the same controller, orbit, adaptive zoom, framing and indoor section in both modes. No automatic camera motion.
 
-**Mode B was redefined by the owner** after the first version of the trial: [everything between the camera and the figure](#b--cone-of-sight) becomes transparent, at all times. It replaces the radial reveal, which waited for a severe obstruction and opened its confirmed blockers only. The exterior rules below are now those of mode A.
+**Mode B is a [cone from the camera to the figure](#b--cone-of-sight).** It has changed twice, each time after the owner tried it. A radial reveal limited to severe obstruction came first. A cone through everything in its path replaced it, and dissolved too much of the surroundings. Sightlines now choose what may open, and the cone chooses where. The exterior rules below are those of mode A.
 
 | Situation | Mode A |
 |---|---|
@@ -28,7 +28,7 @@ Keep walls at their built height up to the indoor section boundary. Preserve aut
 
 ## Recognize severe obstruction
 
-Mode B does not need this. It has no threshold.
+This is for mode A. Mode B has its own [evidence](#b--cone-of-sight), part by part, and never asks whether an obstruction is severe.
 
 1. **Find neighbors.** Measure from the player to the nearest relevant solid at player height. Include buildings bounding the current space. Use world-space entry and release bands so a change in zoom cannot reclassify a neighbor on its own. A building origin or a storey count is a poor proxy for proximity.
 2. **Test actual blockers.** Cast bounded sightlines from the camera to the figure, its footing and the next reachable stretch of route. Stop each test at its target. Exclude unrelated floors that overlap in plan. Resolve distant blockers first and evaluate the remaining view, including stacked occluders.
@@ -45,7 +45,7 @@ Remove the obstructing building as a coherent group, with its attached details. 
 
 ### B — Cone of sight
 
-Keep every building in place. A cone goes from the camera to the torso of the figure. **Whatever it crosses becomes transparent**: near or distant buildings, walls, roofs, bridges and the ground itself, outdoors and indoors.
+Keep every building in place. A cone goes from the camera to the torso of the figure. **Sightlines decide what may open. The cone decides where on that obstacle to open.** Lying inside the cone is no reason to open.
 
 | Trial parameter | Initial value |
 |---|---|
@@ -53,9 +53,18 @@ Keep every building in place. A cone goes from the camera to the torso of the fi
 | Outer radius, untouched beyond it | 7 m |
 | Edge | Smooth falloff with subtle, stable noise confined to the transition band |
 
-- **The cone is permanent.** It has no blocker to confirm and no delay, so it never appears or disappears. It follows the figure and the camera, and only shows where something is in the way.
+- **Evidence.** Bounded lines go to the figure, its footing and its next steps: every floor within 3 m on foot, and the way ahead for 7 m with its treads, turns and landings. Each line stops at its target and crosses the built geometry, never what is drawn. An opening cannot cancel its own reason.
+- **A part opens** when it stands on such a line where the cone can clear it, and the figure or the next steps are really hidden. Every blocker in a row opens. Its ledges, pilasters and panes go with it.
 - **It stops at the figure.** Nothing at its depth or behind it opens, nor anything below its feet.
-- **The floor in use never opens.** The floors within a short walk stay whole as long as they do not hide the figure, because they show the way.
+
+What belongs to the route gives way less, so that its shape stays readable:
+
+| Surface | Opening |
+|---|---|
+| Floor in use, its rails and low parapets | Never, from the first frame |
+| Another floor nearby, its rails, the wall or core between two flights of one stair | Only when it hides the figure, over 30 % of both radii |
+| Posts, foundations and walls that carry or edge the route | When in the way, over 65 % of both radii |
+| Anything else in the way | The full cone |
 
 ## Cut at the local storey top
 
@@ -82,21 +91,24 @@ Record the owner's verdict and selected settings here before adopting a default.
 
 ## Trial implementation
 
-The comparison is in [`apps/sandbox/src/study`](../../apps/sandbox/src/study/mod.rs). **B** switches between A and B, **H** goes back to the baseline. These are trial values, not a decision. The first three belong to A, the last one to B.
+The comparison is in [`apps/sandbox/src/study`](../../apps/sandbox/src/study/mod.rs). **B** switches between A and B, **H** goes back to the baseline. These are trial values, not a decision. The first three belong to A, the last two to B.
 
 | Value | Enter | Leave |
 |---|---|---|
 | Distance of a neighbor, in the world | 6 m | 8 m |
 | Share of the figure, or of the ground, hidden by one building further away | 34 %, for 0.1 s | 10 %, for 1.5 s |
 | Share of the figure **and** of the ground hidden by neighbors together | 60 % and 60 %, for 0.25 s | Either under 35 % and 40 %, for 1.5 s |
-| Share of the figure hidden by a floor within a short walk, before the cone opens it | 20 %, for 0.1 s | 1 %, for 0.5 s |
+| Share of the figure hidden, before the cone opens what hides it | 20 %, at once | 1 %, for 0.5 s |
+| Share of the next steps hidden, and by one part among them | 25 % and 8 %, for 0.1 s | 10 % and 1 %, for 0.5 s |
 
-First findings, before any playtest:
+Findings so far:
 
-- **The cone leaves no view hidden**, outdoors or indoors, on every floor from eight sides. Removal leaves the figure and its route hidden during 8 % of the relief loop.
-- **The cone shows less of the way.** It opens 7 m around the figure, while removal uncovers the whole street.
 - **The first version of B is dropped.** As a sphere it missed the blocker during 56 % of the loop.
+- **The cone through everything is rejected.** The owner saw the figure on the mill stairs, and could not tell which steps lead to the landing. It dissolved the core between the flights and walls that hid nothing.
+- **The revised cone opens about half as much for nothing** on the stairs, and nothing at all on the roof crossing. The floor in use and its rails never open. In exchange, more of the next steps stays hidden.
+- **The figure shows in every view examined**, on every floor from eight sides. Removal leaves the figure and its route hidden during 8 % of the relief loop.
+- **The cone shows less of the way.** It opens 7 m around the figure, while removal uncovers the whole street.
 - **The severe case of A holds for 83 % of that loop.** It is not an exception in streets this narrow with walls at full height.
-- **Full indoor walls** hide the figure and the floor in 23 % of the indoor views examined under A. The cone goes through them.
+- **Full indoor walls** hide the figure and the floor in 30 % of the indoor views examined under A. The cone goes through them.
 
-**Verdict of the owner** — pending.
+**Verdict of the owner** — negative on the cone through everything. Pending on the revised cone, and on A.

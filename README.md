@@ -55,7 +55,7 @@ All layouts share the engine, the controls, and the view. A label at the bottom 
 | F3 | Cycle through gray, structure, surfaces, and portals |
 | F4 | Turn occlusion handling on or off |
 | F9 | Cycle through the hybrid view, the local dissolve alone, and the P1 section hiding |
-| B | Switch between the two treatments of [ADR-0004](docs/adr/ADR-0004-player-camera.md): A removes the buildings in the way, B opens a cone from the camera to the figure through everything. From the hybrid view, go to the last one used |
+| B | Switch between the two treatments of [ADR-0004](docs/adr/ADR-0004-player-camera.md): A removes the buildings in the way, B opens a cone from the camera to the figure through what hides it or its next steps. From the hybrid view, go to the last one used |
 | H | Go to the hybrid view, the baseline, and back |
 | F5 | Toggle routes and surface IDs |
 | V | Cycle through diagnostic views: region to keep in view, mask, protected floor, candidate sections, targets, reasons, masses, spaces |
@@ -134,7 +134,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 - [ADR-0001 — STRATE architecture](docs/adr/ADR-0001-STRATE.md) defines [eleven architecture principles](docs/adr/ADR-0001-STRATE.md#architecture-principles), the initial package boundaries, and how to measure performance.
 - [ADR-0002 — Building envelopes and usable space](docs/adr/ADR-0002-spatial-contracts.md) defines interior, connection and transformation checks.
 - [ADR-0003 — Player visibility](docs/adr/ADR-0003-player-visibility.md) defines floor protection, removed and cut masses, the local dissolve, and visual tests.
-- [ADR-0004 — Proposed player camera](docs/adr/ADR-0004-player-camera.md) compares architectural removal (A) for severe outdoor obstruction with a cone of sight (B) that opens everything between the camera and the figure. Both open interiors at the top of the occupied storey. Keep hybrid as a baseline.
+- [ADR-0004 — Proposed player camera](docs/adr/ADR-0004-player-camera.md) compares architectural removal (A) for severe outdoor obstruction with a cone of sight (B) that opens what hides the figure or its next steps. Both open interiors at the top of the occupied storey. Keep hybrid as a baseline.
 - [V6 district study](docs/demo/plan-v6.md) splits P1.7B into four playable studies and carries the work through procedural generation.
 - [Architectural direction](docs/demo/architectural-direction.md) describes the forms and changes of scale to recognize on foot.
 - [Architectural grammar](docs/demo/architectural-grammar.md) shows how a viaduct can become an inhabited street while preserving the lane below.
