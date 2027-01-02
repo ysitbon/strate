@@ -133,6 +133,17 @@ impl Ease {
         }
     }
 
+    /// At rest somewhere between closed and open.
+    pub fn at(value: f32) -> Self {
+        Self { value, idle: 0.0 }
+    }
+
+    /// Moves to a value between closed and open, without any delay.
+    pub fn approach(&mut self, goal: f32, timing: &Timing, seconds: f32) {
+        let step = seconds / timing.fade_out.max(1e-3);
+        self.value += (goal - self.value).clamp(-step, step);
+    }
+
     /// Whether the last frame asked for it.
     pub fn is_wanted(self) -> bool {
         self.idle == 0.0

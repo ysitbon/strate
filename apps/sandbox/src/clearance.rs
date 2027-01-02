@@ -163,6 +163,12 @@ impl Clearance {
         self.floor.at - self.asked
     }
 
+    /// Keeps the lift of the last frame, within what the zoom now leaves room for.
+    fn hold(&mut self, asked: f32, highest: f32) {
+        let pitch = (asked + self.lift()).clamp(asked, highest.max(asked));
+        *self = Self { asked, floor: Glide::resting(pitch), held: pitch, ..default() };
+    }
+
     /// One frame later, for a view that asks for a pitch and would need another one. The highest one
     /// is that of the framing.
     fn follow(&mut self, asked: f32, needed: Needed, highest: f32, cut: bool, seconds: f32) {
@@ -233,6 +239,13 @@ pub fn clear(
     }
     let mut next = *clearance;
     let cut = region.is_cut() || mode.is_changed();
+    if masking.masking().treatment().is_some() && !cut {
+        // These treatments never move the camera. It stays where a switch from the hybrid view
+        // found it, and only comes down with a zoom.
+        next.hold(lens.pitch, highest);
+        clearance.set_if_neq(next);
+        return;
+    }
     next.follow(lens.pitch, needed, highest, cut, time.delta_secs());
     clearance.set_if_neq(next);
     costs.clearance = start.elapsed();

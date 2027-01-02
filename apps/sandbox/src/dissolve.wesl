@@ -57,9 +57,11 @@ const SLOT_SHIFT: u32 = 23u;
 // A solid that leaves a target this far on the near side cannot hide it.
 const CLEAR: vec2<f32> = vec2(0.05, 0.3);
 
-// Solid matter shown by a cut, as a share of its own color. Dark, so that it never passes for a
-// floor or a roof.
-const SECTION_SHADE: f32 = 0.22;
+// The cone of ADR-0004, mirrored by `study/cone.rs`. Height of the torso, then where the opening
+// fades in: in front of the figure, and above the ground under its feet.
+const TORSO: f32 = 1.1;
+const IN_FRONT: vec2<f32> = vec2(0.05, 0.25);
+const ABOVE: vec2<f32> = vec2(0.05, 0.25);
 
 const VIEW_MASK: u32 = 2u;
 const VIEW_PROTECTED: u32 = 3u;
@@ -81,6 +83,11 @@ struct Mask {
     shape: vec4<f32>,
     // Noise intensity, pixels per noise cell, diagnostic view, softness of the band.
     grain: vec4<f32>,
+    // Torso of the figure, then 1 when a cone opens the way to it.
+    torso: vec4<f32>,
+    // Its inner and outer radius at the depth of the figure, the shade of what a cut shows, then
+    // the share of both radii kept by tight sections.
+    cone: vec4<f32>,
     lobes: array<Lobe, 20>,
     // Two rows for each mass: reason and share gone with the upper plane, then the level where
     // the pattern lies still with the lower plane.
@@ -355,6 +362,19 @@ fn opening(instance: u32, shape: vec4<f32>, lobe: Lobe, eye: vec3<f32>, ray: vec
     return open * (1.0 - smoothstep(CLEAR.x, CLEAR.y, clearance(instance, eye, target_point)));
 }
 
+// Share of a fragment that the cone takes, if its part may open at all.
+@if(!PREPASS_PIPELINE || PREPASS_FRAGMENT)
+fn cone_opening(torso: vec4<f32>, shape: vec4<f32>, eye: vec3<f32>, ray: vec3<f32>, point: vec3<f32>, tight: f32) -> f32 {
+    let toward = torso.xyz - eye;
+    let radii = shape.xy * mix(1.0, shape.w, tight);
+    let cover = 1.0 - smoothstep(radii.x, radii.y, length(toward - ray * dot(toward, ray)));
+    // Nothing at the depth of the figure or behind it, nor below its ground.
+    let depth = length(toward) - dot(point - eye, normalize(toward));
+    let flat_depth = dot(torso.xz - point.xz, normalize(ray.xz));
+    let front = smoothstep(IN_FRONT.x, IN_FRONT.y, depth) * smoothstep(IN_FRONT.x, IN_FRONT.y, flat_depth);
+    return cover * front * smoothstep(ABOVE.x, ABOVE.y, point.y - (torso.y - TORSO));
+}
+
 @if(!PREPASS_PIPELINE || PREPASS_FRAGMENT)
 fn look(instance: u32, frag_coord: vec2<f32>, point: vec3<f32>) -> Look {
 @if(BINDLESS)
@@ -369,6 +389,14 @@ fn look(instance: u32, frag_coord: vec2<f32>, point: vec3<f32>) -> Look {
     let grain = masks[index].grain;
 @else
     let grain = mask.grain;
+@if(BINDLESS)
+    let torso = masks[index].torso;
+@else
+    let torso = mask.torso;
+@if(BINDLESS)
+    let cone = masks[index].cone;
+@else
+    let cone = mask.cone;
     var out = Look(0.0, false, false, point, true, u32(grain.z), 0u);
     let tag = get_tag(instance);
     let strength = f32(tag & 0xffu) / 255.0;
@@ -379,7 +407,7 @@ fn look(instance: u32, frag_coord: vec2<f32>, point: vec3<f32>) -> Look {
         return out;
     }
     let mass = mass_of(instance);
-    if (strength == 0.0 || count == 0u) && mass.gone == 0.0 {
+    if (strength == 0.0 || (count == 0u && torso.w == 0.0)) && mass.gone == 0.0 {
         return out;
     }
     let eye = view.world_position;
@@ -398,6 +426,9 @@ fn look(instance: u32, frag_coord: vec2<f32>, point: vec3<f32>) -> Look {
         if out.removal >= 1.0 {
             break;
         }
+    }
+    if torso.w > 0.0 && strength > 0.0 {
+        out.removal = max(out.removal, cone_opening(torso, cone, eye, ray, point, tight));
     }
     let opened = out.removal * strength;
     let band = band_at(instance, mass, grain.w, point, ray);
@@ -440,6 +471,14 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
 @if(UNCLIPPED_DEPTH_ORTHO_EMULATION)
     out.frag_depth = in.unclipped_depth;
     return out;
+}
+
+@if(!PREPASS_PIPELINE)
+fn section_shade(instance: u32) -> f32 {
+@if(BINDLESS)
+    return masks[dissolve_indices[mesh[instance].material_and_lightmap_bind_group_slot & 0xffffu].mask].cone.z;
+@else
+    return mask.cone.z;
 }
 
 @if(!PREPASS_PIPELINE)
@@ -490,7 +529,7 @@ fn fragment(input: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragm
     let mass = mass_of(in.instance_index);
     let level = elevation(mass.high, in.world_position.xz);
     if seen.lands || (!is_whole(mass) && in.world_normal.y > 0.5 && in.world_position.y > level - 0.005) {
-        pbr_input.material.base_color = vec4(pbr_input.material.base_color.rgb * SECTION_SHADE, 1.0);
+        pbr_input.material.base_color = vec4(pbr_input.material.base_color.rgb * section_shade(in.instance_index), 1.0);
     }
     if !seen.solid {
         pbr_input.N = normalize(pbr_input.world_normal);

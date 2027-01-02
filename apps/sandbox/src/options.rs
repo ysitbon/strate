@@ -4,16 +4,18 @@ use std::path::PathBuf;
 
 use district_demo::Layout;
 
+use crate::dissolve::Paint;
 use crate::occlusion::Masking;
 use crate::partitions::{InteriorWalls, Policy};
 use crate::spots::Tour;
 use crate::transition::Pattern;
 
-const USAGE: &str = "usage: strate-sandbox [--layout LAYOUT] [--occlusion off|legacy|dissolve|hybrid] \
+const USAGE: &str = "usage: strate-sandbox [--layout LAYOUT] [--occlusion off|legacy|dissolve|hybrid|removal|cone] \
                      [--transition grain|patches|frayed] \
+                     [--paint mask|protected|candidates] \
                      [--interior-walls dynamic|fixed|fixed-low] [--interior-wall-height METERS] \
                      [--size WIDTHxHEIGHT] [--azimuth DEGREES] [--zoom METERS] \
-                     [--replay REPORT] [--everywhere] [--share N/M] [--any-order] [--clip NAME] \
+                     [--replay REPORT] [--everywhere] [--share N/M] [--any-order] [--clip NAME] [--clean] \
                      [--capture DIR | --record DIR | --still DIR | --sweep DIR | --bench | --bench-walk]";
 
 /// Heights that make sense between a parapet and a storey, in meters.
@@ -47,6 +49,8 @@ pub struct Options {
     pub masking: Masking,
     /// How masses disappear.
     pub pattern: Pattern,
+    /// Diagnostic view drawn on top of the scene.
+    pub paint: Paint,
     /// How high the walls between rooms stay. It replaces the choice of a replayed report.
     pub walls: Option<InteriorWalls>,
     /// Side of the player camera at launch, in degrees. It replaces the original one.
@@ -64,6 +68,8 @@ pub struct Options {
     pub any_order: bool,
     /// Sequences saved by `--record`: those whose name contains this. All of them by default.
     pub clip: String,
+    /// Draws no text over the picture.
+    pub clean: bool,
 }
 
 impl Options {
@@ -73,6 +79,7 @@ impl Options {
             layout: Layout::default(),
             masking: Masking::Hybrid,
             pattern: Pattern::default(),
+            paint: Paint::Nothing,
             walls: None,
             azimuth: None,
             zoom: None,
@@ -81,6 +88,7 @@ impl Options {
             tour: Tour::default(),
             any_order: false,
             clip: String::new(),
+            clean: false,
         };
         let mut layout_asked = false;
         while let Some(argument) = args.next() {
@@ -100,6 +108,8 @@ impl Options {
                         Some("legacy") => Masking::Legacy,
                         Some("dissolve") => Masking::Dissolve,
                         Some("hybrid") => Masking::Hybrid,
+                        Some("removal") => Masking::Removal,
+                        Some("cone") => Masking::Cone,
                         _ => return Err(format!("--occlusion needs a mode\n{USAGE}")),
                     };
                     continue;
@@ -108,6 +118,11 @@ impl Options {
                     let pattern = args.next().and_then(|name| Pattern::named(&name));
                     options.pattern =
                         pattern.ok_or(format!("--transition needs a pattern\n{USAGE}"))?;
+                    continue;
+                }
+                "--paint" => {
+                    let paint = args.next().and_then(|name| Paint::named(&name));
+                    options.paint = paint.ok_or(format!("--paint needs a view\n{USAGE}"))?;
                     continue;
                 }
                 "--interior-walls" => {
@@ -152,6 +167,10 @@ impl Options {
                     options.any_order = true;
                     continue;
                 }
+                "--clean" => {
+                    options.clean = true;
+                    continue;
+                }
                 "--clip" => {
                     options.clip = args.next().ok_or("--clip needs a name")?;
                     continue;
@@ -184,6 +203,10 @@ impl Options {
         }
         if !options.clip.is_empty() && !matches!(options.run, Run::Record(_)) {
             return Err(format!("--clip chooses sequences for --record\n{USAGE}"));
+        }
+        let pictures = matches!(options.run, Run::Play | Run::Capture(_) | Run::Record(_));
+        if options.clean && !pictures {
+            return Err(format!("--clean is for playing, --capture or --record\n{USAGE}"));
         }
         // The sequences and the measures move the camera by themselves, and a report has its own.
         let moves = matches!(options.run, Run::Record(_) | Run::Bench { .. });
@@ -236,6 +259,7 @@ mod tests {
                 layout,
                 masking,
                 pattern,
+                paint: Paint::Nothing,
                 walls: None,
                 azimuth: None,
                 zoom: None,
@@ -244,6 +268,7 @@ mod tests {
                 tour,
                 any_order: false,
                 clip,
+                clean: false,
             })
         };
         assert_eq!(parse(""), options(Run::Play, Masking::Hybrid));
@@ -273,6 +298,8 @@ mod tests {
         assert!(parse("--seed 42").is_err());
         assert_eq!(parse("--transition grain").map(|o| o.pattern), Ok(Pattern::Grain));
         assert!(parse("--transition slide").is_err());
+        assert_eq!(parse("--paint mask").map(|o| o.paint), Ok(Paint::Mask));
+        assert!(parse("--paint blue").is_err());
         let walls = |line: &str| parse(line).unwrap().walls.unwrap();
         assert_eq!(parse("").unwrap().walls, None);
         assert_eq!(walls("--interior-walls dynamic").policy, Policy::Dynamic);

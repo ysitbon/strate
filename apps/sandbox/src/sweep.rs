@@ -38,13 +38,15 @@ const REPLAYED: usize = 180;
 /// Images taken after each stop. The camera needs about half a second to settle.
 const REST: usize = 40;
 
-const VARIANTS: [Variant; 6] = [
+const VARIANTS: [Variant; 8] = [
     Variant::new("hybrid", Masking::Hybrid),
     Variant::new("hybrid-no-ssao", Masking::Hybrid).without_ambient_occlusion(),
     Variant::new("hybrid-no-shadows", Masking::Hybrid).without_shadows(),
     Variant::new("hybrid-no-smoothing", Masking::Hybrid).without_smoothing(),
     Variant::new("off", Masking::Off),
     Variant::new("off-no-ssao", Masking::Off).without_ambient_occlusion(),
+    Variant::new("removal", Masking::Removal),
+    Variant::new("cone", Masking::Cone),
 ];
 
 /// A stretch of the walk judged on its own.

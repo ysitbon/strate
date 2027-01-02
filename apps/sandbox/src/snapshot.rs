@@ -29,6 +29,7 @@ use crate::report::{Expected, Report, Setting, closed_passages, masses_digest, w
 use crate::reveal::Reveal;
 use crate::schedule::Phase;
 use crate::series::{Series, Shots, save};
+use crate::study::Label;
 use crate::suspects::Suspects;
 use crate::trail::{self, Trail, moment};
 use crate::tuning::{Board, Settings};
@@ -45,7 +46,7 @@ const IMAGES: usize = 60;
 const NAMED: usize = 8;
 
 /// Text drawn over the picture.
-type Overlay = Or<(With<Readout>, With<Board>)>;
+type Overlay = Or<(With<Readout>, With<Board>, With<Label>)>;
 
 /// The report being written.
 #[derive(Resource)]

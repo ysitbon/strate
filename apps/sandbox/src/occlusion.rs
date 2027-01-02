@@ -1,9 +1,10 @@
-//! Keeps the figure and its surroundings in sight, by one of three techniques.
+//! Keeps the figure and its surroundings in sight, by one of several techniques.
 //!
 //! The first one, from P1, hides whole sections that meet a line of sight. The second one
 //! opens them locally, see `veil` and `dissolve`. The third one also removes or cuts whole
-//! masses, see `verdict` and `reveal`. The older ones stay available for comparison. Only the
-//! view changes. Floors, collisions, and routes are untouched.
+//! masses, see `verdict` and `reveal`. The older ones stay available for comparison. The last
+//! two are the treatments that ADR-0004 compares with it, see `study`. Only the view changes.
+//! Floors, collisions, and routes are untouched.
 
 use std::time::Instant;
 
@@ -19,6 +20,7 @@ use crate::ground::Ground;
 use crate::measure::Costs;
 use crate::projection::Section;
 use crate::schedule::Phase;
+use crate::study::Treatment;
 use crate::veil;
 
 /// Seen by the sun but not by the camera, so hidden masses still cast their shadow.
@@ -61,6 +63,10 @@ pub enum Masking {
     Dissolve,
     /// Masses that hide the surroundings are removed or cut, then the shader opens the rest.
     Hybrid,
+    /// Treatment A of ADR-0004: neighbors that hide the figure and its route leave.
+    Removal,
+    /// Treatment B: a cone from the camera to the figure goes through everything.
+    Cone,
 }
 
 impl Masking {
@@ -69,12 +75,26 @@ impl Masking {
         matches!(self, Self::Dissolve | Self::Hybrid)
     }
 
+    /// The treatment of ADR-0004 that it stands for, if any.
+    pub fn treatment(self) -> Option<Treatment> {
+        match self {
+            Self::Removal => Some(Treatment::Removal),
+            Self::Cone => Some(Treatment::Cone),
+            _ => None,
+        }
+    }
+
+    /// Whether sections are drawn by the shader alone, without the hiding of P1.
+    pub fn uses_shader(self) -> bool {
+        self.opens_locally() || self.treatment().is_some()
+    }
+
     /// Order of the comparison key.
     fn next(self) -> Self {
         match self {
             Self::Hybrid => Self::Dissolve,
             Self::Dissolve => Self::Legacy,
-            Self::Legacy | Self::Off => Self::Hybrid,
+            _ => Self::Hybrid,
         }
     }
 }
@@ -118,7 +138,7 @@ pub fn plugin(app: &mut App) {
             hide_occluders
                 .run_if(|settings: Res<OcclusionSettings>| {
                     // One last pass after a switch restores what is still hidden.
-                    !settings.masking().opens_locally() || settings.is_changed()
+                    !settings.masking().uses_shader() || settings.is_changed()
                 })
                 // Both report what they see. The one that no longer applies goes first.
                 .after(veil::veil)
@@ -127,7 +147,7 @@ pub fn plugin(app: &mut App) {
         .add_systems(Update, record_defect.after(Phase::Occlude));
 }
 
-fn toggle(keys: Res<ButtonInput<KeyCode>>, mut settings: ResMut<OcclusionSettings>) {
+pub fn toggle(keys: Res<ButtonInput<KeyCode>>, mut settings: ResMut<OcclusionSettings>) {
     if keys.just_pressed(KeyCode::F4) {
         settings.enabled = !settings.enabled;
     }
@@ -245,7 +265,7 @@ fn hide_occluders(
             commands.entity(entity).insert(Hidden { clear_for: 0.0, level: 1.0 });
         }
     }
-    if settings.masking().opens_locally() {
+    if settings.masking().uses_shader() {
         // Only here to restore. The local opening judges what it leaves in view.
         return;
     }

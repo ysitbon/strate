@@ -17,7 +17,9 @@ P1 is the playable reference. [Plan V5](docs/demo/plan-v5.md) covers the studies
 
 - **P1.7A** adds a third layout. Behind the courtyard, sloping streets go down under a viaduct, through a covered passage, up a terraced court and over the roofs, back to where they began. No two flights and no two landings are alike. It waits for a playtest by hand. See its [results](docs/demo/p1-7a-results.md).
 
-**Next — [P1.7A.1](docs/demo/plan-v6.md#p17a1-camera-before-building-history).** Compare two [proposed camera treatments](docs/adr/ADR-0004-player-camera.md) with the current view on the relief walk, in a separate PR, before the block changes. [P1.7B](docs/demo/plan-v6.md#delivery-order) then shows how the block changed over time, in four playable studies, and [P1.7C](docs/demo/plan-v6.md#p17c-ways-up) adds other ways up. [P1.7D](docs/demo/plan-v6.md#p17d-camera-and-rendering) takes up the open camera and rendering issues on that richer geometry, before the district expands.
+- **P1.7A.1** makes two [proposed treatments of the camera](docs/adr/ADR-0004-player-camera.md) playable next to the current view: remove the building that hides the figure and its route, or open it around the figure. [B, N and H](#play-the-prototype) switch on the spot. The hybrid view stays the one at launch, and nothing is chosen yet. It waits for a comparison by hand. See its [results](docs/demo/p1-7a-1-results.md).
+
+**Next — the owner's playtest of P1.7A.1.** [P1.7B](docs/demo/plan-v6.md#delivery-order) then shows how the block changed over time, in four playable studies, and [P1.7C](docs/demo/plan-v6.md#p17c-ways-up) adds other ways up. [P1.7D](docs/demo/plan-v6.md#p17d-camera-and-rendering) takes up the open camera and rendering issues on that richer geometry, before the district expands.
 
 ## Explore the Docks
 
@@ -37,7 +39,7 @@ cargo run --release -- --layout scale   # the P1.6 section, at human scale
 cargo run --release -- --layout relief  # the P1.7A streets on relief, behind the same courtyard
 ```
 
-All layouts share the engine, the controls, and the view.
+All layouts share the engine, the controls, and the view. A label at the bottom left names the treatment in use, what it acts on, and what it cannot resolve.
 
 | Input | Action |
 |---|---|
@@ -53,6 +55,8 @@ All layouts share the engine, the controls, and the view.
 | F3 | Cycle through gray, structure, surfaces, and portals |
 | F4 | Turn occlusion handling on or off |
 | F9 | Cycle through the hybrid view, the local dissolve alone, and the P1 section hiding |
+| B | Switch between the two treatments of [ADR-0004](docs/adr/ADR-0004-player-camera.md): A removes the buildings in the way, B opens a cone from the camera to the figure through what hides it or its next steps. From the hybrid view, go to the last one used |
+| H | Go to the hybrid view, the baseline, and back |
 | F5 | Toggle routes and surface IDs |
 | V | Cycle through diagnostic views: region to keep in view, mask, protected floor, candidate sections, targets, reasons, masses, spaces |
 | I | Cycle through three policies for the walls between rooms. They start [fixed and low](docs/demo/p1-6-2-interior-walls.md), then come dynamic and fixed |
@@ -67,11 +71,11 @@ All layouts share the engine, the controls, and the view.
 
 Three routes lead from the Lower Plaza to the East Dock. [Results for P0 and P1](docs/demo/p1-results.md) include captures, a five-minute walkthrough, measurements, and known limitations.
 
-Scripted modes ignore live input, then exit. `--layout reference|scale|relief`, `--occlusion off|legacy|dissolve|hybrid`, `--transition grain|patches|frayed`, `--interior-walls dynamic|fixed|fixed-low`, `--interior-wall-height 1.8`, and `--size 1600x900` apply to any mode. `--azimuth 135` starts from another side and `--zoom 6` from another distance, in play and with `--capture`, `--still` and `--sweep`.
+Scripted modes ignore live input, then exit. `--layout reference|scale|relief`, `--occlusion off|legacy|dissolve|hybrid|removal|cone`, `--transition grain|patches|frayed`, `--interior-walls dynamic|fixed|fixed-low`, `--interior-wall-height 1.8`, and `--size 1600x900` apply to any mode. `--clean` draws no text, in play and with `--capture` and `--record`. `--azimuth 135` starts from another side and `--zoom 6` from another distance, in play and with `--capture`, `--still` and `--sweep`.
 
 ```sh
 cargo run --release -- --capture <directory>  # saves the reference views as PNG files
-cargo run --release -- --record <directory>   # saves scripted walks as images, with a trace of what opens
+cargo run --release -- --record <directory>   # saves scripted walks as images, with a trace of what opens and the reasons of the treatments
 cargo run --release -- --layout scale --record <directory> --clip walls   # only the walks whose name contains this
 cargo run --release -- --layout scale --record <directory> --clip turning # full turns around a figure that stands still
 cargo run --release -- --capture <directory> --azimuth 225                # the reference views from the opposite side
@@ -130,7 +134,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 - [ADR-0001 — STRATE architecture](docs/adr/ADR-0001-STRATE.md) defines [eleven architecture principles](docs/adr/ADR-0001-STRATE.md#architecture-principles), the initial package boundaries, and how to measure performance.
 - [ADR-0002 — Building envelopes and usable space](docs/adr/ADR-0002-spatial-contracts.md) defines interior, connection and transformation checks.
 - [ADR-0003 — Player visibility](docs/adr/ADR-0003-player-visibility.md) defines floor protection, removed and cut masses, the local dissolve, and visual tests.
-- [ADR-0004 — Proposed player camera](docs/adr/ADR-0004-player-camera.md) compares architectural removal (A) with a local radial reveal (B) for severe outdoor obstruction. Both open interiors at the top of the occupied storey. Keep hybrid as a baseline.
+- [ADR-0004 — Proposed player camera](docs/adr/ADR-0004-player-camera.md) compares architectural removal (A) for severe outdoor obstruction with a cone of sight (B) that opens what hides the figure or its next steps. Both open interiors at the top of the occupied storey. Keep hybrid as a baseline.
 - [V6 district study](docs/demo/plan-v6.md) splits P1.7B into four playable studies and carries the work through procedural generation.
 - [Architectural direction](docs/demo/architectural-direction.md) describes the forms and changes of scale to recognize on foot.
 - [Architectural grammar](docs/demo/architectural-grammar.md) shows how a viaduct can become an inhabited street while preserving the lane below.
@@ -142,6 +146,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 - [P1.6.2c results](docs/demo/p1-6-2c-results.md) show the same places from 6 to 40 m, what a close camera changes, and a list to review it by hand.
 - [Walls between rooms](docs/demo/p1-6-2-interior-walls.md) compares three policies for them, side by side, and records the choice: fixed, 1.8 m high.
 - [P1.7A results](docs/demo/p1-7a-results.md) show the streets on relief in plan, profile and section, what was checked on foot, and a list to review them by hand.
+- [P1.7A.1 results](docs/demo/p1-7a-1-results.md) compare the two treatments of the camera with the hybrid view, and give the steps of the playtest.
 - [P1.6.3 results](docs/demo/p1-6-3-results.md) show how thin solids were lost at a doorway, what was corrected, and which checks still need an area.
 - [P1.6 results](docs/demo/p1-6-results.md) give the plans, areas, clearances, camera distances, and measurements of the scale layout.
 - [P1.5 results](docs/demo/p1-5-results.md) compare the P1 view, the local dissolve, and the hybrid view, in images, clips, and measurements.

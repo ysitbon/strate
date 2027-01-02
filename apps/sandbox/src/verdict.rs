@@ -20,6 +20,7 @@ use strate_core::vicinity::Spot;
 use crate::focus::{Claim, Focus, Patch, Sample, WAIST, climbs};
 use crate::interior::{Divider, Interior, Partition, Stretch, level_axes};
 use crate::partitions::InteriorWalls;
+use crate::projection::facing;
 
 mod closeup;
 
@@ -275,6 +276,11 @@ pub struct Masses {
 }
 
 impl Masses {
+    /// See [`facing`]. Takes the position of a part and where a line goes through it.
+    pub fn face(&self, part: usize, eye: Vec3, ends: [Vec3; 2]) -> Option<Vec3> {
+        facing(self.structure.part(self.assembly.parts()[part])?, eye, ends)
+    }
+
     pub fn of(structure: &Structure, buildings: &[Envelope]) -> Self {
         // A walkway has no owner. It belongs to the building it runs through or tops.
         let building = |part: &Part| {
@@ -493,6 +499,21 @@ impl Masses {
 
     pub fn building(&self, part: PartId) -> Option<usize> {
         self.masses[self.assembly.index(part)?].building
+    }
+
+    /// Wing of its building that a part belongs to, by number.
+    pub fn wing_at(&self, index: usize) -> Option<usize> {
+        self.masses[index].wing
+    }
+
+    /// Declared building of a part, by number.
+    pub fn building_at(&self, index: usize) -> Option<usize> {
+        self.masses[index].building
+    }
+
+    /// Floors that a guardrail runs along, by number.
+    pub fn floors_edged(&self, index: usize) -> &[usize] {
+        &self.masses[index].edges
     }
 
     /// Whether this still matches the structure. Closing a gate changes the world, not what

@@ -21,6 +21,7 @@ use crate::projection::Section;
 use crate::region::{Ease, Region, RegionSettings, depth_inside};
 use crate::reveal::Slot;
 use crate::schedule::Phase;
+use crate::study::{Study, StudySettings, Width};
 use crate::verdict::Masses;
 use crate::zoom::Zoom;
 
@@ -82,7 +83,7 @@ pub fn plugin(app: &mut App) {
     app.init_resource::<Candidates>().init_resource::<Evidence>().add_systems(
         Update,
         veil.run_if(|settings: Res<OcclusionSettings>| {
-            settings.masking().opens_locally() || settings.is_changed()
+            settings.masking().uses_shader() || settings.is_changed()
         })
         .in_set(Phase::Occlude),
     );
@@ -95,6 +96,7 @@ pub fn veil(
     masking: Res<OcclusionSettings>,
     easing: Res<RegionSettings>,
     (shape, zoom): (Res<DissolveSettings>, Res<Zoom>),
+    (study, trial): (Res<Study>, Res<StudySettings>),
     region: Res<Region>,
     explorer: Single<&Explorer>,
     camera: Single<&Transform, With<Camera3d>>,
@@ -104,6 +106,45 @@ pub fn veil(
     mut sections: Query<(&Section, &Slot, &mut Veil, &mut MeshTag)>,
 ) {
     let start = Instant::now();
+    if *mode == ViewMode::Player && masking.masking().treatment().is_some() {
+        // The cone goes through what is in the way. The footing and its rails are whole at once.
+        let ground = Ground::under(&world.0.map, explorer.footing);
+        let settled = |on| if on { Ease::OPEN } else { Ease::default() };
+        candidates.0 = 0;
+        for (section, slot, mut veil, mut tag) in &mut sections {
+            let protected = ground.holds(section) || study.keeps(section.mass);
+            let width = study.width(section.mass).filter(|_| !protected);
+            let open = width.is_some();
+            let tight = width.map_or(0.0, Width::tight);
+            candidates.0 += usize::from(open);
+            let mut next = *veil;
+            if study.is_at_once() || protected {
+                next = Veil { strength: settled(open), tight: Ease::at(tight) };
+            } else {
+                if next.strength == Ease::default() {
+                    next.tight = Ease::at(tight);
+                }
+                let seconds = time.delta_secs();
+                // A part that closes keeps the width it had.
+                if open {
+                    next.tight.approach(tight, &trial.openings, seconds);
+                }
+                next.strength.advance(open, &trial.openings, seconds);
+                if next.strength.is_closed() {
+                    next = Veil::default();
+                }
+            }
+            veil.set_if_neq(next);
+            let free = [NOT_A_BOX; 3];
+            tag.set_if_neq(MeshTag::new(veil.tag(*slot, protected, Bulk::Massive, free)));
+        }
+        evidence.clear();
+        if sight.lost {
+            sight.lost = false;
+        }
+        costs.occlusion = start.elapsed();
+        return;
+    }
     let active = *mode == ViewMode::Player && masking.masking().opens_locally();
     if !active {
         if !mode.is_changed() && !masking.is_changed() {
